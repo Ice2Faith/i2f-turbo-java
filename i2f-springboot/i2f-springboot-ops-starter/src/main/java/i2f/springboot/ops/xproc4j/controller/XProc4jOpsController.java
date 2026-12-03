@@ -132,6 +132,33 @@ public class XProc4jOpsController implements IOpsProvider {
         }
     }
 
+    @PostMapping({"/dependency"})
+    @ResponseBody
+    public OpsSecureReturn<OpsSecureDto> dependency(@RequestBody OpsSecureDto reqDto,
+                                               HttpServletRequest request) throws Exception {
+        try {
+            XProc4jOperateDto req = transfer.recv(reqDto, XProc4jOperateDto.class);
+            List<String> selectList=new ArrayList<>();
+            String selectKeys = req.getSelectKeys();
+            if(selectKeys!=null){
+                String[] arr = selectKeys.split("(,|;|，|；|\\s+)");
+                for (String item : arr) {
+                    item=item.trim();
+                    if(item.isEmpty()){
+                        continue;
+                    }
+                    selectList.add(item);
+                }
+            }
+
+            List<?> ret = xProc4jHelper.getDependencyTree(selectList);
+            return transfer.success(ret);
+        } catch (Throwable e) {
+            log.warn(e.getMessage(), e);
+            return transfer.error(e);
+        }
+    }
+
     @PostMapping({"/call"})
     public SseEmitter call(@RequestBody OpsSecureDto reqDto,
                            HttpServletRequest request) throws Exception {

@@ -24,4 +24,6 @@ public class XProc4jOperateDto {
 
     protected Boolean enableDebug;
     protected Boolean enableLog;
+
+    protected String selectKeys;
 }

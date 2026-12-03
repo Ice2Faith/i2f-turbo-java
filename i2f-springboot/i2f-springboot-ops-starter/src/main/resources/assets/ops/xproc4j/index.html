@@ -214,41 +214,55 @@
 
     <el-row class="operation-area">
         <el-form inline label-position="left" label-width="120px">
-            <el-row>
-                <el-button size="medium" @click="doResetData">重置</el-button>
-                <el-divider direction="vertical"></el-divider>
-                <el-form-item label="最大等待秒数">
-                    <el-input-number v-model="form.waitForSeconds" :min="0" :max="500"></el-input-number>
-                </el-form-item>
-                <el-form-item>
-                    <el-popover
-                            placement="top-start"
-                            width="200"
-                            trigger="hover">
-                            <span>
-                                一个XProc4j过程会使用一个默认的数据源进行执行<br/>
-                                如果默认的数据源不满足运行要求<br/>
-                                则可以在此处选择以更改 datasourcesMapping 以进行数据源映射
-                            </span>
-                        <el-select slot="reference"  clearable filterable v-model="form.datasource" placeholder="数据源">
-                            <el-option
-                                    v-for="item in metas.datasources"
-                                    :key="item"
-                                    :label="item"
-                                    :value="item">
-                            </el-option>
-                        </el-select>
-                    </el-popover>
-                    <el-button v-loading="metas.datasourcesLoading" size="medium"
-                               icon="el-icon-refresh" circle
-                               @click="doRefreshDatasources">
-                    </el-button>
-                </el-form-item>
-                <el-divider direction="vertical"></el-divider>
-                <el-form-item>
-                    <el-checkbox v-model="form.enableDebug">开启Debug</el-checkbox>
-                    <el-checkbox v-model="form.enableLog">捕获日志</el-checkbox>
-                </el-form-item>
+            <el-row  type="flex">
+                <el-col :span="20">
+
+                    <el-button size="medium" @click="doResetData">重置</el-button>
+                    <el-divider direction="vertical"></el-divider>
+                    <el-form-item label="最大等待秒数">
+                        <el-input-number v-model="form.waitForSeconds" :min="0" :max="500"></el-input-number>
+                    </el-form-item>
+                    <el-form-item>
+                        <el-popover
+                                placement="top-start"
+                                width="200"
+                                trigger="hover">
+                                <span>
+                                    一个XProc4j过程会使用一个默认的数据源进行执行<br/>
+                                    如果默认的数据源不满足运行要求<br/>
+                                    则可以在此处选择以更改 datasourcesMapping 以进行数据源映射
+                                </span>
+                            <el-select slot="reference"  clearable filterable v-model="form.datasource" placeholder="数据源">
+                                <el-option
+                                        v-for="item in metas.datasources"
+                                        :key="item"
+                                        :label="item"
+                                        :value="item">
+                                </el-option>
+                            </el-select>
+                        </el-popover>
+                        <el-button v-loading="metas.datasourcesLoading" size="medium"
+                                   icon="el-icon-refresh" circle
+                                   @click="doRefreshDatasources">
+                        </el-button>
+                    </el-form-item>
+                    <el-divider direction="vertical"></el-divider>
+                    <el-form-item>
+                        <el-checkbox v-model="form.enableDebug">开启Debug</el-checkbox>
+                        <el-checkbox v-model="form.enableLog">捕获日志</el-checkbox>
+                    </el-form-item>
+                </el-col>
+                <el-col :span="4">
+                    <el-row type="flex" justify="end">
+                        <el-form-item>
+                            <el-button size="medium"
+                                       type="success"
+                                       @click="onOpenDependencyTree">
+                                调用依赖
+                            </el-button>
+                        </el-form-item>
+                    </el-row>
+                </el-col>
             </el-row>
             <el-row type="flex" justify="center">
                 <el-form-item>
@@ -283,6 +297,43 @@
             <textarea ref="refResultEditor"></textarea>
         </div>
     </el-card>
+
+    <el-drawer
+            title="调用依赖关系"
+            :visible.sync="drawer.dependency.show"
+            direction="rtl"
+            size="75%">
+        <el-row class="operation-area">
+            <el-row>
+                <el-input
+                        clearable
+                        v-model="drawer.dependency.selectKeys"
+                        placeholder="后端过滤关键字">
+                    <el-button slot="append"
+                               icon="el-icon-search"
+                               @click="onLoadDependencyTree">
+                    </el-button>
+                </el-input>
+            </el-row>
+            <el-row>
+                <el-input
+                        clearable
+                        v-model="drawer.dependency.filterText"
+                        placeholder="页面过滤关键字"
+                        @change="onDependencyFilterTextChange">
+                </el-input>
+            </el-row>
+
+            <el-row>
+                <el-tree v-loading="drawer.dependency.loading"
+                        :data="drawer.dependency.tree"
+                        :props="drawer.dependency.defaultProps"
+                        :filter-node-method="filterDependencyTree"
+                        ref="refDependencyTree">
+                </el-tree>
+            </el-row>
+        </el-row>
+    </el-drawer>
 
     <el-dialog
             :title="dialog.textViewer.title"
@@ -326,6 +377,7 @@
             <el-button type="primary" size="mini" @click="onSaveJsonEditorContent">保存</el-button>
         </el-row>
     </el-dialog>
+
 </div>
 </body>
 <script>
@@ -402,7 +454,17 @@
                         ],
                     },
                     drawer: {
-
+                        dependency:{
+                            show: false,
+                            loading: false,
+                            selectKeys: '',
+                            filterText: '',
+                            tree: [],
+                            defaultProps: {
+                                children: 'children',
+                                label: 'label'
+                            }
+                        }
                     },
                     dialog: {
                         textViewer: {
@@ -1732,6 +1794,47 @@
                 let editor=app.langEditors.textViewerEditor
                 editor.setValue(this.dialog.textViewer.text || '');
                 editor.scrollTo(0, editor.getDoc().height);
+            },
+            onOpenDependencyTree(){
+                this.drawer.dependency.show=true;
+            },
+            filterDependencyTree(value, data) {
+                if (!value){
+                    return true;
+                }
+                return data.label.indexOf(value) !== -1;
+            },
+            onDependencyFilterTextChange(){
+                this.$refs.refDependencyTree.filter(this.drawer.dependency.filterText);
+            },
+            onLoadDependencyTree(){
+                this.drawer.dependency.loading = true;
+                try {
+                    let req = {
+                        selectKeys: this.drawer.dependency.selectKeys
+                    }
+                    this.$axios({
+                        url: '/dependency',
+                        method: 'post',
+                        data: this.transferSend(req)
+                    }).then(res => {
+                        if (res.data.code == 200) {
+                            //console.log(res.data)
+                            let resp = this.transferRecv(res.data.data) || {}
+                            //console.log(resp)
+                            this.drawer.dependency.tree = resp;
+                        } else {
+                            this.messageError(res.data.msg,300)
+                        }
+                    }).catch(err => {
+                        this.messageError(err.errorMessage || err.message || '操作失败',300)
+                    }).finally(() => {
+                        this.drawer.dependency.loading = false;
+                    })
+                } catch (err) {
+                    this.messageError(err.errorMessage || err.message || '操作失败',300)
+                    this.drawer.dependency.loading = false;
+                }
             }
         }
     })
