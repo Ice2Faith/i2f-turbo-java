@@ -85,6 +85,82 @@ public class MetaDependencyResolver {
         return builder;
     }
 
+    public static List<TreeNode> createDependencyTree(Map<String, DependencyNode> dependencyGraph) {
+        Set<String> printed = new LinkedHashSet<>();
+        return createDependencyTreeNext(null, dependencyGraph, printed);
+    }
+
+    public static List<TreeNode> createDependencyTree(Collection<String> selectKeys, Map<String, DependencyNode> dependencyGraph) {
+        Set<String> printed = new LinkedHashSet<>();
+        return createDependencyTreeNext(selectKeys, dependencyGraph, printed);
+    }
+
+    public static List<TreeNode> createDependencyTreeNext(Collection<String> selectKeys, Map<String, DependencyNode> dependencyGraph, Set<String> printed) {
+        List<TreeNode> ret = new ArrayList<>();
+        if (dependencyGraph == null) {
+            return null;
+        }
+        if (printed == null) {
+            printed = new LinkedHashSet<>();
+        }
+        List<DependencyNode> nodes = new ArrayList<>();
+        if (selectKeys != null && !selectKeys.isEmpty()) {
+            Set<String> unqKeys=new HashSet<>();
+            for (String selectKey : selectKeys) {
+                DependencyNode item = dependencyGraph.get(selectKey);
+                if(item!=null){
+                    if(!unqKeys.contains(item.naming)) {
+                        nodes.add(item);
+                        unqKeys.add(item.naming);
+                    }
+                }else{
+                    for (String key : dependencyGraph.keySet()) {
+                        if(key.toLowerCase().contains(selectKey.toLowerCase())){
+                            item = dependencyGraph.get(key);
+                            if(!unqKeys.contains(item.naming)) {
+                                nodes.add(item);
+                                unqKeys.add(item.naming);
+                            }
+                        }
+                    }
+                }
+
+            }
+        } else {
+            List<DependencyNode> rootNodes = findAllRootNodes(dependencyGraph);
+            nodes.addAll(rootNodes);
+        }
+        for (DependencyNode item : nodes) {
+            if (printed.contains(item.naming)) {
+                continue;
+            }
+
+            TreeNode tree = new TreeNode();
+            tree.setId(item.naming);
+            tree.setLabel(item.naming);
+            tree.setChildren(new ArrayList<>());
+            ret.add(tree);
+
+            printed.add(item.naming);
+            if (item.dependencies != null && !item.dependencies.isEmpty()) {
+                List<TreeNode> nextTree = createDependencyTreeNext(item.dependencies, dependencyGraph, printed);
+                tree.getChildren().addAll(nextTree);
+            }
+
+            printed.remove(item.naming);
+
+        }
+        return ret;
+    }
+
+    @Data
+    @NoArgsConstructor
+    public static class TreeNode {
+        public String id;
+        public String label;
+        public List<TreeNode> children;
+    }
+
     @Data
     @NoArgsConstructor
     public static class EchartsGraphNode {
