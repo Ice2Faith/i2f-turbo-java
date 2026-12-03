@@ -158,7 +158,7 @@ public class XProc4jHelper {
 
             try {
 
-                Class<?> dependencyClass = getDependencyClassByBasicClass(basicExecutorClassHolder.getClass());
+                Class<?> dependencyClass = getDependencyClassByBasicClass(basicExecutorClassHolder.get());
                 dependencyResolverClassHolder.set(dependencyClass);
             } catch (Exception e) {
 
