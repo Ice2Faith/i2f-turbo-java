@@ -93,7 +93,7 @@ public class RegexPattens {
      * standard multi line comment block, such as
      * \/* xxx *\/
      */
-    public static final String MULTI_LINE_COMMENT_REGEX = "\\/\\*([^*]|(\\*+([^*/])))*\\*+\\/";
+    public static final String MULTI_LINE_COMMENT_REGEX = "\\/\\*[^*]*\\*+(?:[^/*][^*]*\\*+)*\\/";
     public static final Pattern MULTI_LINE_COMMENT_PATTERN = Pattern.compile(MULTI_LINE_COMMENT_REGEX);
 
 
