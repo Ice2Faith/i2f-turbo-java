@@ -1,6 +1,5 @@
 package i2f.springboot.ops.xproc4j.helper;
 
-import com.sun.org.apache.regexp.internal.REUtil;
 import i2f.reflect.ReflectResolver;
 import i2f.springboot.ops.common.OpsException;
 import lombok.Data;
@@ -52,8 +51,8 @@ public class XProc4jHelper {
     private final AtomicReference<Method> applyThreadLogAppenderMethodHolder = new AtomicReference<>();
     private final AtomicReference<Method> debugThreadMethodHolder = new AtomicReference<>();
 
-    private final AtomicReference<Class<?>> basicExecutorClassHolder=new AtomicReference<>();
-    private final AtomicReference<Class<?>> dependencyResolverClassHolder=new AtomicReference<>();
+    private final AtomicReference<Class<?>> basicExecutorClassHolder = new AtomicReference<>();
+    private final AtomicReference<Class<?>> dependencyResolverClassHolder = new AtomicReference<>();
 
     protected boolean isExecutorClass(Class<?> clazz) {
         String simpleName = clazz.getSimpleName();
@@ -203,59 +202,64 @@ public class XProc4jHelper {
         // 通过executor获取基本包名，然后拼接拿到依赖处理类，然后按照反射调用
         initHolder();
         Class<?> dependencyClass = dependencyResolverClassHolder.get();
-        if(dependencyClass==null){
+        if (dependencyClass == null) {
             return new ArrayList<>();
         }
 
         Map rawMetaMap = getRawMetasMap();
-        Object depMap = ReflectResolver.invokeStaticMethod(dependencyClass,"getDependencyMap", rawMetaMap);
+        Object depMap = ReflectResolver.invokeStaticMethod(dependencyClass, "getDependencyMap", rawMetaMap);
         Object graph = ReflectResolver.invokeStaticMethod(dependencyClass, "getDependencyGraph", depMap);
         Object nodeTree = ReflectResolver.invokeStaticMethod(dependencyClass, "createDependencyTree", selectKeys, graph);
 
         return (List<?>) nodeTree;
     }
 
-    public static final String DEPENDENCY_CLASS_SUFFIX="reportor.MetaDependencyResolver";
+    public static final String DEPENDENCY_CLASS_SUFFIX = "reportor.MetaDependencyResolver";
 
-    public Class<?> getDependencyClassByBasicClass(Class<?> basicClass){
-        if(basicClass==null){
+    public Class<?> getDependencyClassByBasicClass(Class<?> basicClass) {
+        if (basicClass == null) {
             return null;
         }
         String fullName = basicClass.getName();
-        String pkgName="";
-        int idx=fullName.lastIndexOf(".");
-        if(idx>=0){
-            pkgName=fullName.substring(0,idx);
+        String pkgName = "";
+        int idx = fullName.lastIndexOf(".");
+        if (idx >= 0) {
+            pkgName = fullName.substring(0, idx);
         }
-        do{
-            String className=pkgName+"."+DEPENDENCY_CLASS_SUFFIX;
+        do {
+            String className = pkgName + "." + DEPENDENCY_CLASS_SUFFIX;
             Class<?> clazz = ReflectResolver.loadClass(className);
-            if(clazz!=null){
+            if (clazz != null) {
                 return clazz;
             }
-            idx=pkgName.lastIndexOf(".");
-            if(idx>=0){
-                pkgName=pkgName.substring(0,idx);
+            idx = pkgName.lastIndexOf(".");
+            if (idx >= 0) {
+                pkgName = pkgName.substring(0, idx);
             }
-        }while(!pkgName.isEmpty());
+        } while (!pkgName.isEmpty());
         return null;
     }
 
-    public Class<?> getBasicExecutorClass(Class<?> clazz){
+    public Class<?> getBasicExecutorClass(Class<?> clazz) {
+        if (clazz == null) {
+            return null;
+        }
         String name = clazz.getSimpleName();
-        if(EXECUTOR_CLASS_NAME.equals(name)){
+        if (EXECUTOR_CLASS_NAME.equals(name)) {
             return clazz;
         }
         Class<?> superclass = clazz.getSuperclass();
-        Class<?> ret = getBasicExecutorClass(superclass);
-        if(ret!=null){
-            return ret;
+        if (superclass != null) {
+            Class<?> ret = getBasicExecutorClass(superclass);
+            if (ret != null) {
+                return ret;
+            }
         }
         Class<?>[] interfaces = clazz.getInterfaces();
-        if(interfaces!=null){
+        if (interfaces != null) {
             for (Class<?> anInterface : interfaces) {
-                ret = getBasicExecutorClass(anInterface);
-                if(ret!=null){
+                Class<?> ret = getBasicExecutorClass(anInterface);
+                if (ret != null) {
                     return ret;
                 }
             }
