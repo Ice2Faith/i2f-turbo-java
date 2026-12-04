@@ -1,15 +1,9 @@
 package i2f.turbo.idea.plugin.tinyscript.lang.action;
 
 import com.intellij.lang.Language;
-import com.intellij.openapi.actionSystem.ActionUpdateThread;
-import com.intellij.openapi.actionSystem.AnAction;
-import com.intellij.openapi.actionSystem.AnActionEvent;
-import com.intellij.openapi.actionSystem.CommonDataKeys;
+import com.intellij.openapi.actionSystem.*;
 import com.intellij.openapi.diagnostic.Logger;
-import com.intellij.openapi.editor.Document;
-import com.intellij.openapi.editor.Editor;
-import com.intellij.openapi.editor.EditorFactory;
-import com.intellij.openapi.editor.EditorSettings;
+import com.intellij.openapi.editor.*;
 import com.intellij.openapi.editor.ex.EditorEx;
 import com.intellij.openapi.editor.highlighter.EditorHighlighterFactory;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
@@ -19,10 +13,13 @@ import com.intellij.openapi.fileEditor.ex.FileEditorProviderManager;
 import com.intellij.openapi.fileTypes.FileType;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.LightVirtualFile;
 import i2f.extension.antlr4.script.tiny.TinyScriptParser;
 import i2f.extension.antlr4.script.tiny.impl.TinyScript;
 import i2f.jdbc.procedure.context.ContextFunctions;
+import i2f.turbo.idea.plugin.groovy.action.GroovyTestAction;
 import i2f.turbo.idea.plugin.inject.utils.JsonUtils;
 import i2f.turbo.idea.plugin.tinyscript.TinyScriptConsts;
 import i2f.turbo.idea.plugin.tinyscript.TinyScriptFileType;
@@ -62,7 +59,31 @@ public class TinyScriptTestAction extends AnAction {
             selectedText = "";
         }
 
-        ConvertDialog dialog = new ConvertDialog(project, selectedText);
+        PsiElement psiElement = event.getData(CommonDataKeys.PSI_ELEMENT);
+        if (psiElement == null) {
+            psiElement = event.getData(LangDataKeys.PSI_ELEMENT);
+        }
+        if (psiElement == null) {
+            if (editor != null) {
+                try {
+                    Point mousePosition = editor.getContentComponent().getMousePosition();
+
+                    if (mousePosition != null) {
+                        LogicalPosition logicalPos = editor.xyToLogicalPosition(mousePosition);
+                        int offset = editor.logicalPositionToOffset(logicalPos);
+
+                        PsiFile psiFile = event.getData(CommonDataKeys.PSI_FILE);
+                        if (psiFile != null) {
+                            psiElement = psiFile.findElementAt(offset);
+                        }
+                    }
+                } catch (Exception e) {
+                    // ignore
+                }
+            }
+        }
+
+        GroovyTestAction.ConvertDialog dialog = new GroovyTestAction.ConvertDialog(project, editor, psiElement, selectedText);
         dialog.show();
     }
 
@@ -74,6 +95,9 @@ public class TinyScriptTestAction extends AnAction {
 
     public static class ConvertDialog extends DialogWrapper {
         private Project project;
+        private Editor editor;
+        private PsiElement psiElement;
+
         private String initialText;
         private LightVirtualFile virtualFile;
         private FileEditor fileEditor;
@@ -82,9 +106,11 @@ public class TinyScriptTestAction extends AnAction {
         private JButton parseButton;
         private JButton evalButton;
 
-        public ConvertDialog(Project project, String initialText) {
+        public ConvertDialog(Project project, Editor editor, PsiElement psiElement, String initialText) {
             super(project);
             this.project = project;
+            this.editor = editor;
+            this.psiElement = psiElement;
             this.initialText = initialText;
             init(); // 初始化对话框
             setTitle(TinyScriptConsts.LANGUAGE_ID + " Test UI");
@@ -267,6 +293,9 @@ public class TinyScriptTestAction extends AnAction {
 
             try {
                 Map<String, Object> params = new LinkedHashMap<>();
+                params.put("project", project);
+                params.put("editor", editor);
+                params.put("psiElement", psiElement);
                 Object output = TinyScript.script(sourceText, params);
                 String result = "eval success !\nresult type:\n" + (output == null ? null : output.getClass().getSimpleName());
                 try {

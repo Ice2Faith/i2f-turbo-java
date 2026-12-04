@@ -33,11 +33,13 @@
          注意：com.intellij.database（Database Tools and SQL）、com.intellij.velocity（VTL）都属于
          Ultimate 订阅功能。自 2025.3 Unified 发行版起，没有订阅时这些捆绑插件会被禁用；
          若声明为强制依赖，整个插件也会被禁用并提示「需要 Ultimate 订阅」。
-         因此 database 声明为可选依赖（缺失时仅 SQL 补全/参数注入退化），VTL 仅按语言 ID 使用，无需依赖。 -->
+         因此 database 声明为可选依赖（缺失时仅 SQL 补全/参数注入退化），VTL 也声明为可选依赖
+         （缺失时仅 VTL 注入片段内的变量补全退化）。 -->
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
     <depends>com.intellij.java</depends>
     <depends optional="true" config-file="xproc4j-database.xml">com.intellij.database</depends>
+    <depends optional="true" config-file="xproc4j-velocity.xml">com.intellij.velocity</depends>
     <depends>com.intellij.properties</depends>
     <depends>com.intellij.modules.xml</depends>
     <depends>org.jetbrains.plugins.yaml</depends>
@@ -90,10 +92,7 @@
                 order="last"
                 implementationClass="i2f.turbo.idea.plugin.jdbc.procedure.AnyHelpXmlCompletionContributor"/>
 
-        <!--<completion.contributor
-                language="VTL"
-                order="first"
-                implementationClass="i2f.turbo.idea.plugin.jdbc.procedure.JdbcProcedureXmlCompletionContributor"/>-->
+        <!-- VTL 语言的补全注册在 xproc4j-velocity.xml 中，仅 velocity 插件可用时加载 -->
 
 
         <!-- 定义引用跳转定义 -->

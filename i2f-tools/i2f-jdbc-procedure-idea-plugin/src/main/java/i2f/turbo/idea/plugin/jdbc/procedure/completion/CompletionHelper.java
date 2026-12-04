@@ -794,6 +794,21 @@ public class CompletionHelper {
                         stop.set(true);
                         return;
                     }
+                    if (Arrays.asList(AttrConsts.TEST,
+                            AttrConsts.SCRIPT,
+                            AttrConsts.VALUE,
+                            AttrConsts.CAUSE,
+                            AttrConsts.COLLECTION,
+                            AttrConsts.ITEM,
+                            AttrConsts.NAME,
+                            AttrConsts.PARAMS,
+                            AttrConsts.POOL,
+                            AttrConsts.RESULT,
+                            AttrConsts.TARGET).contains(name)) {
+                        result.add(CompletionScope.VARIABLES);
+                        stop.set(true);
+                        return;
+                    }
                 }
             }
         }
@@ -851,6 +866,7 @@ public class CompletionHelper {
         if (language != null) {
             if ("xml".equalsIgnoreCase(language.getID())) {
                 result.add(CompletionScope.VARIABLES);
+                result.add(CompletionScope.SQL_IDENTIFIER);
                 stop.set(true);
                 return;
             } else if ("sql".equalsIgnoreCase(language.getID())) {
@@ -882,6 +898,7 @@ public class CompletionHelper {
             if ("xml".equalsIgnoreCase(extension)
                     || ".xml".equalsIgnoreCase(extension)) {
                 result.add(CompletionScope.VARIABLES);
+                result.add(CompletionScope.SQL_IDENTIFIER);
                 stop.set(true);
                 return;
             } else if ("sql".equalsIgnoreCase(extension)

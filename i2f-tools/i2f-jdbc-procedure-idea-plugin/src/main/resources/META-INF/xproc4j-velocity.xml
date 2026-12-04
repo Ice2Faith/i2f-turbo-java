@@ -1,0 +1,15 @@
+<!--
+    velocity（VTL）可用时才会加载的扩展配置。
+
+    该插件属于 Ultimate 订阅功能，自 2025.3 Unified 发行版起，没有订阅时捆绑的 velocity 插件会被禁用，
+    此时本文件不会被加载，插件本体仍可正常使用，只是 VTL 注入片段内的变量补全退化。
+-->
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- VTL 注入片段内的 ${} / $!{} 变量补全 -->
+        <completion.contributor
+                language="VTL"
+                order="first"
+                implementationClass="i2f.turbo.idea.plugin.jdbc.procedure.JdbcProcedureXmlCompletionContributor"/>
+    </extensions>
+</idea-plugin>

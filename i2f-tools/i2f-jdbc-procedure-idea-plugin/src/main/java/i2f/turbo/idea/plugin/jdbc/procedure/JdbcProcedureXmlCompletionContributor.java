@@ -22,6 +22,7 @@ import i2f.turbo.idea.plugin.funic.grammar.psi.FunicTypes;
 import i2f.turbo.idea.plugin.funic.lang.psi.FunicTokenType;
 import i2f.turbo.idea.plugin.jdbc.procedure.completion.CompletionHelper;
 import i2f.turbo.idea.plugin.jdbc.procedure.sql.SqlPsiSupport;
+import i2f.turbo.idea.plugin.jdbc.procedure.vtl.VtlPsiSupport;
 import i2f.turbo.idea.plugin.tinyscript.grammar.psi.TinyScriptTypes;
 import i2f.turbo.idea.plugin.tinyscript.lang.psi.TinyScriptTokenType;
 import org.jetbrains.annotations.NotNull;
@@ -74,6 +75,11 @@ public class JdbcProcedureXmlCompletionContributor extends CompletionContributor
         // SQL 分支交给 SqlPsiSupport 隔离：database 插件（Ultimate 订阅功能）不可用时自动跳过。
         // 本类不能直接引用 com.intellij.sql.*，否则无该插件时会 NoClassDefFoundError 拖垮插件加载
         if (SqlPsiSupport.tryComplete(parameters, position, result)) {
+            return;
+        }
+        // VTL 分支交给 VtlPsiSupport 隔离：velocity 插件（Ultimate 订阅功能）不可用时自动跳过。
+        // 本类不能直接引用 com.intellij.velocity.*，否则无该插件时会 NoClassDefFoundError 拖垮插件加载
+        if (VtlPsiSupport.tryComplete(parameters, position, result)) {
             return;
         }
         if (type instanceof TinyScriptTokenType) {
