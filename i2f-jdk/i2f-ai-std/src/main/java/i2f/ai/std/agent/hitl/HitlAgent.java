@@ -135,7 +135,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 RagTools.RagSearchResult result = rag.rag_search(text, ctx.getPositiveRagCount());
                 List<RagSearchResultItem> results = result.getResults();
                 if (results != null && !results.isEmpty()) {
-                    modelReq.getMessageList().add(new UserMessage("search relative documents from knowledge: \n\n" + jsonSerializer.serialize(result)));
+                    modelReq.getMessageList().add(new UserMessage("search relative documents: \n\n" + jsonSerializer.serialize(result)));
                 }
             }
         }
