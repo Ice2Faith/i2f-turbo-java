@@ -18,6 +18,16 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
     protected List<HitlMessage> messageList;
     protected List<ToolDefinition> toolList;
     protected HitlAgentContext context;
+    protected String runStatus;
+
+    public static interface RunStatus {
+        String finish = "finish";
+        String interrupted = "Interrupted";
+        String error = "error";
+
+        String approval = "approval";
+        String limited = "limited";
+    }
 
     public HitlMessage last() {
         if (messageList == null || messageList.isEmpty()) {

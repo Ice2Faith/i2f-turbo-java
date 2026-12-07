@@ -15,6 +15,7 @@ import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.rag.data.RagSearchResultItem;
 import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
+import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.definition.ToolDefinition;
@@ -166,11 +167,34 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
     public HitlAgentResponse generate(HitlRequest request, HitlAgentContext _ctx) {
         HitlRequest req = request;
-        HitlAgentContext ctx = _ctx;
+        HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
 
-        HitlAgentResponse resp = null;
-        while (ctx.getMaxInferCount() < 0
-                || ctx.getCurrentInferCount() < ctx.getMaxInferCount()) {
+        HitlAgentResponse resp = new HitlAgentResponse();
+        resp.setMessageList(request.getMessageList());
+        resp.setContext(ctx);
+        resp.setToolList(new ArrayList<>());
+        resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
+
+        while (true) {
+            // 外部中断线程，退出
+            if (Thread.currentThread().isInterrupted()) {
+                resp.setRunStatus(HitlAgentResponse.RunStatus.interrupted);
+                break;
+            }
+
+            // 推理次数达到限制，退出
+            if (ctx.getMaxInferCount() >= 0
+                    && ctx.getCurrentInferCount() >= ctx.getMaxInferCount()) {
+                resp.setRunStatus(HitlAgentResponse.RunStatus.limited);
+                break;
+            }
+
+            // 如果工具调用次数超限，退出
+            if (ctx.getMaxToolCallCount() >= 0
+                    && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
+                resp.setRunStatus(HitlAgentResponse.RunStatus.limited);
+                break;
+            }
 
             // 增加推理次数
             ctx.setCurrentInferCount(ctx.getCurrentInferCount() + 1);
@@ -188,6 +212,13 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 continue;
             }
 
+            // 如果工具调用次数超限，退出
+            if (ctx.getMaxToolCallCount() >= 0
+                    && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
+                resp.setRunStatus(HitlAgentResponse.RunStatus.limited);
+                break;
+            }
+
             // 检查是否已经完成，完成则退出
             HitlMessage last = resp.last();
             AiMessage msg = last.toAiMessage();
@@ -195,6 +226,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 AssistantMessage assistantMsg = (AssistantMessage) msg;
                 List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
                 if (toolCalls == null || toolCalls.isEmpty()) {
+                    resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
                     break;
                 }
             }
@@ -207,14 +239,39 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 AssistantMessage assistantMsg = (AssistantMessage) msg;
                 List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
                 if (toolCalls != null && !toolCalls.isEmpty()) {
-                    // TODO 授权，这里根据实际情况，选择拒绝授权
-                    // 或者，直接通过tag配置权限，存在需要授权的情况，直接退出返回
-                    // 授权之后，下次再次调用继续
-                    ctx.setToolCallApprovalList(new ArrayList<>());
+                    // 进行审批钩子判断
+                    boolean needApproval = onToolCallsApproval(toolCalls, ctx);
+                    if (needApproval) {
+                        // 设置状态为待审批，然后退出循环
+                        resp.setRunStatus(HitlAgentResponse.RunStatus.approval);
+                        break;
+                    }
                 }
             }
         }
         return resp;
+    }
+
+    protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentContext ctx) {
+        // TODO 授权，这里根据实际情况，选择拒绝授权
+        // 或者，直接通过tag配置权限，存在需要授权的情况，直接退出返回
+        // 授权之后，下次再次调用继续
+        ctx.setToolCallApprovalList(new ArrayList<>());
+
+        // TODO 这里先根据 tag，进行一个简单的审批判断
+        List<ToolDefinition> tools = toolManager.listTools();
+        for (ToolCallRequest toolCall : toolCalls) {
+            for (ToolDefinition def : tools) {
+                if (toolCall.getName().equals(def.getName())) {
+                    Set<String> tags = def.getTags();
+                    if (tags == null || !tags.contains(AiTags.AUTO_VALUE)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     protected void truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
@@ -467,9 +524,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         if (ctx.getRecycleMap() == null) {
             ctx.setRecycleMap(new ConcurrentHashMap<>());
         } else {
+            Map<String, String> map = ctx.getRecycleMap();
             ctx.setRecycleMap(new ConcurrentHashMap<>());
 
-            Map<String, String> map = ctx.getRecycleMap();
             for (Map.Entry<String, String> entry : map.entrySet()) {
                 if (entry.getKey() == null) {
                     continue;
