@@ -254,7 +254,7 @@ public class AiServiceDynamicProxyHandler implements IProxyInvocationHandler, Ba
                     try {
                         Object bean = context.getBean(name);
                         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, bean);
-                        request.tools(map);
+                        request.tools(new ArrayList<>(map.values()));
                     } catch (Exception e) {
 
                     }
@@ -281,14 +281,14 @@ public class AiServiceDynamicProxyHandler implements IProxyInvocationHandler, Ba
                     }
                     if (bean != null) {
                         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, bean);
-                        request.tools(map);
+                        request.tools(new ArrayList<>(map.values()));
                     }
                 }
             }
         }
 
         Map<String, ToolRawDefinition> selfToolMap = ToolRawHelper.parseTools(resolver, proxy);
-        request.tools(selfToolMap);
+        request.tools(new ArrayList<>(selfToolMap.values()));
 
 
         // 处理 Skills 使用后注册覆盖先注册的Map规则
@@ -361,7 +361,7 @@ public class AiServiceDynamicProxyHandler implements IProxyInvocationHandler, Ba
                                 try {
                                     Object val = context.getBean(name);
                                     Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, val);
-                                    request.tools(map);
+                                    request.tools(new ArrayList<>(map.values()));
                                 } catch (Exception e) {
 
                                 }
@@ -370,13 +370,13 @@ public class AiServiceDynamicProxyHandler implements IProxyInvocationHandler, Ba
                                 try {
                                     Object val = context.getBean(name);
                                     Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, val);
-                                    request.tools(map);
+                                    request.tools(new ArrayList<>(map.values()));
                                 } catch (Exception e) {
 
                                 }
                             } else {
                                 Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, item);
-                                request.tools(map);
+                                request.tools(new ArrayList<>(map.values()));
                             }
                         }
                     } else if (bean.getClass().isArray()) {
@@ -391,7 +391,7 @@ public class AiServiceDynamicProxyHandler implements IProxyInvocationHandler, Ba
                                 try {
                                     Object val = context.getBean(name);
                                     Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, val);
-                                    request.tools(map);
+                                    request.tools(new ArrayList<>(map.values()));
                                 } catch (Exception e) {
 
                                 }
@@ -400,13 +400,13 @@ public class AiServiceDynamicProxyHandler implements IProxyInvocationHandler, Ba
                                 try {
                                     Object val = context.getBean(name);
                                     Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, val);
-                                    request.tools(map);
+                                    request.tools(new ArrayList<>(map.values()));
                                 } catch (Exception e) {
 
                                 }
                             } else {
                                 Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, item);
-                                request.tools(map);
+                                request.tools(new ArrayList<>(map.values()));
                             }
                         }
                     } else if (bean instanceof CharSequence) {
@@ -414,13 +414,13 @@ public class AiServiceDynamicProxyHandler implements IProxyInvocationHandler, Ba
                         try {
                             Object val = context.getBean(name);
                             Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, val);
-                            request.tools(map);
+                            request.tools(new ArrayList<>(map.values()));
                         } catch (Exception e) {
 
                         }
                     } else {
                         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(resolver, bean);
-                        request.tools(map);
+                        request.tools(new ArrayList<>(map.values()));
                     }
                     continue;
                 }
