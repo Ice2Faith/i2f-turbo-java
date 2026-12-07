@@ -14,7 +14,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
-import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.langchain4j8.tool.Langchain4j8ToolDefinition;
 import i2f.extension.ai.langchain4j8.tool.Langchain4j8ToolHelper;
 import lombok.Data;
@@ -123,16 +123,16 @@ public class Langchain4j8Model implements AiModel {
             }
         }
 
-        Map<String, Langchain4j8ToolDefinition> toolMap = new LinkedHashMap<>();
-        Map<String, ToolRawDefinition> toolRawMap = req.getToolMap();
+        List<Langchain4j8ToolDefinition> toolList = new ArrayList<>();
+        List<ToolDefinition> toolRawList = req.getToolList();
 
-        for (Map.Entry<String, ToolRawDefinition> entry : toolRawMap.entrySet()) {
-            toolMap.put(entry.getKey(), Langchain4j8ToolHelper.fromRaw(entry.getValue()));
+        for (ToolDefinition item : toolRawList) {
+            toolList.add(Langchain4j8ToolHelper.fromRaw(item));
         }
 
         Response<AiMessage> resp = chatModel.generate(
                 messageList,
-                Langchain4j8ToolHelper.convertTools(toolMap)
+                Langchain4j8ToolHelper.convertTools(toolList)
         );
 
         AssistantMessage ret = new AssistantMessage();

@@ -1577,45 +1577,49 @@ public class OpenAiOpsController implements IOpsProvider {
                                 toolCount++;
                             }
 
-                            if (toolCount > recycleToolMessageLastKeepCount) {
-                                if (msg instanceof OpenAiToolMessage) {
-                                    OpenAiToolMessage toolMsg = (OpenAiToolMessage) msg;
-                                    String content = toolMsg.getContent();
-                                    if (content.length() > recycleToolMessageMinLength) {
-                                        String rep = (String) RecycleTools.recycleArguments(content, recycleToolMessageMinLength, recycleMap);
-                                        toolMsg.setContent(rep);
-                                        //String rep = "[recycled] tool result recycled; re-call if needed.";
-                                        //if(rep.length()<content.length()) {
-                                        //
-                                        //    toolMsg.setContent(rep);
-                                        //}
+                            if(req.isEnableRecycleToolMessage()) {
+                                if (toolCount > recycleToolMessageLastKeepCount) {
+                                    if (msg instanceof OpenAiToolMessage) {
+                                        OpenAiToolMessage toolMsg = (OpenAiToolMessage) msg;
+                                        String content = toolMsg.getContent();
+                                        if (content.length() > recycleToolMessageMinLength) {
+                                            String rep = (String) RecycleTools.recycleArguments(content, recycleToolMessageMinLength, recycleMap);
+                                            toolMsg.setContent(rep);
+                                            //String rep = "[recycled] tool result recycled; re-call if needed.";
+                                            //if(rep.length()<content.length()) {
+                                            //
+                                            //    toolMsg.setContent(rep);
+                                            //}
+                                        }
                                     }
                                 }
                             }
 
-                            if (toolCount > recycleToolArgumentLastKeepCount) {
-                                if (msg instanceof OpenAiAssistantMessage) {
-                                    OpenAiAssistantMessage assMsg = (OpenAiAssistantMessage) msg;
-                                    List<OpenAiToolCall> calls = assMsg.getTool_calls();
-                                    if (calls != null && !calls.isEmpty()) {
-                                        for (OpenAiToolCall call : calls) {
-                                            OpenAiToolCallFunction func = call.getFunction();
-                                            if (func == null) {
-                                                continue;
-                                            }
-                                            String arguments = func.getArguments();
-                                            if (arguments != null && arguments.length() > recycleToolArgumentMinLength) {
-                                                try {
-                                                    Map<String, Object> argsMap = objectMapper.readValue(arguments, new TypeReference<Map<String, Object>>() {
-                                                    });
-                                                    RecycleTools.recycleArguments(argsMap, recycleToolArgumentMinLength, recycleMap);
-                                                    arguments = objectMapper.writeValueAsString(argsMap);
-                                                    func.setArguments(arguments);
-                                                } catch (Exception e) {
-                                                    log.warn("recycle tool call arguments error: " + e.getMessage(), e);
+                            if(req.isEnableRecycleToolArgument()) {
+                                if (toolCount > recycleToolArgumentLastKeepCount) {
+                                    if (msg instanceof OpenAiAssistantMessage) {
+                                        OpenAiAssistantMessage assMsg = (OpenAiAssistantMessage) msg;
+                                        List<OpenAiToolCall> calls = assMsg.getTool_calls();
+                                        if (calls != null && !calls.isEmpty()) {
+                                            for (OpenAiToolCall call : calls) {
+                                                OpenAiToolCallFunction func = call.getFunction();
+                                                if (func == null) {
+                                                    continue;
                                                 }
-                                            }
+                                                String arguments = func.getArguments();
+                                                if (arguments != null && arguments.length() > recycleToolArgumentMinLength) {
+                                                    try {
+                                                        Map<String, Object> argsMap = objectMapper.readValue(arguments, new TypeReference<Map<String, Object>>() {
+                                                        });
+                                                        RecycleTools.recycleArguments(argsMap, recycleToolArgumentMinLength, recycleMap);
+                                                        arguments = objectMapper.writeValueAsString(argsMap);
+                                                        func.setArguments(arguments);
+                                                    } catch (Exception e) {
+                                                        log.warn("recycle tool call arguments error: " + e.getMessage(), e);
+                                                    }
+                                                }
 
+                                            }
                                         }
                                     }
                                 }

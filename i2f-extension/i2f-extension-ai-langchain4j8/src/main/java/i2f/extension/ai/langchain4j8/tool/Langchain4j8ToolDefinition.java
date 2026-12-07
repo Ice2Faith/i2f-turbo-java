@@ -2,6 +2,7 @@ package i2f.extension.ai.langchain4j8.tool;
 
 import dev.langchain4j.agent.tool.ToolSpecification;
 import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.context.std.IContext;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -18,7 +19,7 @@ import java.util.Map;
 @NoArgsConstructor
 public class Langchain4j8ToolDefinition {
     protected ToolSpecification function;
-    protected ToolRawDefinition rawDefinition;
+    protected ToolDefinition rawDefinition;
 
     public static Map<String, Langchain4j8ToolDefinition> parseTools(IContext context) {
         return Langchain4j8ToolHelper.parseTools(context);

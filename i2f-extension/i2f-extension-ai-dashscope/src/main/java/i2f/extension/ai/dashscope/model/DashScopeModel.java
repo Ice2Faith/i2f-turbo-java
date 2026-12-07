@@ -17,7 +17,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
-import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.dashscope.impl.DashScopeAi;
 import i2f.extension.ai.dashscope.tool.DashScopeToolDefinition;
 import i2f.extension.ai.dashscope.tool.DashScopeToolHelper;
@@ -149,11 +149,11 @@ public class DashScopeModel implements AiModel {
             }
         }
 
-        Map<String, DashScopeToolDefinition> toolMap = new LinkedHashMap<>();
-        Map<String, ToolRawDefinition> toolRawMap = req.getToolMap();
+        List<DashScopeToolDefinition> toolList = new ArrayList<>();
+        List<ToolDefinition> toolRawList = req.getToolList();
 
-        for (Map.Entry<String, ToolRawDefinition> entry : toolRawMap.entrySet()) {
-            toolMap.put(entry.getKey(), DashScopeToolHelper.fromRaw(entry.getValue()));
+        for (ToolDefinition item : toolRawList) {
+            toolList.add(DashScopeToolHelper.fromRaw(item));
         }
 
         GenerationParam param = GenerationParam.builder()
@@ -162,7 +162,7 @@ public class DashScopeModel implements AiModel {
                 // 此处以qwen-plus为例，可按需更换模型名称。模型列表：https://help.aliyun.com/zh/model-studio/getting-started/models
                 .model(model)
                 .messages(messageList)
-                .tools(DashScopeToolHelper.convertTools(toolMap))
+                .tools(DashScopeToolHelper.convertTools(toolList))
                 .n(1) // 只返回一个 choice
                 .build();
         GenerationResult call = null;

@@ -7,6 +7,7 @@ import com.openai.models.chat.completions.ChatCompletionFunctionTool;
 import com.openai.models.chat.completions.ChatCompletionTool;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
 import i2f.context.std.IContext;
@@ -67,7 +68,7 @@ public class OpenAiToolHelper {
     }
 
 
-    public static OpenAiToolDefinition fromRaw(ToolRawDefinition definition) {
+    public static OpenAiToolDefinition fromRaw(ToolDefinition definition) {
         OpenAiToolDefinition ret = new OpenAiToolDefinition();
 
         FunctionJsonSchema functionSchema = definition.getJsonSchema();

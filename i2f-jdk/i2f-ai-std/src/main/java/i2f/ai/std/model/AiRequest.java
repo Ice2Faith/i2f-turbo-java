@@ -4,6 +4,7 @@ import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -19,15 +20,15 @@ import java.util.*;
 @NoArgsConstructor
 public class AiRequest implements BaseMutator<AiRequest> {
     protected List<AiMessage> messageList;
-    protected Map<String, ToolRawDefinition> toolMap;
+    protected List<ToolDefinition> toolList;
 
     public AiRequest messageList(List<AiMessage> messageList) {
         this.messageList = messageList;
         return this;
     }
 
-    public AiRequest toolMap(Map<String, ToolRawDefinition> toolMap) {
-        this.toolMap = toolMap;
+    public AiRequest toolMap(List<ToolDefinition> toolList) {
+        this.toolList = toolList;
         return this;
     }
 
@@ -55,29 +56,27 @@ public class AiRequest implements BaseMutator<AiRequest> {
         return this;
     }
 
-    public AiRequest tool(ToolRawDefinition definition) {
-        if (toolMap == null) {
-            toolMap = new LinkedHashMap<>();
+    public AiRequest tool(ToolDefinition definition) {
+        if (toolList == null) {
+            toolList = new ArrayList<>();
         }
-        toolMap.put(definition.getName(), definition);
+        toolList.add(definition);
         return this;
     }
 
-    public AiRequest tools(Map<String, ToolRawDefinition> map) {
-        if (toolMap == null) {
-            toolMap = new LinkedHashMap<>();
+    public AiRequest tools(List<ToolDefinition> list) {
+        if (toolList == null) {
+            toolList = new ArrayList<>();
         }
-        toolMap.putAll(map);
+        toolList.addAll(list);
         return this;
     }
 
-    public AiRequest tools(Collection<ToolRawDefinition> list) {
-        if (toolMap == null) {
-            toolMap = new LinkedHashMap<>();
+    public AiRequest tools(Collection<ToolDefinition> list) {
+        if (toolList == null) {
+            toolList = new ArrayList<>();
         }
-        for (ToolRawDefinition definition : list) {
-            toolMap.put(definition.getName(), definition);
-        }
+        toolList.addAll(list);
         return this;
     }
 

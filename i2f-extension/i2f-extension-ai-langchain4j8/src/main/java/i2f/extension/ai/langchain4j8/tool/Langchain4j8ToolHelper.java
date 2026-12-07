@@ -4,6 +4,7 @@ import dev.langchain4j.agent.tool.ToolParameters;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
 import i2f.context.std.IContext;
 
@@ -62,7 +63,7 @@ public class Langchain4j8ToolHelper {
     }
 
 
-    public static Langchain4j8ToolDefinition fromRaw(ToolRawDefinition definition) {
+    public static Langchain4j8ToolDefinition fromRaw(ToolDefinition definition) {
         Langchain4j8ToolDefinition ret = new Langchain4j8ToolDefinition();
 
         FunctionJsonSchema functionSchema = definition.getJsonSchema();

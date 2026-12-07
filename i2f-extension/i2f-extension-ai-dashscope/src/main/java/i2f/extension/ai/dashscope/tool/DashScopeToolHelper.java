@@ -7,6 +7,7 @@ import com.alibaba.dashscope.utils.JsonUtils;
 import com.google.gson.JsonObject;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
 import i2f.context.std.IContext;
@@ -48,10 +49,9 @@ public class DashScopeToolHelper {
     }
 
 
-    public static List<ToolBase> convertTools(Map<String, DashScopeToolDefinition> list) {
+    public static List<ToolBase> convertTools(List<DashScopeToolDefinition> list) {
         List<ToolBase> ret = new ArrayList<>();
-        for (Map.Entry<String, DashScopeToolDefinition> entry : list.entrySet()) {
-            DashScopeToolDefinition definition = entry.getValue();
+        for (DashScopeToolDefinition definition : list) {
             ret.add(definition.getFunction());
         }
         return ret;
@@ -66,7 +66,7 @@ public class DashScopeToolHelper {
     }
 
 
-    public static DashScopeToolDefinition fromRaw(ToolRawDefinition definition) {
+    public static DashScopeToolDefinition fromRaw(ToolDefinition definition) {
         DashScopeToolDefinition ret = new DashScopeToolDefinition();
 
         FunctionJsonSchema functionSchema = definition.getJsonSchema();

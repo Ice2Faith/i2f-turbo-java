@@ -66,7 +66,9 @@ public class RecycleTools {
                 String content = String.valueOf(arguments);
                 String rep = "[recycled] content(" + content.length() + " chars) has recycled; use '" + refKey + "' by tool `" + REF_CONTENT + "` to got it if need!";
                 if (rep.length() < content.length()) {
-                    recycleMap.put(refKey, content);
+                    if(recycleMap!=null){
+                        recycleMap.put(refKey, content);
+                    }
                     return rep;
                 }
             }

@@ -2,6 +2,7 @@ package i2f.extension.ai.openai.tool;
 
 import com.openai.models.chat.completions.ChatCompletionTool;
 import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.context.std.IContext;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -18,7 +19,7 @@ import java.util.Map;
 @NoArgsConstructor
 public class OpenAiToolDefinition {
     protected ChatCompletionTool function;
-    protected ToolRawDefinition rawDefinition;
+    protected ToolDefinition rawDefinition;
 
     public static Map<String, OpenAiToolDefinition> parseTools(IContext context) {
         return OpenAiToolHelper.parseTools(context);

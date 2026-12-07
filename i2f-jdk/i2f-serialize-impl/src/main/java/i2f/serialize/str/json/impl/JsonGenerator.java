@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -207,6 +208,10 @@ public class JsonGenerator {
             Set<Field> fields = ReflectResolver.getFields(clazz).keySet();
             boolean isFirst = true;
             for (Field item : fields) {
+                if (Modifier.isTransient(item.getModifiers())
+                        || Modifier.isStatic(item.getModifiers())) {
+                    continue;
+                }
                 String name = item.getName();
                 try {
                     Object val = ReflectResolver.valueGet(obj, item);

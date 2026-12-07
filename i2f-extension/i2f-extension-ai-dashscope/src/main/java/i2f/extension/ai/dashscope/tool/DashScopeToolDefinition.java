@@ -2,6 +2,7 @@ package i2f.extension.ai.dashscope.tool;
 
 import com.alibaba.dashscope.tools.ToolFunction;
 import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.context.std.IContext;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -18,7 +19,7 @@ import java.util.Map;
 @NoArgsConstructor
 public class DashScopeToolDefinition {
     protected ToolFunction function;
-    protected ToolRawDefinition rawDefinition;
+    protected ToolDefinition rawDefinition;
 
     public static Map<String, DashScopeToolDefinition> parseTools(IContext context) {
         return DashScopeToolHelper.parseTools(context);

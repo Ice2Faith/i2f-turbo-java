@@ -13,7 +13,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
-import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.openai.impl.OpenAiAi;
 import i2f.extension.ai.openai.tool.OpenAiToolDefinition;
 import i2f.extension.ai.openai.tool.OpenAiToolHelper;
@@ -168,17 +168,17 @@ public class OpenAiModel implements AiModel {
             }
         }
 
-        Map<String, OpenAiToolDefinition> toolMap = new LinkedHashMap<>();
-        Map<String, ToolRawDefinition> toolRawMap = req.getToolMap();
+        List<OpenAiToolDefinition> toolList = new ArrayList<>();
+        List<ToolDefinition> toolRawList = req.getToolList();
 
-        for (Map.Entry<String, ToolRawDefinition> entry : toolRawMap.entrySet()) {
-            toolMap.put(entry.getKey(), OpenAiToolHelper.fromRaw(entry.getValue()));
+        for (ToolDefinition item : toolRawList) {
+            toolList.add( OpenAiToolHelper.fromRaw(item));
         }
 
         ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
                 .model(model) // 推荐使用支持 tool 的模型
                 .messages(messageList)
-                .tools(OpenAiToolHelper.convertTools(toolMap))
+                .tools(OpenAiToolHelper.convertTools(toolList))
                 .n(1); // 只返回一个 choice
 
         ChatCompletion call = client.chat().completions().create(paramsBuilder.build());

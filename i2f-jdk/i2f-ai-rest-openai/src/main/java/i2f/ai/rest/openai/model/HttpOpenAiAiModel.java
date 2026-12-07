@@ -4,7 +4,7 @@ import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.impl.AssistantMessage;
-import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import i2f.net.http.consts.HttpMethodConstants;
 import i2f.net.http.data.HttpHeaders;
@@ -52,10 +52,9 @@ public class HttpOpenAiAiModel implements AiModel, BaseMutator<HttpOpenAiAiModel
         reqDto.setTools(new ArrayList<>());
         reqDto.setMessages(new ArrayList<>());
 
-        Map<String, ToolRawDefinition> toolMap = req.getToolMap();
-        if (toolMap != null) {
-            for (Map.Entry<String, ToolRawDefinition> entry : toolMap.entrySet()) {
-                ToolRawDefinition tool = entry.getValue();
+        List<ToolDefinition> toolList = req.getToolList();
+        if (toolList != null) {
+            for (ToolDefinition tool : toolList) {
                 OpenAiToolsDefinition def = new OpenAiToolsDefinition(tool.getJsonSchema());
                 reqDto.getTools().add(def);
             }

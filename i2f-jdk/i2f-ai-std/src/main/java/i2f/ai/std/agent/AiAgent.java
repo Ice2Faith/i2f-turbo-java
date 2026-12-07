@@ -16,6 +16,7 @@ import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.schema.JsonSchema;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.mutator.BaseMutator;
@@ -109,16 +110,16 @@ public class AiAgent implements BaseMutator<AiAgent> {
             AiAgentResponse ret = new AiAgentResponse();
             ret.setContext(context);
             ret.setMessageList(new ArrayList<>(request.getMessageList()));
-            ret.setToolMap(new ConcurrentHashMap<>());
-            if (request.getToolMap() != null) {
-                ret.getToolMap().putAll(request.getToolMap());
+            ret.setToolList(new ArrayList<>());
+            if (request.getToolList() != null) {
+                ret.getToolList().addAll(request.getToolList());
             }
 
             List<AiMessage> messageList = ret.getMessageList();
-            Map<String, ToolRawDefinition> toolMap = ret.getToolMap();
+            List<ToolDefinition> toolList = ret.getToolList();
 
             // 移除不包含 tag 的工具
-            filterToolsByRule(toolMap, context.getToolTagsFilterChain());
+            filterToolsByRule(toolList, context.getToolTagsFilterChain());
 
 
             // 处理结构化输出需求
@@ -139,7 +140,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
 
                 // 有技能才需要注入相关工具和提示词
                 if (!skillsMap.isEmpty()) {
-                    injectSkillsPromptAndTools(skillsMap, messageList, toolMap);
+                    injectSkillsPromptAndTools(skillsMap, messageList, toolList);
                 }
             }
 
@@ -150,7 +151,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
 
             // 处理工具化的RAG主动检索
             if (context.isEnableRagAct()) {
-                injectRagTools(toolMap);
+                injectRagTools(toolList);
             }
 
             AtomicInteger allToolCallCount = new AtomicInteger(0);
@@ -162,7 +163,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
 
                 AiRequest modelReq = new AiRequest();
                 modelReq.setMessageList(new ArrayList<>(messageList));
-                modelReq.setToolMap(new TreeMap<>(ret.getToolMap()));
+                modelReq.setToolList(new ArrayList<>(ret.getToolList()));
                 AssistantMessage resp = model.generate(modelReq);
                 messageList.add(resp);
 
@@ -215,7 +216,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
                                     ToolRawDefinition rawDefinition = null;
 
                                     try {
-                                        Object val = callTool(toolCall, toolMap, context.getToolInterceptor());
+                                        Object val = callTool(toolCall, toolList, context.getToolInterceptor());
                                         if (val instanceof CharSequence) {
                                             callResult = String.valueOf(val);
                                         } else {
@@ -236,7 +237,6 @@ public class AiAgent implements BaseMutator<AiAgent> {
                                     }
                                     ToolMessage toolMsg = new ToolMessage(toolCallId, callResult);
                                     toolMsg.setRequest(toolCall);
-                                    toolMsg.setDefinition(rawDefinition);
                                     toolMsgList.add(toolMsg);
                                 } finally {
                                     latch.countDown();
@@ -280,20 +280,30 @@ public class AiAgent implements BaseMutator<AiAgent> {
 
     }
 
-    public Object callTool(ToolCallRequest request, Map<String, ToolRawDefinition> toolMap, IProxyInvocationHandler interceptor) throws Throwable {
+    public Object callTool(ToolCallRequest request, List<ToolDefinition> toolList, IProxyInvocationHandler interceptor) throws Throwable {
         String name = request.getName();
         String arguments = request.getArguments();
 
         Map<String, Object> argumentsMap = jsonSerializer.deserializeAsMap(arguments);
-        ToolRawDefinition rawDefinition = toolMap.get(name);
-        if (rawDefinition == null) {
-            return callToolNotFoundDefinition(request, toolMap, interceptor);
+        ToolDefinition rawDefinition = null;
+        for (ToolDefinition item : toolList) {
+            if(item.getName().equals(name)){
+                rawDefinition=item;
+                break;
+            }
         }
-        Object val = ToolRawHelper.invokeTool(rawDefinition, argumentsMap, interceptor);
+        if (rawDefinition == null) {
+            return callToolNotFoundDefinition(request, toolList, interceptor);
+        }
+        ToolRawDefinition definition = ToolRawHelper.extractRawDefinition(rawDefinition);
+        if(definition==null){
+            throw new IllegalArgumentException("cannot call this tool [" + name + "].");
+        }
+        Object val = ToolRawHelper.invokeTool(definition, argumentsMap, interceptor);
         return val;
     }
 
-    public Object callToolNotFoundDefinition(ToolCallRequest request, Map<String, ToolRawDefinition> toolMap, IProxyInvocationHandler interceptor) throws Throwable {
+    public Object callToolNotFoundDefinition(ToolCallRequest request, List<ToolDefinition> toolList, IProxyInvocationHandler interceptor) throws Throwable {
         String name = request.getName();
         throw new IllegalArgumentException("not found this tool [" + name + "], please try others.");
     }
@@ -327,7 +337,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
         }
     }
 
-    public void injectRagTools(Map<String, ToolRawDefinition> toolMap) {
+    public void injectRagTools(List<ToolDefinition> toolList) {
         if (ragWorker == null) {
             return;
         }
@@ -335,7 +345,17 @@ public class AiAgent implements BaseMutator<AiAgent> {
         tool.setWorker(ragWorker);
         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(jsonSchemaAnnotationResolver, tool);
         for (Map.Entry<String, ToolRawDefinition> entry : map.entrySet()) {
-            toolMap.computeIfAbsent(entry.getKey(), k -> entry.getValue());
+            ToolRawDefinition definition = entry.getValue();
+            boolean find=false;
+            for (ToolDefinition item : toolList) {
+                if(item.getName().equals(definition.getName())){
+                    find=true;
+                    break;
+                }
+            }
+            if(!find){
+                toolList.add(definition);
+            }
         }
     }
 
@@ -375,13 +395,23 @@ public class AiAgent implements BaseMutator<AiAgent> {
 
     }
 
-    private void injectSkillsPromptAndTools(Map<String, SkillDefinition> skillsMap, List<AiMessage> messageList, Map<String, ToolRawDefinition> toolMap) {
+    private void injectSkillsPromptAndTools(Map<String, SkillDefinition> skillsMap, List<AiMessage> messageList, List<ToolDefinition> toolList) {
         String system = SkillsHelper.convertSkillDefinitionsAsSystemPrompt(skillsMap.values());
         messageList.add(0, new SystemMessage(system));
 
         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(jsonSchemaAnnotationResolver, new SkillsTools());
         for (Map.Entry<String, ToolRawDefinition> entry : map.entrySet()) {
-            toolMap.computeIfAbsent(entry.getKey(), k -> entry.getValue());
+            ToolRawDefinition definition = entry.getValue();
+            boolean find=false;
+            for (ToolDefinition item : toolList) {
+                if(item.getName().equals(definition.getName())){
+                    find=true;
+                    break;
+                }
+            }
+            if(!find){
+                toolList.add(definition);
+            }
         }
     }
 
@@ -415,16 +445,16 @@ public class AiAgent implements BaseMutator<AiAgent> {
         }
     }
 
-    public void filterToolsByRule(Map<String, ToolRawDefinition> toolMap, List<Predicate<Set<String>>> tagsFilterChain) {
+    public void filterToolsByRule(List<ToolDefinition> toolList, List<Predicate<Set<String>>> tagsFilterChain) {
         if (tagsFilterChain == null || tagsFilterChain.isEmpty()) {
             return;
         }
-        if (toolMap == null || toolMap.isEmpty()) {
+        if (toolList == null || toolList.isEmpty()) {
             return;
         }
-        Set<String> removeKeys = new HashSet<>();
-        for (Map.Entry<String, ToolRawDefinition> entry : toolMap.entrySet()) {
-            ToolRawDefinition definition = entry.getValue();
+        Iterator<ToolDefinition> iterator = toolList.iterator();
+        while (iterator.hasNext()) {
+            ToolDefinition definition=iterator.next();
             Set<String> tags = definition.getTags();
             if (tags != null && !tags.isEmpty()) {
                 boolean include = true;
@@ -434,13 +464,8 @@ public class AiAgent implements BaseMutator<AiAgent> {
                     }
                 }
                 if (!include) {
-                    removeKeys.add(entry.getKey());
+                    iterator.remove();
                 }
-            }
-        }
-        if (!removeKeys.isEmpty()) {
-            for (String key : removeKeys) {
-                toolMap.remove(key);
             }
         }
     }
