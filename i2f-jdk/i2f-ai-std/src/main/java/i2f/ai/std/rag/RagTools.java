@@ -38,14 +38,21 @@ public class RagTools implements BaseMutator<RagTools> {
         this.worker = worker;
     }
 
+    @Data
+    @NoArgsConstructor
+    public static class RagSearchResult {
+        protected List<RagSearchResultItem> results;
+        protected String hints;
+    }
+
     @Tool(value = RAG_SEARCH,
             tags = {
                     AiTags.READONLY_VALUE
             }, description = "search relative documents from knowledge(include internal docs, organ info etc.) base by similar query. Note: work on system level.")
-    public Map<String, Object> rag_search(@ToolParam(value = "text", description = "the query content")
-                                          String text,
-                                          @ToolParam(value = "topN", description = "max returns count, cloud be null, default is 3, suggest lower than 10, for example 3 or 5")
-                                          Integer topN) {
+    public RagSearchResult rag_search(@ToolParam(value = "text", description = "the query content")
+                                      String text,
+                                      @ToolParam(value = "topN", description = "max returns count, cloud be null, default is 3, suggest lower than 10, for example 3 or 5")
+                                      Integer topN) {
         List<RagSearchResultItem> ret = new ArrayList<>();
         if (topN == null) {
             topN = 3;
@@ -81,9 +88,9 @@ public class RagTools implements BaseMutator<RagTools> {
             }
         }
 
-        Map<String, Object> output = new HashMap<>();
-        output.put("results", ret);
-        output.put("hints", "you can use tool `" + RAG_NEARBY + "` to got other chunks(separates) in one document, using `documentId` and `separateNo`");
+        RagSearchResult output = new RagSearchResult();
+        output.setResults(ret);
+        output.setHints("you can use tool `" + RAG_NEARBY + "` to got other chunks(separates) in one document, using `documentId` and `separateNo`");
         return output;
     }
 

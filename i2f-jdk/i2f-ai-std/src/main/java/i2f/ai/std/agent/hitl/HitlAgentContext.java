@@ -47,6 +47,15 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // 是否开启技能
     protected boolean enableSkills = true;
 
+    // ///////////////////////////////////////////////
+
+    // 是否开启 RAG 知识库
+    protected boolean enableRags = true;
+
+    // 是否开启主动提取 RAG 知识库文档
+    protected boolean enablePositiveRag = false;
+    protected int positiveRagCount = 3;
+
     // /////////////////////////////////////////////
 
     // 是否开启会话截断
@@ -60,6 +69,12 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // ////////////////////////////////////////////
 
     // 最大上限对话轮次
-    protected int maxInferCount=300;
-    protected int currentInferCount=0;
+    protected int maxInferCount = 300;
+    // 当前对话轮次
+    protected int currentInferCount = 0;
+
+    // 最大工具调用次数
+    protected int maxToolCallCount = 300;
+    // 当前工具调用次数
+    protected int currentToolCallCount = 0;
 }

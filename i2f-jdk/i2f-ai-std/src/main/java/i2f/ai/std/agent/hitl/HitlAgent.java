@@ -10,7 +10,9 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.rag.RagTools;
 import i2f.ai.std.rag.RagWorker;
+import i2f.ai.std.rag.data.RagSearchResultItem;
 import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolCallContextHolder;
@@ -67,8 +69,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         modelReq.setMessageList(new CopyOnWriteArrayList<>());
         modelReq.setToolList(new CopyOnWriteArrayList<>());
 
-        // 注入工具调用上下文
-        prefillToolCallContext(request, ctx, modelReq, ret);
+        // 注入工具调用线程上下文
+        prefillToolCallContextHolder(request, ctx, modelReq, ret);
 
         // 消息转换
         List<HitlMessage> hitlMessageList = request.getMessageList();
@@ -110,6 +112,34 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
         }
 
+        // 主动 RAG 内容检索
+        if (ctx.isEnableRags()
+                && ctx.isEnablePositiveRag()
+                && ragWorker != null) {
+
+            // 获取最后一条消息（且是用户消息）进行主动 RAG 检索
+            HitlMessage lastMsg = null;
+            int size = hitlMessageList.size();
+            for (int i = size - 1; i > 0; i--) {
+                HitlMessage item = hitlMessageList.get(i);
+                if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
+                    lastMsg = item;
+                    break;
+                }
+            }
+
+            if (lastMsg != null) {
+                RagTools rag = new RagTools(ragWorker);
+                String text = lastMsg.toAiMessage().text();
+
+                RagTools.RagSearchResult result = rag.rag_search(text, ctx.getPositiveRagCount());
+                List<RagSearchResultItem> results = result.getResults();
+                if (results != null && !results.isEmpty()) {
+                    modelReq.getMessageList().add(new UserMessage("search relative documents from knowledge: \n\n" + jsonSerializer.serialize(result)));
+                }
+            }
+        }
+
 
         // 处理工具调用，约定 HITL 是审批工具调用之后，下一轮在进行前置的工具调用
         callTools(request, ctx, ret, modelReq);
@@ -142,11 +172,11 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         while (ctx.getMaxInferCount() < 0
                 || ctx.getCurrentInferCount() < ctx.getMaxInferCount()) {
 
-            resp = infer(req, ctx);
-
             // 增加推理次数
             ctx.setCurrentInferCount(ctx.getCurrentInferCount() + 1);
 
+            // 开始推理
+            resp = infer(req, ctx);
 
             // 准备下一次循环的上下文
             req = new HitlRequest();
@@ -423,7 +453,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         trimHeadUnpairedToolCalls(effectList);
     }
 
-    protected void prefillToolCallContext(HitlRequest request, HitlAgentContext ctx, AiRequest modelReq, HitlAgentResponse ret) {
+    protected void prefillToolCallContextHolder(HitlRequest request, HitlAgentContext ctx, AiRequest modelReq, HitlAgentResponse ret) {
         ToolCallContextHolder.put("request", request);
         ToolCallContextHolder.put("ctx", ctx);
         ToolCallContextHolder.put("modelReq", modelReq);
@@ -477,6 +507,22 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         if (callList != null && !callList.isEmpty()) {
             CountDownLatch latch = new CountDownLatch(callList.size());
             for (ToolCallRequest callRequest : callList) {
+
+                ctx.setCurrentToolCallCount(ctx.getCurrentToolCallCount() + 1);
+                if (ctx.getMaxToolCallCount() >= 0
+                        && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
+                    // 超过工具最大调用次数限制，直接拒绝
+                    if (ctx.getToolCallApprovalList() == null) {
+                        ctx.setToolCallApprovalList(new ArrayList<>());
+                    }
+
+                    HitlToolCallApproval approval = new HitlToolCallApproval();
+                    approval.setId(callRequest.getId());
+                    approval.setReject(true);
+                    approval.setRejectReason("tool call count limited, please stop call, unless user un-limited");
+                    ctx.getToolCallApprovalList().add(approval);
+                }
+
                 Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
                 Runnable toolTask = () -> {
                     try {
