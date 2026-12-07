@@ -259,19 +259,24 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         ctx.setToolCallApprovalList(new ArrayList<>());
 
         // TODO 这里先根据 tag，进行一个简单的审批判断
-        List<ToolDefinition> tools = toolManager.listTools();
-        for (ToolCallRequest toolCall : toolCalls) {
-            for (ToolDefinition def : tools) {
-                if (toolCall.getName().equals(def.getName())) {
-                    Set<String> tags = def.getTags();
-                    if (tags == null || !tags.contains(AiTags.AUTO_VALUE)) {
-                        return true;
+        if (toolManager != null) {
+            List<ToolDefinition> tools = toolManager.listTools();
+            for (ToolCallRequest toolCall : toolCalls) {
+                for (ToolDefinition def : tools) {
+                    if (toolCall.getName().equals(def.getName())) {
+                        Set<String> tags = def.getTags();
+                        if (tags == null || !tags.contains(AiTags.AUTO_VALUE)) {
+                            return true;
+                        }
                     }
                 }
             }
+
+
+            return false;
         }
 
-        return false;
+        return true;
     }
 
     protected void truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
