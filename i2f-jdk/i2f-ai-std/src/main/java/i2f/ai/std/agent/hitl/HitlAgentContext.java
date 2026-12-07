@@ -1,0 +1,65 @@
+package i2f.ai.std.agent.hitl;
+
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
+import i2f.mutator.BaseMutator;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * @author Ice2Faith
+ * @date 2026/12/7 10:02
+ * @desc
+ */
+@Data
+@NoArgsConstructor
+public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
+    // 是否开启工具
+    protected boolean enableTools = true;
+
+    // 并行工具调用
+    protected boolean enableParallelToolCalls = true;
+
+    // 外部执行工具的结果保存
+    protected List<HitlToolPreCalledResult> toolPreCalledResultList;
+
+    // 工具调用的审批
+    protected List<HitlToolCallApproval> toolCallApprovalList;
+
+    // 回收工具结果
+    protected boolean enableRecycleToolMessage = true;
+    protected Integer recycleToolMessageLastKeepCount = 20;
+    protected Integer recycleToolMessageMinLength = 512;
+
+    // 回收工具参数
+    protected boolean enableRecycleToolArgument = true;
+    protected Integer recycleToolArgumentLastKeepCount = 20;
+    protected Integer recycleToolArgumentMinLength = 512;
+
+    // 回收内容引用
+    protected Map<String, String> recycleMap;
+
+    // ///////////////////////////////////////////////
+
+    // 是否开启技能
+    protected boolean enableSkills = true;
+
+    // /////////////////////////////////////////////
+
+    // 是否开启会话截断
+    protected boolean enableTruncateHistory = true;
+    // 最大对话轮次
+    protected int maxHistoryCount = 30;
+    // 是否开启会话总结
+    protected boolean enableSummaryHistory = true;
+
+
+    // ////////////////////////////////////////////
+
+    // 最大上限对话轮次
+    protected int maxInferCount=300;
+    protected int currentInferCount=0;
+}

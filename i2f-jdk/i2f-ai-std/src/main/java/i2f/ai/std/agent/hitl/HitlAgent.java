@@ -1,0 +1,711 @@
+package i2f.ai.std.agent.hitl;
+
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
+import i2f.ai.std.model.AiModel;
+import i2f.ai.std.model.AiRequest;
+import i2f.ai.std.model.message.AiMessage;
+import i2f.ai.std.model.message.impl.AssistantMessage;
+import i2f.ai.std.model.message.impl.SystemMessage;
+import i2f.ai.std.model.message.impl.ToolMessage;
+import i2f.ai.std.model.message.impl.UserMessage;
+import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.rag.RagWorker;
+import i2f.ai.std.skill.SkillsHelper;
+import i2f.ai.std.skill.SkillsTools;
+import i2f.ai.std.tool.ToolCallContextHolder;
+import i2f.ai.std.tool.ToolManager;
+import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.mutator.BaseMutator;
+import i2f.serialize.std.str.json.IJsonSerializer;
+import i2f.serialize.str.json.impl.Json2Serializer;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.lang.reflect.Array;
+import java.util.*;
+import java.util.concurrent.*;
+
+/**
+ * @author Ice2Faith
+ * @date 2026/12/7 10:00
+ * @desc
+ */
+@Data
+@NoArgsConstructor
+public class HitlAgent implements BaseMutator<HitlAgent> {
+    protected AiModel model;
+    protected ToolManager toolManager;
+    protected RagWorker ragWorker;
+    protected SkillsTools skillsTools;
+    protected IJsonSerializer jsonSerializer = new Json2Serializer();
+    protected ExecutorService toolPool = createPool(Runtime.getRuntime().availableProcessors() * 2 + 2,
+            Runtime.getRuntime().availableProcessors() * 4 + 2,
+            512);
+
+    public static ExecutorService createPool(int coreSize, int maxSize, int queueSize) {
+        return new ThreadPoolExecutor(coreSize, maxSize,
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(queueSize),
+                Executors.defaultThreadFactory(),
+                new ThreadPoolExecutor.CallerRunsPolicy());
+    }
+
+    public HitlAgentResponse infer(HitlRequest request, HitlAgentContext _ctx) {
+        HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
+
+        // 填充上下文的回收映射
+        prefillContextRecycleMap(ctx);
+
+        HitlAgentResponse ret = new HitlAgentResponse();
+        ret.setContext(ctx);
+        ret.setMessageList(new CopyOnWriteArrayList<>(request.getMessageList()));
+        ret.setToolList(new CopyOnWriteArrayList<>());
+
+        AiRequest modelReq = new AiRequest();
+        modelReq.setMessageList(new CopyOnWriteArrayList<>());
+        modelReq.setToolList(new CopyOnWriteArrayList<>());
+
+        // 注入工具调用上下文
+        prefillToolCallContext(request, ctx, modelReq, ret);
+
+        // 消息转换
+        List<HitlMessage> hitlMessageList = request.getMessageList();
+
+        // 过滤消息
+
+        // 装载消息
+        for (HitlMessage item : hitlMessageList) {
+            AiMessage msg = item.toAiMessage();
+            if (msg == null) {
+                continue;
+            }
+            modelReq.getMessageList().add(msg);
+        }
+
+
+        // 工具转换
+        List<ToolDefinition> tools = new ArrayList<>();
+        if (ctx.isEnableTools()) {
+            if (toolManager != null) {
+                tools.addAll(toolManager.listTools());
+            }
+
+            // 过滤工具
+
+            // 装载工具
+            for (ToolDefinition tool : tools) {
+                modelReq.getToolList().add(tool);
+            }
+        }
+
+        // 注入技能
+        if (ctx.isEnableSkills()
+                && ctx.isEnableTools()
+                && skillsTools != null) {
+            String content = SkillsHelper.convertSkillDefinitionsAsSystemPrompt(skillsTools.getSkillDefinitions());
+            if (content != null && !content.isEmpty()) {
+                modelReq.getMessageList().add(0, new SystemMessage(content));
+            }
+        }
+
+
+        // 处理工具调用，约定 HITL 是审批工具调用之后，下一轮在进行前置的工具调用
+        callTools(request, ctx, ret, modelReq);
+
+        // 回收工具调用相关上下文
+        recycleToolMessage(modelReq, ctx);
+
+        // 调用 LLM 推理
+        ret.getToolList().addAll(modelReq.getToolList());
+        AssistantMessage resp = model.generate(modelReq);
+
+        // 转换结果
+        modelReq.getMessageList().add(resp);
+        ret.getMessageList().add(HitlMessage.fromAiMessage(resp));
+
+        // 直接返回，保留当前状态
+        // 不处理工具调用，因为这里是 HITL
+        // 仅进行运行上下文的状态重置
+        ret.getContext().setToolPreCalledResultList(null);
+        ret.getContext().setToolCallApprovalList(null);
+
+        return ret;
+    }
+
+    public HitlAgentResponse generate(HitlRequest request, HitlAgentContext _ctx) {
+        HitlRequest req = request;
+        HitlAgentContext ctx = _ctx;
+
+        HitlAgentResponse resp = null;
+        while (ctx.getMaxInferCount() < 0
+                || ctx.getCurrentInferCount() < ctx.getMaxInferCount()) {
+
+            resp = infer(req, ctx);
+
+            // 增加推理次数
+            ctx.setCurrentInferCount(ctx.getCurrentInferCount() + 1);
+
+
+            // 准备下一次循环的上下文
+            req = new HitlRequest();
+            req.setMessageList(new ArrayList<>(resp.getMessageList()));
+
+            // 拦截上下文压缩的结果，进行继续循环
+            if (resolvedSummaryResult(req)) {
+                continue;
+            }
+
+            // 检查是否已经完成，完成则退出
+            HitlMessage last = resp.last();
+            AiMessage msg = last.toAiMessage();
+            if (msg instanceof AssistantMessage) {
+                AssistantMessage assistantMsg = (AssistantMessage) msg;
+                List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
+                if (toolCalls == null || toolCalls.isEmpty()) {
+                    break;
+                }
+            }
+
+            // 上下文压缩与截断
+            truncateOrCompressMessageList(req, ctx);
+
+            // 处理工具调用授权
+            if (msg instanceof AssistantMessage) {
+                AssistantMessage assistantMsg = (AssistantMessage) msg;
+                List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
+                if (toolCalls != null && !toolCalls.isEmpty()) {
+                    // 授权，这里根据实际情况，选择拒绝授权
+                    ctx.setToolCallApprovalList(new ArrayList<>());
+                }
+            }
+        }
+        return resp;
+    }
+
+    protected void truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
+        if (!ctx.isEnableTruncateHistory()) {
+            return;
+        }
+        // 获取标准类型的数量
+        int lastEffectIdx = -1;
+        List<HitlMessage> effectList = new ArrayList<>();
+        int effectCount = 0;
+        int size = req.getMessageList().size();
+        for (int i = size - 1; i > 0; i--) {
+            HitlMessage item = req.getMessageList().get(i);
+            lastEffectIdx = i;
+
+            effectList.add(0, item);
+            if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
+                effectCount++;
+            }
+            if (effectCount >= ctx.getMaxHistoryCount()) {
+                break;
+            }
+        }
+
+        // 第一条用户消息
+        int firstUserMsgIdx = -1;
+        int firstSystemMsgIdx = -1;
+        for (int i = 0; i < size; i++) {
+            HitlMessage item = req.getMessageList().get(i);
+            if (firstUserMsgIdx < 0) {
+                if (HitlMessage.Type.user.equals(item.getType())) {
+                    firstUserMsgIdx = i;
+                }
+            }
+            if (firstSystemMsgIdx < 0) {
+                if (HitlMessage.Type.system.equals(item.getType())) {
+                    firstSystemMsgIdx = i;
+                }
+            }
+        }
+
+        // 最后一条用户消息
+        int lastUserMsgIdx = -1;
+        for (int i = size - 1; i > 0; i--) {
+            HitlMessage item = req.getMessageList().get(i);
+            if (HitlMessage.Type.user.equals(item.getType())) {
+                lastUserMsgIdx = i;
+                break;
+            }
+        }
+
+        // 为了保持tool_calls/tool的配对，这里截断得到的 effectList
+        // 如果一开头就是 tool 消息，那就是没用的，直接移除掉
+        int trimHeadCount = trimHeadUnpairedToolCalls(effectList);
+
+        // 上下文长度处理
+        if (ctx.isEnableSummaryHistory()) {
+            // 会话总结模式
+
+            // 需要额外移除一个位置来使用
+            if (trimHeadCount < 1) {
+                removeEffectHeadMessage(effectList, 1);
+            }
+
+            // 添加一条会话总结的消息
+            HitlMessage summaryMsg = HitlMessage.fromSummary(true);
+            effectList.add(summaryMsg);
+        } else {
+            // 截断模式
+            // 保留第一条用户消息(任务总目标)、系统消息（角色设定），最后一条用户消息（最后指令）
+            List<HitlMessage> replaceMsgList = new ArrayList<>();
+            if (firstSystemMsgIdx >= 0
+                    && firstSystemMsgIdx < lastEffectIdx) {
+                replaceMsgList.add(req.getMessageList().get(firstSystemMsgIdx));
+            }
+            if (firstUserMsgIdx >= 0
+                    && firstUserMsgIdx < lastEffectIdx) {
+                replaceMsgList.add(req.getMessageList().get(firstUserMsgIdx));
+            }
+            if (lastUserMsgIdx >= 0
+                    && lastUserMsgIdx != firstUserMsgIdx
+                    && lastUserMsgIdx < lastEffectIdx) {
+                replaceMsgList.add(req.getMessageList().get(lastUserMsgIdx));
+            }
+
+            // 需要额外移除替换个数位置来使用
+            if (trimHeadCount < replaceMsgList.size()) {
+                removeEffectHeadMessage(effectList, replaceMsgList.size() - trimHeadCount);
+            }
+
+            for (int i = replaceMsgList.size() - 1; i > 0; i--) {
+                effectList.add(0, replaceMsgList.get(i));
+            }
+        }
+
+        // 替换为截断的消息列表
+        req.setMessageList(effectList);
+    }
+
+    protected boolean resolvedSummaryResult(HitlRequest req) {
+        // 上下文总结下的下一轮次消息组装
+        boolean isSummary = false;
+        for (HitlMessage item : req.getMessageList()) {
+            if (HitlMessage.Type.summary.equals(item.getType())) {
+                isSummary = true;
+                break;
+            }
+        }
+
+        if (isSummary) {
+            int size = req.getMessageList().size();
+
+            // 最后一条助手消息
+            int lastAssitantMsgIdx = -1;
+            for (int i = size - 1; i > 0; i--) {
+                HitlMessage item = req.getMessageList().get(i);
+                if (HitlMessage.Type.assistant.equals(item.getType())) {
+                    lastAssitantMsgIdx = i;
+                    break;
+                }
+            }
+
+            if (lastAssitantMsgIdx >= 0) {
+
+                HitlMessage lastMsg = req.getMessageList().get(lastAssitantMsgIdx);
+                AssistantMessage assistMsg = (AssistantMessage) lastMsg.toAiMessage();
+
+                List<ToolCallRequest> calls = assistMsg.getToolCallRequestList();
+                if (calls != null && !calls.isEmpty()) {
+                    isSummary = false;
+                }
+            }
+        }
+
+        if (isSummary) {
+            int size = req.getMessageList().size();
+
+            // 第一条用户消息
+            int firstUserMsgIdx = -1;
+            int firstSystemMsgIdx = -1;
+            for (int i = 0; i < size; i++) {
+                HitlMessage item = req.getMessageList().get(i);
+                if (firstUserMsgIdx < 0) {
+                    if (HitlMessage.Type.user.equals(item.getType())) {
+                        firstUserMsgIdx = i;
+                    }
+                }
+                if (firstSystemMsgIdx < 0) {
+                    if (HitlMessage.Type.system.equals(item.getType())) {
+                        firstSystemMsgIdx = i;
+                    }
+                }
+            }
+
+            // 最后一条用户消息
+            int lastUserMsgIdx = -1;
+            for (int i = size - 1; i > 0; i--) {
+                HitlMessage item = req.getMessageList().get(i);
+                if (HitlMessage.Type.user.equals(item.getType())) {
+                    lastUserMsgIdx = i;
+                    break;
+                }
+
+            }
+
+            // 最后一条助手消息
+            int lastAssitantMsgIdx = -1;
+            for (int i = size - 1; i > 0; i--) {
+                HitlMessage item = req.getMessageList().get(i);
+                if (HitlMessage.Type.assistant.equals(item.getType())) {
+                    lastAssitantMsgIdx = i;
+                    break;
+                }
+            }
+
+            List<HitlMessage> replaceMsgList = new ArrayList<>();
+            if (firstSystemMsgIdx >= 0) {
+                replaceMsgList.add(req.getMessageList().get(firstSystemMsgIdx));
+            }
+            if (firstUserMsgIdx >= 0) {
+                replaceMsgList.add(req.getMessageList().get(firstUserMsgIdx));
+            }
+            if (lastUserMsgIdx >= 0
+                    && lastUserMsgIdx != firstUserMsgIdx) {
+                replaceMsgList.add(req.getMessageList().get(lastUserMsgIdx));
+            }
+
+            replaceMsgList.add(HitlMessage.fromAiMessage(new UserMessage("summary all.")));
+
+            if (lastAssitantMsgIdx >= 0) {
+                replaceMsgList.add(req.getMessageList().get(lastAssitantMsgIdx));
+            }
+
+            replaceMsgList.add(HitlMessage.fromAiMessage(new UserMessage("continue")));
+
+            // 替换消息列表
+            req.setMessageList(replaceMsgList);
+            return true;
+        }
+        return false;
+    }
+
+    protected int trimHeadUnpairedToolCalls(List<HitlMessage> effectList) {
+        int trimHeadCount = 0;
+        int trimHeadIdx = -1;
+        for (int i = 0; i < effectList.size(); i++) {
+            HitlMessage item = effectList.get(i);
+            if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
+                if (HitlMessage.Type.tool.equals(item.getType())) {
+                    trimHeadCount++;
+                } else {
+                    break;
+                }
+            }
+            trimHeadIdx = i;
+        }
+        for (int i = 0; i < trimHeadIdx; i++) {
+            effectList.remove(0);
+        }
+        return trimHeadCount;
+    }
+
+    protected void removeEffectHeadMessage(List<HitlMessage> effectList, int removeCount) {
+        int index = -1;
+        int count = 0;
+        for (int i = 0; i < effectList.size(); i++) {
+            HitlMessage item = effectList.get(i);
+            if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
+                count++;
+                if (count >= removeCount) {
+                    break;
+                }
+            }
+            index = i;
+        }
+        for (int i = 0; i < index; i++) {
+            effectList.remove(0);
+        }
+        trimHeadUnpairedToolCalls(effectList);
+    }
+
+    protected void prefillToolCallContext(HitlRequest request, HitlAgentContext ctx, AiRequest modelReq, HitlAgentResponse ret) {
+        ToolCallContextHolder.put("request", request);
+        ToolCallContextHolder.put("ctx", ctx);
+        ToolCallContextHolder.put("modelReq", modelReq);
+        ToolCallContextHolder.put("ret", ret);
+    }
+
+    protected void prefillContextRecycleMap(HitlAgentContext ctx) {
+        if (ctx.getRecycleMap() == null) {
+            ctx.setRecycleMap(new ConcurrentHashMap<>());
+        } else {
+            ctx.setRecycleMap(new ConcurrentHashMap<>());
+
+            Map<String, String> map = ctx.getRecycleMap();
+            for (Map.Entry<String, String> entry : map.entrySet()) {
+                if (entry.getKey() == null) {
+                    continue;
+                }
+                if (entry.getValue() == null) {
+                    continue;
+                }
+                ctx.getRecycleMap().put(entry.getKey(), entry.getValue());
+            }
+
+        }
+    }
+
+    protected void callTools(HitlRequest request, HitlAgentContext ctx, HitlAgentResponse ret,
+                             AiRequest modelReq) {
+        Set<String> passedToolCallIds = new ConcurrentSkipListSet<>();
+        AssistantMessage lastAssistantMsg = null;
+        for (int i = modelReq.getMessageList().size() - 1; i >= 0; i--) {
+            AiMessage msg = modelReq.getMessageList().get(i);
+            if (msg instanceof AssistantMessage) {
+                lastAssistantMsg = (AssistantMessage) msg;
+                break;
+            } else if (msg instanceof ToolMessage) {
+                ToolMessage toolMsg = (ToolMessage) msg;
+                passedToolCallIds.add(toolMsg.getId());
+            } else {
+                // 其他任意类型消息，直接跳过
+                break;
+            }
+        }
+
+        if (lastAssistantMsg == null) {
+            return;
+        }
+
+        AssistantMessage msg = lastAssistantMsg;
+        List<ToolCallRequest> callList = msg.getToolCallRequestList();
+        if (callList != null && !callList.isEmpty()) {
+            CountDownLatch latch = new CountDownLatch(callList.size());
+            for (ToolCallRequest callRequest : callList) {
+                Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
+                Runnable toolTask = () -> {
+                    try {
+                        // 注入工具调用上下文
+                        ToolCallContextHolder.replaceAs(contextMap);
+
+                        String callId = callRequest.getId();
+
+                        // 处理已经完成调用的工具调用，进行跳过
+                        if (passedToolCallIds.contains(callId)) {
+                            return;
+                        }
+
+                        // 工具调用结果
+                        Object callRet = null;
+                        try {
+                            // 判断工具调用授权
+                            List<HitlToolCallApproval> callApprovalList = ctx.getToolCallApprovalList();
+                            if (callApprovalList != null && !callApprovalList.isEmpty()) {
+                                for (HitlToolCallApproval approval : callApprovalList) {
+                                    if (callId.equals(approval.getId())) {
+                                        if (approval.isReject()) {
+                                            String rejectReason = approval.getRejectReason();
+                                            if (rejectReason == null || rejectReason.isEmpty()) {
+                                                rejectReason = "";
+                                            } else {
+                                                rejectReason = ", reason is : " + rejectReason;
+                                            }
+                                            throw new IllegalStateException("user reject tool execute" + rejectReason);
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 前置处理外部完成工具调用
+                            boolean resolved = false;
+                            List<HitlToolPreCalledResult> preCalledResultList = ctx.getToolPreCalledResultList();
+                            if (preCalledResultList != null && !preCalledResultList.isEmpty()) {
+                                for (HitlToolPreCalledResult preResult : preCalledResultList) {
+                                    if (callId.equals(preResult.getId())) {
+                                        callRet = preResult.getContent();
+                                        resolved = true;
+                                    }
+                                }
+                            }
+
+                            // 内部代理进行工具调用
+                            if (!resolved) {
+                                if (!ctx.isEnableTools() || toolManager == null) {
+                                    throw new IllegalStateException("current not enabled tool execute environment!");
+                                }
+                                if (!toolManager.support(callRequest)) {
+                                    throw new IllegalArgumentException("cannot found tool definition: " + callRequest.getName());
+                                }
+                                callRet = toolManager.callTool(callRequest);
+                            }
+
+                        } catch (Throwable e) {
+                            callRet = "call tool error! " + e.getClass() + ": " + e.getMessage();
+                            // logging
+                        }
+
+                        // 转换结果为字符串
+                        if (callRet instanceof CharSequence) {
+                            callRet = String.valueOf(callRet);
+                        } else {
+                            callRet = jsonSerializer.serialize(callRet);
+                        }
+
+                        // 添加工具调用结果
+                        ToolMessage toolMsg = new ToolMessage().toMutator()
+                                .set(u -> u::setId, callId)
+                                .set(u -> u::setText, String.valueOf(callRet))
+                                .set(u -> u::setRequest, callRequest)
+                                .set(u -> u::setRawMessage, null)
+                                .done();
+                        modelReq.getMessageList().add(toolMsg);
+                        ret.getMessageList().add(HitlMessage.fromAiMessage(toolMsg));
+                    } catch (Throwable e) {
+                        // logging
+                    } finally {
+                        ToolCallContextHolder.clear();
+                        latch.countDown();
+                    }
+                };
+
+                if (ctx.isEnableParallelToolCalls()) {
+                    toolPool.submit(toolTask);
+                } else {
+                    toolTask.run();
+                }
+            }
+
+            try {
+                latch.await(5, TimeUnit.MINUTES);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("thread interrupted!");
+            }
+        }
+    }
+
+    protected void recycleToolMessage(AiRequest modelReq, HitlAgentContext ctx) {
+        // 处理上下文压缩
+        // 回收较久之前的Tool消息内容，减少输入Token量，因为早起的工具调用结果，对接下来的推理影响已经不大了
+        // 仅保留已被回收，提示如有需要，重新执行工具即可
+        if (!ctx.isEnableRecycleToolMessage() && !ctx.isEnableRecycleToolArgument()) {
+            return;
+        }
+        int toolCount = 0;
+
+        int recycleToolMessageLastKeepCount = ctx.getRecycleToolMessageLastKeepCount() == null ? 20 : ctx.getRecycleToolMessageLastKeepCount();
+        if (recycleToolMessageLastKeepCount <= 0) {
+            recycleToolMessageLastKeepCount = 20;
+        }
+        int recycleToolMessageMinLength = ctx.getRecycleToolMessageMinLength() == null ? 512 : ctx.getRecycleToolMessageMinLength();
+        if (recycleToolMessageMinLength <= 0) {
+            recycleToolMessageMinLength = 512;
+        }
+
+        int recycleToolArgumentLastKeepCount = ctx.getRecycleToolArgumentLastKeepCount() == null ? 20 : ctx.getRecycleToolArgumentLastKeepCount();
+        if (recycleToolArgumentLastKeepCount <= 0) {
+            recycleToolArgumentLastKeepCount = 20;
+        }
+        int recycleToolArgumentMinLength = ctx.getRecycleToolArgumentMinLength() == null ? 512 : ctx.getRecycleToolArgumentMinLength();
+        if (recycleToolArgumentMinLength <= 0) {
+            recycleToolArgumentMinLength = 512;
+        }
+
+        int size = modelReq.getMessageList().size();
+
+        for (int i = size - 1; i >= 0; i--) {
+            AiMessage msg = modelReq.getMessageList().get(i);
+            if (msg instanceof ToolMessage) {
+                toolCount++;
+            }
+
+            if (ctx.isEnableRecycleToolMessage()) {
+                if (toolCount > recycleToolMessageLastKeepCount) {
+                    if (msg instanceof ToolMessage) {
+                        ToolMessage toolMsg = (ToolMessage) msg;
+                        String content = toolMsg.getText();
+                        if (content.length() > recycleToolMessageMinLength) {
+                            String rep = (String) recycleArguments(content, recycleToolMessageMinLength, ctx.getRecycleMap());
+                            toolMsg.setText(rep);
+                            toolMsg.setRawMessage(null);
+                            //String rep = "[recycled] tool result recycled; re-call if needed.";
+                            //if(rep.length()<content.length()) {
+                            //
+                            //    toolMsg.setText(rep);
+                            //}
+                        }
+                    }
+                }
+            }
+
+            if (ctx.isEnableRecycleToolArgument()) {
+                if (toolCount > recycleToolArgumentLastKeepCount) {
+                    if (msg instanceof AssistantMessage) {
+                        AssistantMessage assMsg = (AssistantMessage) msg;
+                        List<ToolCallRequest> calls = assMsg.getToolCallRequestList();
+                        if (calls != null && !calls.isEmpty()) {
+                            for (ToolCallRequest func : calls) {
+                                String arguments = func.getArguments();
+                                if (arguments != null && arguments.length() > recycleToolArgumentMinLength) {
+                                    try {
+                                        Map<String, Object> argsMap = jsonSerializer.deserializeAsMap(arguments);
+                                        recycleArguments(argsMap, recycleToolArgumentMinLength, ctx.getRecycleMap());
+                                        arguments = jsonSerializer.serialize(argsMap);
+                                        func.setArguments(arguments);
+                                    } catch (Exception e) {
+                                        // log.warn("recycle tool call arguments error: " + e.getMessage(), e);
+                                    }
+                                }
+
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    }
+
+
+    public static final String PROTOCOL = "ref://";
+    public static final String REF_CONTENT = "ref_content";
+
+    public Object recycleArguments(Object arguments, int recycleMinLength, Map<String, String> recycleMap) {
+        if (arguments == null) {
+            return arguments;
+        }
+
+        if (arguments instanceof CharSequence) {
+            CharSequence str = (CharSequence) arguments;
+            if (str.length() > recycleMinLength) {
+                String refKey = PROTOCOL + UUID.randomUUID().toString().replace("-", "");
+
+                String content = String.valueOf(arguments);
+                String rep = "[recycled] content(" + content.length() + " chars) has recycled; use '" + refKey + "' by tool `" + REF_CONTENT + "` to got it if need!";
+                if (rep.length() < content.length()) {
+                    if (recycleMap != null) {
+                        recycleMap.put(refKey, content);
+                    }
+                    return rep;
+                }
+            }
+        } else if (arguments instanceof Map) {
+            Map map = (Map) arguments;
+            for (Object key : map.keySet()) {
+                Object value = map.get(key);
+                value = recycleArguments(value, recycleMinLength, recycleMap);
+                map.put(key, value);
+            }
+        } else if (arguments instanceof List) {
+            List col = (List) arguments;
+            for (int i = 0; i < col.size(); i++) {
+                Object obj = col.get(i);
+                obj = recycleArguments(obj, recycleMinLength, recycleMap);
+                col.set(i, obj);
+            }
+        } else if (arguments.getClass().isArray()) {
+            int len = Array.getLength(arguments);
+            for (int i = 0; i < len; i++) {
+                Object obj = Array.get(arguments, i);
+                obj = recycleArguments(obj, recycleMinLength, recycleMap);
+                Array.set(arguments, i, obj);
+            }
+        }
+        return arguments;
+    }
+}
