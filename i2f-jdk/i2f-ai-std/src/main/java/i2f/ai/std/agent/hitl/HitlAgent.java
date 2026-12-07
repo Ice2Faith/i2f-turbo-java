@@ -207,7 +207,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 AssistantMessage assistantMsg = (AssistantMessage) msg;
                 List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
                 if (toolCalls != null && !toolCalls.isEmpty()) {
-                    // 授权，这里根据实际情况，选择拒绝授权
+                    // TODO 授权，这里根据实际情况，选择拒绝授权
+                    // 或者，直接通过tag配置权限，存在需要授权的情况，直接退出返回
+                    // 授权之后，下次再次调用继续
                     ctx.setToolCallApprovalList(new ArrayList<>());
                 }
             }
