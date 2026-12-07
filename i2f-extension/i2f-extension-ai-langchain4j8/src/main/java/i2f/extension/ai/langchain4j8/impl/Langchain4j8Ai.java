@@ -9,6 +9,7 @@ import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.Response;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.langchain4j8.tool.Langchain4j8ToolDefinition;
 import i2f.extension.ai.langchain4j8.tool.Langchain4j8ToolHelper;
 import lombok.Data;
@@ -124,10 +125,14 @@ public class Langchain4j8Ai {
                             if (count > 10) {
                                 throw new IllegalStateException("tool [" + name + "] execute count exceed limit, execute reject!");
                             }
-                            ToolRawDefinition rawDefinition = definition.getRawDefinition();
+                            ToolDefinition rawDefinition = definition.getRawDefinition();
+                            ToolRawDefinition def = ToolRawHelper.extractRawDefinition(rawDefinition);
+                            if (def == null) {
+                                throw new IllegalStateException("un-support call this tool [" + name + "]");
+                            }
                             Map<String, Object> argumentsMap = fromJson(arguments, new TypeToken<Map<String, Object>>() {
                             });
-                            Object ret = ToolRawHelper.invokeTool(rawDefinition, argumentsMap);
+                            Object ret = ToolRawHelper.invokeTool(def, argumentsMap);
                             if (ret instanceof CharSequence) {
                                 callResult = String.valueOf(ret);
                             } else {

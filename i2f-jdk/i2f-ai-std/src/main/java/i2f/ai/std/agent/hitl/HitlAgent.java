@@ -181,6 +181,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             // 准备下一次循环的上下文
             req = new HitlRequest();
             req.setMessageList(new ArrayList<>(resp.getMessageList()));
+            ctx = resp.getContext();
 
             // 拦截上下文压缩的结果，进行继续循环
             if (resolvedSummaryResult(req)) {

@@ -11,6 +11,7 @@ import com.alibaba.dashscope.utils.JsonUtils;
 import com.google.gson.reflect.TypeToken;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.dashscope.tool.DashScopeToolDefinition;
 import i2f.extension.ai.dashscope.tool.DashScopeToolHelper;
 import lombok.Data;
@@ -123,7 +124,7 @@ public class DashScopeAi {
                         .messages(historyMessageList)
                         .resultFormat(result.text())
                         .responseFormat(ResponseFormat.from(responseFormat.text()))
-                        .tools(DashScopeToolHelper.convertTools(toolMap))
+                        .tools(DashScopeToolHelper.convertTools(toolMap.values()))
                         .build();
                 GenerationResult call = gen.call(param);
                 List<GenerationOutput.Choice> choices = call.getOutput().getChoices();
@@ -162,10 +163,14 @@ public class DashScopeAi {
                                     if (count > 10) {
                                         throw new IllegalStateException("tool [" + name + "] execute count exceed limit, execute reject!");
                                     }
-                                    ToolRawDefinition rawDefinition = definition.getRawDefinition();
+                                    ToolDefinition rawDefinition = definition.getRawDefinition();
+                                    ToolRawDefinition def = ToolRawHelper.extractRawDefinition(rawDefinition);
+                                    if (def == null) {
+                                        throw new IllegalStateException("un-support call tool [" + name + "]");
+                                    }
                                     Map<String, Object> argumentsMap = JsonUtils.fromJson(arguments, new TypeToken<Map<String, Object>>() {
                                     }.getType());
-                                    Object ret = ToolRawHelper.invokeTool(rawDefinition, argumentsMap);
+                                    Object ret = ToolRawHelper.invokeTool(def, argumentsMap);
                                     if (ret instanceof CharSequence) {
                                         callResult = String.valueOf(ret);
                                     } else {
