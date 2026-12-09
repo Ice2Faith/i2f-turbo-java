@@ -207,16 +207,33 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             req.setMessageList(new ArrayList<>(resp.getMessageList()));
             ctx = resp.getContext();
 
-            // 拦截上下文压缩的结果，进行继续循环
-            if (resolvedSummaryResult(req)) {
-                continue;
-            }
-
             // 如果工具调用次数超限，退出
             if (ctx.getMaxToolCallCount() >= 0
                     && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
                 resp.setRunStatus(HitlAgentResponse.RunStatus.limited);
                 break;
+            }
+
+            // 拦截上下文压缩的结果，然后进行结果通知退出
+            if (resolvedSummaryResult(req)) {
+                HitlAgentResponse nextResp = new HitlAgentResponse();
+                nextResp.setMessageList(req.getMessageList());
+                nextResp.setContext(ctx);
+                nextResp.setRunStatus(HitlAgentResponse.RunStatus.summary_done);
+                nextResp.setToolList(resp.getToolList());
+                resp = nextResp;
+                break;
+            }
+
+            // 上下文压缩与截断，需要截断或压缩，则继续循环
+            if (truncateOrCompressMessageList(req, ctx)) {
+                HitlAgentResponse nextResp = new HitlAgentResponse();
+                nextResp.setMessageList(req.getMessageList());
+                nextResp.setContext(ctx);
+                nextResp.setRunStatus(resp.getRunStatus());
+                nextResp.setToolList(resp.getToolList());
+                resp = nextResp;
+                continue;
             }
 
             // 检查是否已经完成，完成则退出
@@ -230,9 +247,6 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                     break;
                 }
             }
-
-            // 上下文压缩与截断
-            truncateOrCompressMessageList(req, ctx);
 
             // 处理工具调用授权
             if (msg instanceof AssistantMessage) {
@@ -250,6 +264,33 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
         }
         return resp;
+    }
+
+    public HitlAgentResponse prepare(HitlRequest request, HitlAgentContext _ctx) {
+        HitlRequest req = request;
+        HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
+
+        HitlAgentResponse resp = new HitlAgentResponse();
+        resp.setMessageList(request.getMessageList());
+        resp.setContext(ctx);
+        resp.setToolList(new ArrayList<>());
+        resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
+
+        return resp;
+    }
+
+    public HitlAgentResponse next(HitlAgentResponse resp, HitlRequest appendable) {
+        HitlRequest req = new HitlRequest();
+        req.setMessageList(new ArrayList<>(resp.getMessageList()));
+        if (appendable != null) {
+            List<HitlMessage> appendList = appendable.getMessageList();
+            if (appendList != null) {
+                req.getMessageList().addAll(appendList);
+            }
+        }
+        HitlAgentContext ctx = resp.getContext();
+
+        return generate(req, ctx);
     }
 
     protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentContext ctx) {
@@ -279,9 +320,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         return true;
     }
 
-    protected void truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
+    protected boolean truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
         if (!ctx.isEnableTruncateHistory()) {
-            return;
+            return false;
         }
         // 获取标准类型的数量
         int lastEffectIdx = -1;
@@ -299,6 +340,11 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             if (effectCount >= ctx.getMaxHistoryCount()) {
                 break;
             }
+        }
+
+        if (effectCount < ctx.getMaxHistoryCount()) {
+            // 未达到上限，不做任何处理
+            return false;
         }
 
         // 第一条用户消息
@@ -374,6 +420,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
         // 替换为截断的消息列表
         req.setMessageList(effectList);
+
+        return true;
     }
 
     protected boolean resolvedSummaryResult(HitlRequest req) {

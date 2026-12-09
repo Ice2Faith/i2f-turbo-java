@@ -27,6 +27,8 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
 
         String approval = "approval";
         String limited = "limited";
+
+        String summary_done = "summary_done";
     }
 
     public HitlMessage last() {

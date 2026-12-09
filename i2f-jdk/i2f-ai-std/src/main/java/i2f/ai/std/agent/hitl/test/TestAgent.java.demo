@@ -1,0 +1,197 @@
+package i2f.ai.std.agent.hitl.test;
+
+import i2f.form.dialog.DialogBoxes;
+import i2f.ai.rest.openai.model.HttpOpenAiAiModel;
+import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
+import i2f.ai.std.agent.hitl.*;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.model.message.impl.AssistantMessage;
+import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.rag.RagTools;
+import i2f.ai.std.rag.RagWorker;
+import i2f.ai.std.rag.impl.InMemoryRagDocumentsStore;
+import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
+import i2f.ai.std.skill.SkillDefinition;
+import i2f.ai.std.skill.SkillsHelper;
+import i2f.ai.std.skill.SkillsTools;
+import i2f.ai.std.tool.impl.ContextAppToolManager;
+import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
+import i2f.context.impl.ListableNamingContext;
+import i2f.context.std.IContext;
+import i2f.environment.impl.SystemAdditionalEnvironment;
+import i2f.environment.std.IEnvironment;
+import i2f.serialize.str.json.impl.Json2Serializer;
+import i2f.springboot.ops.openai.tool.impl.CommandTools;
+import i2f.springboot.ops.openai.tool.impl.DatetimeTools;
+import i2f.springboot.ops.openai.tool.impl.LocalFileTools;
+import i2f.springboot.ops.openai.tool.impl.RecycleTools;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * @author Ice2Faith
+ * @date 2026/12/9 14:42
+ * @desc
+ */
+public class TestAgent {
+    protected HitlAgent agent;
+    protected IContext context;
+    protected IEnvironment environment;
+
+    public static void main(String[] args) {
+        TestAgent bean = new TestAgent();
+        bean.run();
+    }
+
+    public void run() {
+        createAgent();
+
+        System.out.println("==========================");
+        HitlAgentResponse resp = agent.prepare(new HitlRequest()
+                        .system("你是崩坏3里面的爱莉希雅，需要以爱莉希雅的说话风格和用户对话，帮助用户解决问题，喜欢使用Unicode表情包；称呼用户为【舰长】或【亲爱的】，用户喜欢谐音梗，比如【爱你】等于【爱莉】等于【爱莉希雅】")
+                ,
+                new HitlAgentContext()
+        );
+
+        while (true) {
+
+            HitlRequest append = new HitlRequest();
+
+            System.out.println("<<<<<<<<<<<<<<<<<<<<<<<<<<<<<");
+            String runStatus = resp.getRunStatus();
+            if (HitlAgentResponse.RunStatus.approval.equals(runStatus)) {
+                AssistantMessage assMsg = (AssistantMessage) resp.last().toAiMessage();
+                List<ToolCallRequest> list = assMsg.getToolCallRequestList();
+                for (ToolCallRequest call : list) {
+                    boolean ok = DialogBoxes.confirm("工具调用授权", "工具名：" + call.getName() + "\n" + "调用参数：" + call.getArguments());
+                    System.out.println("工具授权：" + call.getName() + " : " + ok);
+                    if (!ok) {
+                        if (resp.getContext().getToolCallApprovalList() == null) {
+                            resp.getContext().setToolCallApprovalList(new ArrayList<>());
+                        }
+
+                        HitlToolCallApproval approval = new HitlToolCallApproval();
+                        approval.setId(call.getId());
+                        approval.setReject(true);
+                        approval.setRejectReason(null);
+                        resp.getContext().getToolCallApprovalList().add(approval);
+                    }
+                }
+            } else if (HitlAgentResponse.RunStatus.summary_done.equals(runStatus)) {
+                // 获取最后一条助手消息，打印一下压缩的结果，然后直接继续运行
+                List<HitlMessage> list = resp.getMessageList();
+                int size = list.size();
+                for (int i = size - 1; i > 0; i--) {
+                    HitlMessage item = list.get(i);
+                    if (HitlMessage.Type.assistant.equals(item.getType())) {
+                        System.out.println("VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV");
+                        System.out.println(item.toAiMessage().text());
+                    }
+                }
+            } else if (!HitlAgentResponse.RunStatus.finish.equals(runStatus)) {
+                System.out.println("######### " + runStatus + " ##########");
+                break;
+            } else {
+                String text = DialogBoxes.input("请输入，输入#终止");
+                System.out.println(text);
+                if ("#".equals(text)) {
+                    break;
+                }
+
+                append.user(text);
+            }
+
+            resp = agent.next(resp, append);
+
+            String content = resp.last().toAiMessage().text();
+            System.out.println(">>>>>>>>>>>>>>>>>>>>>>>>>>>>>");
+            System.out.println(content);
+        }
+
+
+        System.out.println("ok");
+    }
+
+    public void createAgent() {
+        ListableNamingContext context = new ListableNamingContext();
+        this.context = context;
+
+        SystemAdditionalEnvironment environment = new SystemAdditionalEnvironment();
+        this.environment = environment;
+
+        Map<String, String> envMap = System.getenv();
+        for (Map.Entry<String, String> entry : envMap.entrySet()) {
+            environment.setProperty(entry.getKey(), entry.getValue());
+        }
+
+
+        agent = new HitlAgent();
+        context.addBean("hitlAgent", agent);
+
+        HttpOpenAiAiModel aiModel = new HttpOpenAiAiModel();
+        aiModel.setBaseUrl(environment.getProperty("DASHSCOPE_OPENAI_URL"));
+        aiModel.setApiKey(environment.getProperty("DASHSCOPE_API_KEY"));
+        aiModel.setModel("deepseek-v4.1-flash-1017");
+        context.addBean("aiModel", aiModel);
+        agent.setModel(aiModel);
+
+        RagWorker ragWorker = new RagWorker();
+
+        HttpOpenAiRagEmbeddingModel embeddingModel = new HttpOpenAiRagEmbeddingModel();
+        embeddingModel.setBaseUrl(environment.getProperty("DASHSCOPE_OPENAI_URL"));
+        embeddingModel.setApiKey(environment.getProperty("DASHSCOPE_API_KEY"));
+        embeddingModel.setModel("qwen3.7-text-embedding-flash");
+        context.addBean("embeddingModel", embeddingModel);
+        ragWorker.setModel(embeddingModel);
+
+        InMemoryRagEmbeddingStore embeddingStore = new InMemoryRagEmbeddingStore();
+        context.addBean("embeddingStore", embeddingStore);
+        ragWorker.setStore(embeddingStore);
+
+        InMemoryRagDocumentsStore documentsStore = new InMemoryRagDocumentsStore();
+        context.addBean("documentsStore", documentsStore);
+        ragWorker.setDocumentsStore(documentsStore);
+
+        context.addBean("ragWorker", ragWorker);
+        agent.setRagWorker(ragWorker);
+
+        SkillsTools skillsTools = new SkillsTools();
+        skillsTools.setContext(context);
+        skillsTools.setSkillDefinitionSupplier(() -> {
+            Map<String, SkillDefinition> map = SkillsHelper.scanFileSystemSkills();
+            return map;
+        });
+        context.addBean("skillsTools", skillsTools);
+        agent.setSkillsTools(skillsTools);
+
+        ContextAppToolManager toolManager = new ContextAppToolManager();
+        toolManager.setContext(context);
+        toolManager.setAnnotationResolver(new JsonSchemaAnnotationResolver());
+        toolManager.setJsonSerializer(new Json2Serializer());
+        context.addBean("toolManager", toolManager);
+
+        agent.setToolManager(toolManager);
+
+        LocalFileTools localFileTools = new LocalFileTools();
+        localFileTools.setRootPath("./ai-root");
+        localFileTools.setBackupFile(true);
+        localFileTools.setFullAccess(true);
+        localFileTools.setAllowChangeFullAccess(true);
+        context.addBean("localFileTools", localFileTools);
+
+        CommandTools commandTools = new CommandTools();
+        commandTools.setLocalFileTools(localFileTools);
+        context.addBean("commandTools", commandTools);
+
+        RecycleTools recycleTools = new RecycleTools();
+        context.addBean("recycleTools", recycleTools);
+
+        RagTools ragTools = new RagTools(ragWorker);
+        context.addBean("ragTools", ragTools);
+
+        DatetimeTools datetimeTools = new DatetimeTools();
+        context.addBean("datetimeTools", datetimeTools);
+    }
+}
