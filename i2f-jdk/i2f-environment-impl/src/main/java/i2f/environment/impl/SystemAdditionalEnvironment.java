@@ -3,6 +3,8 @@ package i2f.environment.impl;
 import i2f.environment.std.IWritableEnvironment;
 import i2f.jvm.JvmUtil;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.management.CompilationMXBean;
 import java.lang.management.ManagementFactory;
 import java.lang.management.OperatingSystemMXBean;
@@ -34,6 +36,9 @@ public class SystemAdditionalEnvironment implements IWritableEnvironment {
     public static final String OPERATING_SYSTEM_NAME = "operating.system.name";
     public static final String OPERATING_SYSTEM_VERSION = "operating.system.version";
     public static final Map<String, String> unmodifiedMap;
+
+    public static final String ENV_PATH_PROP = "env.path";
+    public static final String DEFAULT_ENV_PATH = "env.properties";
 
     static {
         RuntimeMXBean runtimeMXBean = ManagementFactory.getRuntimeMXBean();
@@ -67,7 +72,70 @@ public class SystemAdditionalEnvironment implements IWritableEnvironment {
         map.put(OPERATING_SYSTEM_VERSION, operatingSystemMXBean.getVersion());
         map.put(OPERATING_SYSTEM_NAME, operatingSystemMXBean.getName());
 
+        Properties properties = getEnvFileProperties();
+        if (properties != null) {
+            Set<String> names = properties.stringPropertyNames();
+            for (String name : names) {
+                String prop = properties.getProperty(name);
+                map.put(name, prop);
+            }
+        }
+
+        properties = getInputArgumentsProperties();
+        if (properties != null) {
+            Set<String> names = properties.stringPropertyNames();
+            for (String name : names) {
+                String prop = properties.getProperty(name);
+                map.put(name, prop);
+            }
+        }
+
+
         unmodifiedMap = map;
+    }
+
+    public static Properties getInputArgumentsProperties() {
+        Properties argsProps = new Properties();
+        List<String> inputArguments = ManagementFactory.getRuntimeMXBean().getInputArguments();
+        for (String argument : inputArguments) {
+            if (argument.startsWith("-D")) {
+                argument = argument.substring(2);
+            } else if (argument.startsWith("--")) {
+                argument = argument.substring(2);
+            }
+            if (!argument.contains("=")) {
+                continue;
+            }
+            String[] arr = argument.split("=", 2);
+            if (arr.length == 1) {
+                argsProps.put(arr[0].trim(), "");
+            } else {
+                argsProps.put(arr[0].trim(), arr[1].trim());
+            }
+        }
+        return argsProps;
+    }
+
+    public static Properties getEnvFileProperties() {
+        String val = System.getProperty(ENV_PATH_PROP);
+        if (val == null || val.isEmpty()) {
+            val = DEFAULT_ENV_PATH;
+        }
+        Properties properties = new Properties();
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        if (loader == null) {
+            loader = SystemAdditionalEnvironment.class.getClassLoader();
+        }
+        try {
+            InputStream is = loader.getResourceAsStream(val);
+            if (is != null) {
+                properties.load(is);
+            }
+        } catch (IOException e) {
+            e.printStackTrace();
+        }
+
+        return properties;
     }
 
     protected ConcurrentHashMap<String, String> map = new ConcurrentHashMap<>();
@@ -80,6 +148,8 @@ public class SystemAdditionalEnvironment implements IWritableEnvironment {
         if (value != null) {
             map.put(name, value);
             System.setProperty(name, value);
+        } else {
+            map.remove(name);
         }
     }
 
@@ -88,11 +158,7 @@ public class SystemAdditionalEnvironment implements IWritableEnvironment {
         if (name == null) {
             return null;
         }
-        String ret = unmodifiedMap.get(name);
-        if (ret != null) {
-            return ret;
-        }
-        ret = map.get(name);
+        String ret = map.get(name);
         if (ret != null) {
             return ret;
         }
@@ -100,20 +166,45 @@ public class SystemAdditionalEnvironment implements IWritableEnvironment {
         if (ret != null) {
             return ret;
         }
-        return null;
+        ret = System.getenv(name);
+        if (ret != null) {
+            return ret;
+        }
+        ret = unmodifiedMap.get(name);
+        if (ret != null) {
+            return ret;
+        }
+        if (ret == null) {
+            String env = name;
+            env = env.replace("-", "");
+            env = env.replace(".", "_");
+            ret = System.getenv(env.toUpperCase());
+        }
+        if (ret == null) {
+            String env = name;
+            env = env.replace("-", "_");
+            env = env.replace(".", "_");
+            ret = System.getenv(env.toUpperCase());
+        }
+        return ret;
     }
 
     @Override
     public Map<String, String> getAllProperties() {
         Map<String, String> ret = new LinkedHashMap<>();
+        ret.putAll(unmodifiedMap);
+
+        Map<String, String> envMap = System.getenv();
+        ret.putAll(envMap);
+
         Properties properties = System.getProperties();
         Set<String> names = properties.stringPropertyNames();
         for (String name : names) {
             String prop = properties.getProperty(name);
             ret.put(name, prop);
         }
+
         ret.putAll(map);
-        ret.putAll(unmodifiedMap);
         return ret;
     }
 }

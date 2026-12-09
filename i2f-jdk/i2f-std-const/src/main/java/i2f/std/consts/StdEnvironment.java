@@ -26,6 +26,9 @@ public class StdEnvironment {
         }
         Properties properties = new Properties();
         ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        if (loader == null) {
+            loader = StdEnvironment.class.getClassLoader();
+        }
         InputStream is = null;
         try {
             is = loader.getResourceAsStream(classResource);
