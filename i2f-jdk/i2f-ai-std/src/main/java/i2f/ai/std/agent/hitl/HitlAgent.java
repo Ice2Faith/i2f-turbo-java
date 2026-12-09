@@ -214,6 +214,11 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 break;
             }
 
+
+            HitlMessage last = resp.last();
+            AiMessage msg = last.toAiMessage();
+
+
             // 拦截上下文压缩的结果，然后进行结果通知退出
             if (resolvedSummaryResult(req)) {
                 HitlAgentResponse nextResp = new HitlAgentResponse();
@@ -225,16 +230,18 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 break;
             }
 
-            // 检查是否已经完成，完成则退出
-            HitlMessage last = resp.last();
-            AiMessage msg = last.toAiMessage();
-            if (msg instanceof AssistantMessage) {
-                AssistantMessage assistantMsg = (AssistantMessage) msg;
-                List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
-                if (toolCalls == null || toolCalls.isEmpty()) {
-                    resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
-                    break;
-                }
+
+            boolean hasCompressed = false;
+            // 上下文压缩与截断，需要截断或压缩，则继续循环
+            if (truncateOrCompressMessageList(req, ctx)) {
+                HitlAgentResponse nextResp = new HitlAgentResponse();
+                nextResp.setMessageList(req.getMessageList());
+                nextResp.setContext(ctx);
+                nextResp.setRunStatus(resp.getRunStatus());
+                nextResp.setToolList(resp.getToolList());
+                resp = nextResp;
+
+                hasCompressed = true;
             }
 
             // 处理工具调用授权
@@ -252,17 +259,21 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 }
             }
 
-
-            // 上下文压缩与截断，需要截断或压缩，则继续循环
-            if (truncateOrCompressMessageList(req, ctx)) {
-                HitlAgentResponse nextResp = new HitlAgentResponse();
-                nextResp.setMessageList(req.getMessageList());
-                nextResp.setContext(ctx);
-                nextResp.setRunStatus(resp.getRunStatus());
-                nextResp.setToolList(resp.getToolList());
-                resp = nextResp;
+            if (hasCompressed) {
+                // 如果发生了压缩截断，但是没有工具审批，则继续循环
                 continue;
             }
+
+            // 检查是否已经完成，完成则退出
+            if (msg instanceof AssistantMessage) {
+                AssistantMessage assistantMsg = (AssistantMessage) msg;
+                List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
+                if (toolCalls == null || toolCalls.isEmpty()) {
+                    resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
+                    break;
+                }
+            }
+
         }
         return resp;
     }
@@ -310,6 +321,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                         if (tags == null || !tags.contains(AiTags.AUTO_VALUE)) {
                             return true;
                         }
+                    } else {
+                        // 不匹配的工具，需要审批
+                        return true;
                     }
                 }
             }
@@ -386,6 +400,19 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             // 需要额外移除一个位置来使用
             if (trimHeadCount < 1) {
                 removeEffectHeadMessage(effectList, 1);
+            }
+
+            // 如果最后一条有效消息是工具调用，则需要移除工具调用，保证配对
+            int summSize = effectList.size();
+            for (int i = summSize - 1; i > 0; i--) {
+                HitlMessage item = effectList.get(i);
+                if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
+                    if (HitlMessage.Type.assistant.equals(item.getType())) {
+                        AssistantMessage callMsg = (AssistantMessage) item.toAiMessage();
+                        callMsg.setToolCallRequestList(null);
+                    }
+                    break;
+                }
             }
 
             // 添加一条会话总结的消息
