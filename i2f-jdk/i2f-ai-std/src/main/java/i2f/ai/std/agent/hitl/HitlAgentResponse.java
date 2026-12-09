@@ -22,7 +22,7 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
 
     public static interface RunStatus {
         String finish = "finish";
-        String interrupted = "Interrupted";
+        String interrupted = "interrupted";
         String error = "error";
 
         String approval = "approval";
