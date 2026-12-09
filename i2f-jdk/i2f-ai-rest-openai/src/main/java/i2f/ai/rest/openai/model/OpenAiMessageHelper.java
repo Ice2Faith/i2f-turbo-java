@@ -84,6 +84,11 @@ public class OpenAiMessageHelper {
                 dto.getTool_calls().add(toolCall);
             }
         }
+
+        // fix empty tool calls
+        if (dto.getTool_calls().isEmpty()) {
+            dto.setTool_calls(null);
+        }
         return dto;
     }
 

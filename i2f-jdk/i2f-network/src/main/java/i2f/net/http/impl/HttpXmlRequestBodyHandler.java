@@ -8,6 +8,7 @@ import i2f.serialize.str.xml.impl.Xml2Serializer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 
 /**
  * @author Ice2Faith
@@ -40,7 +41,7 @@ public class HttpXmlRequestBodyHandler implements IOutputStreamHttpRequestBodyHa
         }
         OutputStream tos = output;
         String json = processor.serialize(data);
-        tos.write(json.getBytes());
+        tos.write(json.getBytes(StandardCharsets.UTF_8));
         tos.flush();
     }
 }

@@ -8,6 +8,7 @@ import i2f.net.http.data.MultipartFile;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /**
@@ -38,7 +39,7 @@ public class HttpFormUrlEncodedRequestBodyHandler implements IOutputStreamHttpRe
 
         OutputStream os = output;
         String formUrlEncodeString = HttpUtil.generateUrlEncodeString(data, new StringBuilder()).toString();
-        os.write(formUrlEncodeString.getBytes());
+        os.write(formUrlEncodeString.getBytes(StandardCharsets.UTF_8));
         os.flush();
     }
 }

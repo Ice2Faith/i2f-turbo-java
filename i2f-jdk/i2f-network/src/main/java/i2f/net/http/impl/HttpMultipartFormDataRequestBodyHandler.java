@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,7 +59,7 @@ public class HttpMultipartFormDataRequestBodyHandler implements IOutputStreamHtt
                 builder.append(item.getValue());
                 builder.append("\r\n");
             }
-            os.write(builder.toString().getBytes());
+            os.write(builder.toString().getBytes(StandardCharsets.UTF_8));
         }
 
         //文件参数
@@ -69,15 +70,15 @@ public class HttpMultipartFormDataRequestBodyHandler implements IOutputStreamHtt
                 builder.append(boundaryLine);
                 builder.append("Content-Disposition:form-data;Content-Type:application/octet-stream;name=\"").append(item.getName()).append("\";filename=\"").append(item.getFileName()).append("\"");
                 builder.append("\r\n\r\n");
-                os.write(builder.toString().getBytes());
+                os.write(builder.toString().getBytes(StandardCharsets.UTF_8));
 
                 StreamUtil.streamCopy(item.getInputStream(), os, false, true);
 
-                os.write("\r\n\r\n".getBytes());
+                os.write("\r\n\r\n".getBytes(StandardCharsets.UTF_8));
             }
         }
 
-        os.write(boundaryEndLine.getBytes());
+        os.write(boundaryEndLine.getBytes(StandardCharsets.UTF_8));
         os.flush();
 
     }
