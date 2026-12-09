@@ -225,17 +225,6 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 break;
             }
 
-            // 上下文压缩与截断，需要截断或压缩，则继续循环
-            if (truncateOrCompressMessageList(req, ctx)) {
-                HitlAgentResponse nextResp = new HitlAgentResponse();
-                nextResp.setMessageList(req.getMessageList());
-                nextResp.setContext(ctx);
-                nextResp.setRunStatus(resp.getRunStatus());
-                nextResp.setToolList(resp.getToolList());
-                resp = nextResp;
-                continue;
-            }
-
             // 检查是否已经完成，完成则退出
             HitlMessage last = resp.last();
             AiMessage msg = last.toAiMessage();
@@ -261,6 +250,18 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                         break;
                     }
                 }
+            }
+
+
+            // 上下文压缩与截断，需要截断或压缩，则继续循环
+            if (truncateOrCompressMessageList(req, ctx)) {
+                HitlAgentResponse nextResp = new HitlAgentResponse();
+                nextResp.setMessageList(req.getMessageList());
+                nextResp.setContext(ctx);
+                nextResp.setRunStatus(resp.getRunStatus());
+                nextResp.setToolList(resp.getToolList());
+                resp = nextResp;
+                continue;
             }
         }
         return resp;
