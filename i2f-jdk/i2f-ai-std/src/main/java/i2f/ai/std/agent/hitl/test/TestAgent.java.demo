@@ -1,7 +1,5 @@
 package i2f.ai.std.agent.hitl.test;
 
-import i2f.form.dialog.DialogBoxes;
-import i2f.ai.rest.openai.model.HttpOpenAiAiModel;
 import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
 import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
@@ -20,15 +18,17 @@ import i2f.context.impl.ListableNamingContext;
 import i2f.context.std.IContext;
 import i2f.environment.impl.SystemAdditionalEnvironment;
 import i2f.environment.std.IEnvironment;
+import i2f.extension.ai.dashscope.model.DashScopeMultiModel;
+import i2f.form.dialog.DialogBoxes;
+import i2f.form.dialog.input.InputResult;
+import i2f.form.dialog.radio.RadioResult;
 import i2f.serialize.str.json.impl.Json2Serializer;
 import i2f.springboot.ops.openai.tool.impl.CommandTools;
 import i2f.springboot.ops.openai.tool.impl.DatetimeTools;
 import i2f.springboot.ops.openai.tool.impl.LocalFileTools;
 import i2f.springboot.ops.openai.tool.impl.RecycleTools;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * @author Ice2Faith
@@ -64,10 +64,33 @@ public class TestAgent {
             if (HitlAgentResponse.RunStatus.approval.equals(runStatus)) {
                 AssistantMessage assMsg = (AssistantMessage) resp.last().toAiMessage();
                 List<ToolCallRequest> list = assMsg.getToolCallRequestList();
+
+                // 不需要审批的工具调用，如果本轮工具都不需要审批，不会进入此逻辑，只会出现至少一个调用需要审批的情况
+                List<HitlToolCallApproval> preparedApprovalList = resp.getContext().getToolCallApprovalList();
+                Map<String, HitlToolCallApproval> passedApprovalMap = new HashMap<>();
+                if (preparedApprovalList != null) {
+                    for (HitlToolCallApproval approval : preparedApprovalList) {
+                        if (!approval.isReject()) {
+                            passedApprovalMap.put(approval.getId(), approval);
+                        }
+                    }
+                }
+                resp.getContext().setToolCallApprovalList(null);
+
                 for (ToolCallRequest call : list) {
-                    boolean ok = DialogBoxes.confirm("工具调用授权", "工具名：" + call.getName() + "\n" + "调用参数：" + call.getArguments());
-                    System.out.println("工具授权：" + call.getName() + " : " + ok);
-                    if (!ok) {
+                    if (passedApprovalMap.containsKey(call.getId())) {
+                        // 不需要审批的直接跳过
+                        System.out.println("工具授权：" + call.getName() + " : " + ("自动通过"));
+                        continue;
+                    }
+                    RadioResult result = DialogBoxes.radio("工具调用授权\n" + "工具名：" + call.getName() + "\n" + "调用参数：" + call.getArguments(),
+                            Arrays.asList(
+                                    "批准",
+                                    "拒绝"
+                            ), true);
+
+                    System.out.println("工具授权：" + call.getName() + " : " + (result.getIndex() == 0));
+                    if (result.getIndex() != 0) {
                         if (resp.getContext().getToolCallApprovalList() == null) {
                             resp.getContext().setToolCallApprovalList(new ArrayList<>());
                         }
@@ -75,7 +98,7 @@ public class TestAgent {
                         HitlToolCallApproval approval = new HitlToolCallApproval();
                         approval.setId(call.getId());
                         approval.setReject(true);
-                        approval.setRejectReason(null);
+                        approval.setRejectReason(result.getContent());
                         resp.getContext().getToolCallApprovalList().add(approval);
                     }
                 }
@@ -94,7 +117,8 @@ public class TestAgent {
                 System.out.println("######### " + runStatus + " ##########");
                 break;
             } else {
-                String text = DialogBoxes.input("请输入，输入#终止");
+                InputResult result = DialogBoxes.input("请输入，输入#终止");
+                String text = result.getContent();
                 System.out.println(text);
                 if ("#".equals(text)) {
                     break;
@@ -121,20 +145,36 @@ public class TestAgent {
         SystemAdditionalEnvironment environment = new SystemAdditionalEnvironment();
         this.environment = environment;
 
-        Map<String, String> envMap = System.getenv();
-        for (Map.Entry<String, String> entry : envMap.entrySet()) {
-            environment.setProperty(entry.getKey(), entry.getValue());
-        }
-
 
         agent = new HitlAgent();
         context.addBean("hitlAgent", agent);
 
-        HttpOpenAiAiModel aiModel = new HttpOpenAiAiModel();
-        aiModel.setBaseUrl(environment.getProperty("DASHSCOPE_OPENAI_URL"));
+//        HttpOpenAiAiModel aiModel = new HttpOpenAiAiModel();
+//        aiModel.setBaseUrl(environment.getProperty("DASHSCOPE_OPENAI_URL"));
+//        aiModel.setApiKey(environment.getProperty("DASHSCOPE_API_KEY"));
+//        aiModel.setModel("deepseek-v4.1-flash-1017");
+//        context.addBean("aiModel", aiModel);
+
+//        DashScopeModel aiModel=new DashScopeModel();
+//        aiModel.setApiKey(environment.getProperty("DASHSCOPE_API_KEY"));
+//        aiModel.setModel("qwen-plus");
+
+//        OpenAiModel aiModel= OpenAiModel.builder()
+//                .baseUrl(environment.getProperty("DASHSCOPE_OPENAI_URL"))
+//                .apiKey(environment.getProperty("DASHSCOPE_API_KEY"))
+//                .model("deepseek-v4.1-flash-1017")
+//                .build();
+
+//        Langchain4j8Model aiModel = Langchain4j8OpenAiModel.openai()
+//                .baseUrl(environment.getProperty("DASHSCOPE_OPENAI_URL"))
+//                .apiKey(environment.getProperty("DASHSCOPE_API_KEY"))
+//                .model("deepseek-v4.1-flash-1017")
+//                .build();
+
+        DashScopeMultiModel aiModel = new DashScopeMultiModel();
         aiModel.setApiKey(environment.getProperty("DASHSCOPE_API_KEY"));
-        aiModel.setModel("deepseek-v4.1-flash-1017");
-        context.addBean("aiModel", aiModel);
+        aiModel.setModel("deepseek-v4.1-flash");
+
         agent.setModel(aiModel);
 
         RagWorker ragWorker = new RagWorker();

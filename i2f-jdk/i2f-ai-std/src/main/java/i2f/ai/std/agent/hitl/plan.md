@@ -212,10 +212,10 @@ next(resp, append)    → generate(resp.messageList + append.messageList, resp.c
 现状差距：
 
 -
-   4) 审批不全会逐项跳过并继续推理（P1-12，直调 `infer` 才会遇到）
+    4) 审批不全会逐项跳过并继续推理（P1-12，直调 `infer` 才会遇到）
 - 安全边界插话**未实现**（P0-5 / P0-6 依赖）
 -
-   7) 返回的是**全量快照**（`request.messageList + 本轮新增`），不是 delta；`runStatus` 不由 `infer` 设置
+    7) 返回的是**全量快照**（`request.messageList + 本轮新增`），不是 delta；`runStatus` 不由 `infer` 设置
 
 ### 4.4 `generate`（循环 / 有状态）
 

@@ -5,6 +5,7 @@ import dev.langchain4j.agent.tool.ToolSpecification;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tool.schema.JsonSchema;
 import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
 import i2f.context.std.IContext;
 
@@ -68,14 +69,20 @@ public class Langchain4j8ToolHelper {
 
         FunctionJsonSchema functionSchema = definition.getJsonSchema();
 
-        Map<String, Map<String, Object>> parametersSchema = (Map<String, Map<String, Object>>) (Map<String, ?>) functionSchema.getParameters();
+        Map<String, Object> parametersSchema = functionSchema.getParameters();
+
+        Map<String, Map<String, Object>> langchainProperties = (Map<String, Map<String, Object>>) parametersSchema.get(JsonSchema.SchemaField.PROPERTIES);
+        List<String> langchainRequired = (List<String>) parametersSchema.get(JsonSchema.SchemaField.REQUIRED);
+
+        ToolParameters toolParameters = ToolParameters.builder()
+                .properties(langchainProperties)
+                .required(langchainRequired)
+                .build();
 
         ToolSpecification function = ToolSpecification.builder()
                 .name(definition.getName())
                 .description(definition.getDescription())
-                .parameters(ToolParameters.builder()
-                        .properties(parametersSchema)
-                        .build())
+                .parameters(toolParameters)
                 .build();
 
         ret.setFunction(function);

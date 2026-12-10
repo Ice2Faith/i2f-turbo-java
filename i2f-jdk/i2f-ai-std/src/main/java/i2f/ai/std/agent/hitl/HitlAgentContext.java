@@ -17,11 +17,22 @@ import java.util.Map;
 @Data
 @NoArgsConstructor
 public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
+
+    // 是否合并置顶 system 系统消息
+    protected boolean enableMergeTopSystemMessage = false;
+
+    // ///////////////////////////////////////////////
     // 是否开启工具
     protected boolean enableTools = true;
 
     // 并行工具调用
     protected boolean enableParallelToolCalls = true;
+
+    // 工具调用最大等待超时分钟数
+    protected long toolCallMaxWaitTimeoutSeconds = 5 * 60;
+
+    // 工具结果是否需要对应顺序
+    protected boolean enableAlignToolCallResultOrder = false;
 
     // 外部执行工具的结果保存
     protected List<HitlToolPreCalledResult> toolPreCalledResultList;

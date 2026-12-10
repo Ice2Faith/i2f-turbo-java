@@ -148,6 +148,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         // 回收工具调用相关上下文
         recycleToolMessage(modelReq, ctx);
 
+        // system 消息合并置顶
+        mergeTopSystemMessage(modelReq.getMessageList(), ctx);
+
         // 调用 LLM 推理
         ret.getToolList().addAll(modelReq.getToolList());
         AssistantMessage resp = model.generate(modelReq);
@@ -311,28 +314,36 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         // 授权之后，下次再次调用继续
         ctx.setToolCallApprovalList(new ArrayList<>());
 
-        // TODO 这里先根据 tag，进行一个简单的审批判断
+        List<ToolDefinition> tools = new ArrayList<>();
         if (toolManager != null) {
-            List<ToolDefinition> tools = toolManager.listTools();
-            for (ToolCallRequest toolCall : toolCalls) {
-                for (ToolDefinition def : tools) {
-                    if (toolCall.getName().equals(def.getName())) {
-                        Set<String> tags = def.getTags();
-                        if (tags == null || !tags.contains(AiTags.AUTO_VALUE)) {
-                            return true;
-                        }
-                    } else {
-                        // 不匹配的工具，需要审批
-                        return true;
+            tools = toolManager.listTools();
+        }
+
+        boolean requireApproval = false;
+        for (ToolCallRequest toolCall : toolCalls) {
+            boolean needApproval = true;
+            for (ToolDefinition def : tools) {
+                if (toolCall.getName().equals(def.getName())) {
+                    Set<String> tags = def.getTags();
+                    if (tags != null && tags.contains(AiTags.AUTO_VALUE)) {
+                        needApproval = false;
+                        break;
                     }
                 }
             }
 
+            if (needApproval) {
+                requireApproval = true;
+            }
 
-            return false;
+            HitlToolCallApproval approval = new HitlToolCallApproval();
+            approval.setId(toolCall.getId());
+            approval.setReject(needApproval); // 需要审批，默认就拒绝
+            approval.setRejectReason(null);
+            ctx.getToolCallApprovalList().add(approval);
         }
 
-        return true;
+        return requireApproval;
     }
 
     protected boolean truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
@@ -594,6 +605,39 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         trimHeadUnpairedToolCalls(effectList);
     }
 
+    protected boolean mergeTopSystemMessage(List<AiMessage> messageList, HitlAgentContext ctx) {
+        if (!ctx.isEnableMergeTopSystemMessage()) {
+            return false;
+        }
+        List<AiMessage> replaceList = new ArrayList<>();
+        List<AiMessage> systemList = new ArrayList<>();
+
+        for (AiMessage item : messageList) {
+            if (item instanceof SystemMessage) {
+                systemList.add(item);
+            } else {
+                replaceList.add(item);
+            }
+        }
+
+        if (systemList.isEmpty()) {
+            return false;
+        }
+
+        StringBuilder builder = new StringBuilder();
+        for (AiMessage item : systemList) {
+            builder.append("<system_scope>\n")
+                    .append(item.text()).append("\n")
+                    .append("</system_scope>\n");
+        }
+        replaceList.add(0, new SystemMessage(builder.toString()));
+
+        messageList.clear();
+        messageList.addAll(replaceList);
+
+        return true;
+    }
+
     protected void prefillToolCallContextHolder(HitlRequest request, HitlAgentContext ctx, AiRequest modelReq, HitlAgentResponse ret) {
         ToolCallContextHolder.put("request", request);
         ToolCallContextHolder.put("ctx", ctx);
@@ -623,7 +667,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
     protected void callTools(HitlRequest request, HitlAgentContext ctx, HitlAgentResponse ret,
                              AiRequest modelReq) {
-        Set<String> passedToolCallIds = new ConcurrentSkipListSet<>();
+        Map<String, ToolMessage> passedToolCallIdMap = new ConcurrentHashMap<>();
         AssistantMessage lastAssistantMsg = null;
         for (int i = modelReq.getMessageList().size() - 1; i >= 0; i--) {
             AiMessage msg = modelReq.getMessageList().get(i);
@@ -632,7 +676,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 break;
             } else if (msg instanceof ToolMessage) {
                 ToolMessage toolMsg = (ToolMessage) msg;
-                passedToolCallIds.add(toolMsg.getId());
+                passedToolCallIdMap.put(toolMsg.getId(), toolMsg);
             } else {
                 // 其他任意类型消息，直接跳过
                 break;
@@ -643,127 +687,200 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             return;
         }
 
+        Set<String> prePassedCallIds = new HashSet<>(passedToolCallIdMap.keySet());
+
         AssistantMessage msg = lastAssistantMsg;
         List<ToolCallRequest> callList = msg.getToolCallRequestList();
-        if (callList != null && !callList.isEmpty()) {
-            CountDownLatch latch = new CountDownLatch(callList.size());
-            for (ToolCallRequest callRequest : callList) {
+        if (callList == null || callList.isEmpty()) {
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(callList.size());
+        for (ToolCallRequest callRequest : callList) {
 
-                ctx.setCurrentToolCallCount(ctx.getCurrentToolCallCount() + 1);
-                if (ctx.getMaxToolCallCount() >= 0
-                        && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
-                    // 超过工具最大调用次数限制，直接拒绝
-                    if (ctx.getToolCallApprovalList() == null) {
-                        ctx.setToolCallApprovalList(new ArrayList<>());
-                    }
-
-                    HitlToolCallApproval approval = new HitlToolCallApproval();
-                    approval.setId(callRequest.getId());
-                    approval.setReject(true);
-                    approval.setRejectReason("tool call count limited, please stop call, unless user un-limited");
-                    ctx.getToolCallApprovalList().add(approval);
+            ctx.setCurrentToolCallCount(ctx.getCurrentToolCallCount() + 1);
+            if (ctx.getMaxToolCallCount() >= 0
+                    && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
+                // 超过工具最大调用次数限制，直接拒绝
+                if (ctx.getToolCallApprovalList() == null) {
+                    ctx.setToolCallApprovalList(new ArrayList<>());
                 }
 
-                Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
-                Runnable toolTask = () -> {
-                    try {
-                        // 注入工具调用上下文
-                        ToolCallContextHolder.replaceAs(contextMap);
-
-                        String callId = callRequest.getId();
-
-                        // 处理已经完成调用的工具调用，进行跳过
-                        if (passedToolCallIds.contains(callId)) {
-                            return;
-                        }
-
-                        // 工具调用结果
-                        Object callRet = null;
-                        try {
-                            // 判断工具调用授权
-                            List<HitlToolCallApproval> callApprovalList = ctx.getToolCallApprovalList();
-                            if (callApprovalList != null && !callApprovalList.isEmpty()) {
-                                for (HitlToolCallApproval approval : callApprovalList) {
-                                    if (callId.equals(approval.getId())) {
-                                        if (approval.isReject()) {
-                                            String rejectReason = approval.getRejectReason();
-                                            if (rejectReason == null || rejectReason.isEmpty()) {
-                                                rejectReason = "";
-                                            } else {
-                                                rejectReason = ", reason is : " + rejectReason;
-                                            }
-                                            throw new IllegalStateException("user reject tool execute" + rejectReason);
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 前置处理外部完成工具调用
-                            boolean resolved = false;
-                            List<HitlToolPreCalledResult> preCalledResultList = ctx.getToolPreCalledResultList();
-                            if (preCalledResultList != null && !preCalledResultList.isEmpty()) {
-                                for (HitlToolPreCalledResult preResult : preCalledResultList) {
-                                    if (callId.equals(preResult.getId())) {
-                                        callRet = preResult.getContent();
-                                        resolved = true;
-                                    }
-                                }
-                            }
-
-                            // 内部代理进行工具调用
-                            if (!resolved) {
-                                if (!ctx.isEnableTools() || toolManager == null) {
-                                    throw new IllegalStateException("current not enabled tool execute environment!");
-                                }
-                                if (!toolManager.support(callRequest)) {
-                                    throw new IllegalArgumentException("cannot found tool definition: " + callRequest.getName());
-                                }
-                                callRet = toolManager.callTool(callRequest);
-                            }
-
-                        } catch (Throwable e) {
-                            callRet = "call tool error! " + e.getClass() + ": " + e.getMessage();
-                            // logging
-                        }
-
-                        // 转换结果为字符串
-                        if (callRet instanceof CharSequence) {
-                            callRet = String.valueOf(callRet);
-                        } else {
-                            callRet = jsonSerializer.serialize(callRet);
-                        }
-
-                        // 添加工具调用结果
-                        ToolMessage toolMsg = new ToolMessage().toMutator()
-                                .set(u -> u::setId, callId)
-                                .set(u -> u::setText, String.valueOf(callRet))
-                                .set(u -> u::setRequest, callRequest)
-                                .set(u -> u::setRawMessage, null)
-                                .done();
-                        modelReq.getMessageList().add(toolMsg);
-                        ret.getMessageList().add(HitlMessage.fromAiMessage(toolMsg));
-                    } catch (Throwable e) {
-                        // logging
-                    } finally {
-                        ToolCallContextHolder.clear();
-                        latch.countDown();
-                    }
-                };
-
-                if (ctx.isEnableParallelToolCalls()) {
-                    toolPool.submit(toolTask);
-                } else {
-                    toolTask.run();
-                }
+                HitlToolCallApproval approval = new HitlToolCallApproval();
+                approval.setId(callRequest.getId());
+                approval.setReject(true);
+                approval.setRejectReason("tool call count limited, please stop call, unless user un-limited");
+                ctx.getToolCallApprovalList().add(approval);
             }
 
-            try {
-                latch.await(5, TimeUnit.MINUTES);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("thread interrupted!");
+            Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
+            Runnable toolTask = () -> {
+                try {
+                    // 注入工具调用上下文
+                    ToolCallContextHolder.replaceAs(contextMap);
+
+                    String callId = callRequest.getId();
+
+                    // 处理已经完成调用的工具调用，进行跳过
+                    if (passedToolCallIdMap.containsKey(callId)) {
+                        return;
+                    }
+
+                    // 工具调用结果
+                    Object callRet = null;
+                    try {
+                        // 判断工具调用授权
+                        List<HitlToolCallApproval> callApprovalList = ctx.getToolCallApprovalList();
+                        if (callApprovalList != null && !callApprovalList.isEmpty()) {
+                            for (HitlToolCallApproval approval : callApprovalList) {
+                                if (callId.equals(approval.getId())) {
+                                    if (approval.isReject()) {
+                                        String rejectReason = approval.getRejectReason();
+                                        if (rejectReason == null || rejectReason.isEmpty()) {
+                                            rejectReason = "";
+                                        } else {
+                                            rejectReason = ", reason is : " + rejectReason;
+                                        }
+                                        throw new IllegalStateException("user reject tool execute" + rejectReason);
+                                    }
+                                }
+                            }
+                        }
+
+                        // 前置处理外部完成工具调用
+                        boolean resolved = false;
+                        List<HitlToolPreCalledResult> preCalledResultList = ctx.getToolPreCalledResultList();
+                        if (preCalledResultList != null && !preCalledResultList.isEmpty()) {
+                            for (HitlToolPreCalledResult preResult : preCalledResultList) {
+                                if (callId.equals(preResult.getId())) {
+                                    callRet = preResult.getContent();
+                                    resolved = true;
+                                }
+                            }
+                        }
+
+                        // 内部代理进行工具调用
+                        if (!resolved) {
+                            if (!ctx.isEnableTools() || toolManager == null) {
+                                throw new IllegalStateException("current not enabled tool execute environment!");
+                            }
+                            if (!toolManager.support(callRequest)) {
+                                throw new IllegalArgumentException("cannot found tool definition: " + callRequest.getName());
+                            }
+                            callRet = toolManager.callTool(callRequest);
+                        }
+
+                    } catch (Throwable e) {
+                        callRet = "call tool error! " + e.getClass() + ": " + e.getMessage();
+                        // logging
+                    }
+
+                    // 转换结果为字符串
+                    if (callRet instanceof CharSequence) {
+                        callRet = String.valueOf(callRet);
+                    } else {
+                        callRet = jsonSerializer.serialize(callRet);
+                    }
+
+                    // 添加工具调用结果
+                    ToolMessage toolMsg = new ToolMessage().toMutator()
+                            .set(u -> u::setId, callId)
+                            .set(u -> u::setText, String.valueOf(callRet))
+                            .set(u -> u::setRequest, callRequest)
+                            .set(u -> u::setRawMessage, null)
+                            .done();
+
+                    passedToolCallIdMap.put(toolMsg.getId(), toolMsg);
+                } catch (Throwable e) {
+                    // logging
+                } finally {
+                    ToolCallContextHolder.clear();
+                    latch.countDown();
+                }
+            };
+
+            if (ctx.isEnableParallelToolCalls()) {
+                toolPool.submit(toolTask);
+            } else {
+                toolTask.run();
             }
         }
+
+        try {
+            latch.await(ctx.getToolCallMaxWaitTimeoutSeconds(), TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("thread interrupted!");
+        }
+
+        // 处理工具调用超时的结果
+        for (ToolCallRequest call : callList) {
+            String callId = call.getId();
+            ToolMessage toolMsg = passedToolCallIdMap.get(callId);
+            // 没有就是超时了
+            if (toolMsg == null) {
+                String callRet = "[warn] tool execute timeout!";
+                toolMsg = new ToolMessage().toMutator()
+                        .set(u -> u::setId, callId)
+                        .set(u -> u::setText, callRet)
+                        .set(u -> u::setRequest, call)
+                        .set(u -> u::setRawMessage, null)
+                        .done();
+
+                passedToolCallIdMap.put(toolMsg.getId(), toolMsg);
+            }
+        }
+
+        if (ctx.isEnableAlignToolCallResultOrder()) {
+            // 如果需要对齐工具调用顺序，则需要额外的处理
+
+            // 移除可能存在的预先进入的工具结果
+            if (true) {
+                Iterator<AiMessage> iterator = modelReq.getMessageList().iterator();
+                while (iterator.hasNext()) {
+                    AiMessage item = iterator.next();
+                    if (item instanceof ToolMessage) {
+                        ToolMessage toolMsg = (ToolMessage) item;
+                        if (prePassedCallIds.contains(toolMsg.getId())) {
+                            iterator.remove();
+                        }
+                    }
+                }
+            }
+
+            if (true) {
+                Iterator<HitlMessage> iterator = ret.getMessageList().iterator();
+                while (iterator.hasNext()) {
+                    HitlMessage next = iterator.next();
+                    AiMessage item = next.toAiMessage();
+                    if (item instanceof ToolMessage) {
+                        ToolMessage toolMsg = (ToolMessage) item;
+                        if (prePassedCallIds.contains(toolMsg.getId())) {
+                            iterator.remove();
+                        }
+                    }
+                }
+            }
+
+            // 按照 tool_calls 请求的顺序进行回填
+            for (ToolCallRequest call : callList) {
+                ToolMessage toolMsg = passedToolCallIdMap.get(call.getId());
+                if (toolMsg != null) {
+                    modelReq.getMessageList().add(toolMsg);
+                    ret.getMessageList().add(HitlMessage.fromAiMessage(toolMsg));
+                }
+            }
+
+        } else {
+            // 不需要对齐调用顺序，直接添加就行
+            for (Map.Entry<String, ToolMessage> entry : passedToolCallIdMap.entrySet()) {
+                ToolMessage toolMsg = entry.getValue();
+                if (!prePassedCallIds.contains(toolMsg.getId())) {
+                    modelReq.getMessageList().add(toolMsg);
+                    ret.getMessageList().add(HitlMessage.fromAiMessage(toolMsg));
+                }
+            }
+        }
+
     }
 
     protected void recycleToolMessage(AiRequest modelReq, HitlAgentContext ctx) {
