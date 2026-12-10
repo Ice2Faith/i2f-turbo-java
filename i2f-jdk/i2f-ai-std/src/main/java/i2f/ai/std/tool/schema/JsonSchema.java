@@ -38,6 +38,8 @@ public class JsonSchema {
         String ITEMS = "items";
         String PROPERTIES = "properties";
         String ADDITIONAL_PROPERTIES = "additionalProperties";
+
+        String REQUIRED = "required";
     }
 
     public static FunctionJsonSchema getFunctionJsonSchema(JsonSchemaAnnotationResolver resolver, Method method) {
@@ -63,6 +65,7 @@ public class JsonSchema {
         }
 
         Map<String, Object> jsonSchema = new LinkedHashMap<>();
+        List<String> requiredFields = new ArrayList<>();
         Parameter[] parameters = method.getParameters();
         if (parameters != null) {
             for (Parameter parameter : parameters) {
@@ -70,12 +73,19 @@ public class JsonSchema {
                 if (parameterNames != null) {
                     parameterNames.add(paramName);
                 }
+                boolean required = resolver.getToolParameterRequired(parameter);
+                if (required) {
+                    requiredFields.add(paramName);
+                }
             }
         }
 
         Map<String, Object> schemaParameters = new HashMap<>();
         schemaParameters.put(SchemaField.TYPE, SchemaType.OBJECT);
         schemaParameters.put(SchemaField.PROPERTIES, jsonSchema);
+        if (!requiredFields.isEmpty()) {
+            schemaParameters.put(SchemaField.REQUIRED, requiredFields);
+        }
 
         FunctionJsonSchema ret = new FunctionJsonSchema();
         ret.setName(name);
@@ -153,6 +163,7 @@ public class JsonSchema {
             jsonSchema.put(SchemaField.DESCRIPTION, "must use format: HH:mm:ss, such as 14:01:01");
             return jsonSchema;
         }
+        List<String> requiredFields = new ArrayList<>();
         Set<Field> set = new LinkedHashSet<>();
         Field[] arr1 = type.getFields();
         if (arr1 != null) {
@@ -172,6 +183,14 @@ public class JsonSchema {
             }
 
             String paramName = addFieldJsonSchema(resolver, jsonSchema, field);
+
+            boolean required = resolver.getToolFieldRequired(field);
+            if (required) {
+                requiredFields.add(paramName);
+            }
+        }
+        if (!requiredFields.isEmpty()) {
+            jsonSchema.put(SchemaField.REQUIRED, requiredFields);
         }
         return jsonSchema;
     }

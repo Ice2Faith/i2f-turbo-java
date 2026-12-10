@@ -17,6 +17,7 @@ public @interface ToolParam {
 
     String value() default "";
 
+    boolean require() default false;
 
     String description();
 }

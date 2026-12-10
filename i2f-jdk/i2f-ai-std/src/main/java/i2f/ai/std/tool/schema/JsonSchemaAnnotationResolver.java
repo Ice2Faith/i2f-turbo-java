@@ -116,6 +116,14 @@ public class JsonSchemaAnnotationResolver {
         return null;
     }
 
+    public boolean getToolParameterRequired(Parameter parameter) {
+        ToolParam ann = parameter.getAnnotation(ToolParam.class);
+        if (ann != null) {
+            return ann.require();
+        }
+        return false;
+    }
+
     public String getToolFieldDescription(Field field) {
         ToolParam ann = field.getAnnotation(ToolParam.class);
         if (ann != null) {
@@ -124,5 +132,13 @@ public class JsonSchemaAnnotationResolver {
             }
         }
         return null;
+    }
+
+    public boolean getToolFieldRequired(Field field) {
+        ToolParam ann = field.getAnnotation(ToolParam.class);
+        if (ann != null) {
+            return ann.require();
+        }
+        return false;
     }
 }
