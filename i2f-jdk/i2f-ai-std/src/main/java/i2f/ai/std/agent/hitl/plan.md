@@ -1,6 +1,6 @@
 # HitlAgent 通用 Harness 基座 —— 现状与实施计划
 
-> 状态：**M0 收尾**（HEAD `f1d7702b0`）。`test/TestAgent.java.demo` 已在独立 Maven 工程跑通基础 ReAct 循环
+> 状态：**M0 收尾**（快照 HEAD `f22d0dc29`）。`test/TestAgent.java.demo` 已在独立 Maven 工程跑通基础 ReAct 循环
 > （工具调用 → 审批 → 执行 → 续推 → 总结续跑）。
 > 范围：`i2f-ai-std` 的 `i2f.ai.std.agent.hitl` 内核；ops 适配层尚未动工。
 > 目标：把 `OpenAiOpsController` + `assets/ops/open-ai/index.html` 里的通用逻辑下沉为可复用的 HITL Harness 基座。
@@ -13,7 +13,8 @@
 `RunStatus`）。
 剩余工作分两类：
 
-1. **内核细节纠错**：并行工具结果顺序、审批 `fail-closed`、截断分支绕过审批、头部配对裁剪 off-by-one。
+1. **内核细节纠错**：审批判定的 O(n·m) 索引化、顺序回填开关默认关闭时的结果顺序、头部配对裁剪 off-by-one、
+   截断 / 总结分支重建 `resp` 的瞬时状态收口。
 2. **接入能力**：事件/流式出口、会话运行态（单飞 + 插话队列）、Javadoc 化的恢复契约。
 
 ops 适配层（事件实现、SSE、双轨灰度）仍属 M1 之后，当前只有内核 + demo。
@@ -22,19 +23,22 @@ ops 适配层（事件实现、SSE、双轨灰度）仍属 M1 之后，当前只
 
 ## 1. 已落地能力
 
-| 组件 / 方法                            | 能力                                                                                                               |
-|------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| `HitlAgent.prepare(request, ctx)`  | 初始化 `HitlAgentResponse`（`runStatus=finish`、空 `toolList`），`ctx` 为 `null` 时兜底新建                                    |
-| `HitlAgent.next(resp, append)`     | 以 `resp.messageList + append.messageList` 与 `resp.context` 重新进入 `generate`；强交互/恢复的默认入口                           |
-| `HitlAgent.generate(request, ctx)` | 循环编排，七个出口：`interrupted` / `limited`(infer 上限) / `limited`(工具上限) / `summary_done` / 截断续跑 / `finish` / `approval`  |
-| `HitlAgent.infer(request, ctx)`    | 单轮流水线：消息转换 → 技能注入 → 主动 RAG → 执行上一轮 `tool_calls`（审批 / 外部预执行 / 并行池 / 幂等跳过）→ 回收 → 模型推理 → 返回快照                       |
-| `HitlAgentContext`                 | 开关与计数：tools / parallel / skills / rag / truncate / summary / recycle / infer&tool 限额 / 审批表 / 预执行表 / `recycleMap` |
-| `HitlAgentResponse`                | `messageList` + `toolList` + `context` + `runStatus`；`RunStatus` 6 个常量                                           |
-| `HitlMessage` / `HitlRequest`      | user / assistant / system / tool 四种标准类型，外加扩展类型 `summary`                                                         |
-| `tool.*`                           | `HitlToolCallApproval`（拒绝原因）、`HitlToolPreCalledResult`（外部预执行结果）                                                  |
+| 组件 / 方法                            | 能力                                                                                                                                                           |
+|------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `HitlAgent.prepare(request, ctx)`  | 初始化 `HitlAgentResponse`（`runStatus=finish`、空 `toolList`），`ctx` 为 `null` 时兜底新建                                                                                |
+| `HitlAgent.next(resp, append)`     | 以 `resp.messageList + append.messageList` 与 `resp.context` 重新进入 `generate`；强交互/恢复的默认入口                                                                       |
+| `HitlAgent.generate(request, ctx)` | 循环编排，六个对外出口：`interrupted` / `limited`(推理上限) / `limited`(工具上限) / `summary_done` / `approval` / `finish`；截断命中的 `continue` 为内部续跑，不对外                            |
+| `HitlAgent.infer(request, ctx)`    | 单轮流水线：消息转换 → 工具装载 → 技能注入 → 主动 RAG → 执行上一轮 `tool_calls`（审批 / 外部预执行 / 并行池 / 幂等跳过 / 超时占位）→ 回收 → system 合并置顶 → 模型推理 → 返回快照                                       |
+| `HitlAgentContext`                 | 开关与计数：tools / parallel / alignOrder / mergeTopSystemMessage / skills / rag / truncate / summary / recycle / 超时秒数 / infer&tool 限额 / 审批表 / 预执行表 / `recycleMap` |
+| `HitlAgentResponse`                | `messageList` + `toolList` + `context` + `runStatus`；`RunStatus` 6 个常量                                                                                       |
+| `HitlMessage` / `HitlRequest`      | user / assistant / system / tool 四种标准类型，外加扩展类型 `summary`（`fromSummary` 生成总结指令）；`HitlRequest` 提供 `system()` / `user()` 快捷构造                                   |
+| `tool.*`                           | `HitlToolCallApproval`（id + 拒绝标记 + 拒绝原因）、`HitlToolPreCalledResult`（外部预执行结果）                                                                                  |
 
-工具执行：`toolManager` + `ToolCallContextHolder` 线程上下文；并行池为 `ThreadPoolExecutor`（`CallerRunsPolicy`），
-`latch.await(5min)` 兜底；工具结果非 `CharSequence` 一律 `jsonSerializer` 序列化——基座内不含任何 ops 专有类型。
+工具执行：`toolManager`（`support` 校验 + `callTool`）+ `ToolCallContextHolder` 线程上下文；并行池为
+`ThreadPoolExecutor`（`CallerRunsPolicy`）；`latch.await(ctx.toolCallMaxWaitTimeoutSeconds)`（默认 300s）兜底，
+超时未回收的调用补 `[warn] tool execute timeout!` 占位以保证 `tool_calls`/`tool` 配对；`enableAlignToolCallResultOrder`
+（默认 `false`）决定是否按 `tool_calls` 顺序回填；工具结果非 `CharSequence` 一律 `jsonSerializer` 序列化——基座内不含任何
+ops 专有类型。
 
 ### 1.1 不可"优化"的契约（改动前必读）
 
@@ -44,32 +48,25 @@ ops 适配层（事件实现、SSE、双轨灰度）仍属 M1 之后，当前只
    总结轮续跑、审批后续跑都依赖这一点。
 3. 运行状态全部挂在 `HitlAgentResponse` 上（`messageList` + `context`，含计数、`recycleMap`、审批表）。
    外部再次进入必须回传上一次的 `resp`，不能拿原始历史重来，否则计数归零、`ref://` 句柄失效、审批依据丢失。
+4. 审批表 / 预执行表只活一轮：`infer` 结束时清空 `ctx.toolCallApprovalList` 与 `ctx.toolPreCalledResultList`，只保留计数与
+   `recycleMap`。`approval` 出口时审批表已为每个调用预置条目（`AUTO` 工具 `reject=false`，其余 `reject=true`），
+   外部只需把批准的条目移除或置 `reject=false`，拒绝项保留 `reject=true` 并写 `rejectReason`。
 
 ### 1.2 独立工程验证（已通过）
 
-`test/TestAgent.java.demo`（`.demo` 后缀，不参与编译，约 200 行）在独立 Maven 工程中手工跑通：
+`test/TestAgent.java.demo`（`.demo` 后缀，不参与编译，约 240 行）在独立 Maven 工程中手工跑通：
 
 - 驱动方式仅两行：`prepare(...)` + 循环 `next(resp, append)`，与未来 ops 适配层的调用方式一致
 - 技能：`SkillsHelper.scanFileSystemSkills()` → system 注入
+- RAG：`HttpOpenAiRagEmbeddingModel` + `InMemoryRagEmbeddingStore` / `InMemoryRagDocumentsStore`，并注册 `RagTools`
 - 工具：`ContextAppToolManager` + `JsonSchemaAnnotationResolver` 注册 `LocalFileTools` / `CommandTools` /
-  `RecycleTools` /
-  `DatetimeTools` / `RagTools`（工具来自 ops 包，但通过 `ToolManager` 注入，基座零依赖）
-- 审批：`approval` 状态 → 逐条确认，拒绝项回填 `HitlToolCallApproval(reject=true)` → `next` 继续
+  `RecycleTools` / `DatetimeTools` / `RagTools`（工具来自 ops 包，但通过 `ToolManager` 注入，基座零依赖）
+- 审批：`approval` 状态 → 跳过 `reject=false` 的自动通过项，其余逐条 `Radio`（批准 / 拒绝）→ 拒绝项回填
+  `HitlToolCallApproval(reject=true, reason)` → `next` 继续
 - 总结：`summary_done` 状态 → 打印压缩结果 → `next` 续跑（覆盖 `resolvedSummaryResult` 的裁剪与 `continue` 指令）
-- 模型：`HttpOpenAiAiModel` 阻塞式 `generate`，无流式
+- 模型：`DashScopeMultiModel`（`deepseek-v4.1-flash`）阻塞式 `generate`，无流式
 
 未覆盖：流式打字机、事件回显、插话队列、会话单飞、真并发下的结果顺序、异常路径（`RunStatus.error`）。
-
-### 1.3 变更记录
-
-| 提交          | 内容                                                                                                                                                                              |
-|-------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `f1d7702b0` | 总结轮不再在循环内部消化，改为 `summary_done` 对外退出；`truncateOrCompressMessageList` 改为返回 `boolean`（未达上限直接返回 `false`，不再白跑裁剪）并在截断后 `continue`；新增 `prepare` / `next`；新增 `test/TestAgent.java.demo` |
-| `f8f0678c9` | `OpenAiMessageHelper` 空 `tool_calls` 归 `null`（否则部分 provider 直接拒绝请求）；HTTP body 显式 UTF-8（中文参数不乱码）—— demo 跑通的前置修复                                                                  |
-| `ae46aa160` | `SystemAdditionalEnvironment` 支持 `env.properties` / `-D` 参数 / 环境变量大小写兜底，独立工程可直接读 `DASHSCOPE_*`                                                                                  |
-| `b85684027` | `RunStatus.interrupted` 字面量 `Interrupted` → `interrupted`，常量命名统一                                                                                                                |
-| `adc2b979a` | `onToolCallsApproval` 补 `toolManager` 判空（未注入时要求审批，不再 NPE）                                                                                                                       |
-| `f7952374`  | `RunStatus` + 审批钩子 + 首批缺陷修复（null 兜底 / `recycleMap` 自我覆盖 / 工具限额空转）                                                                                                               |
 
 ---
 
@@ -77,53 +74,41 @@ ops 适配层（事件实现、SSE、双轨灰度）仍属 M1 之后，当前只
 
 ### 2.1 看板
 
-| 编号    | 缺陷                                | 状态                                                     |
-|-------|-----------------------------------|--------------------------------------------------------|
-| P0-2  | 审批策略不完整（tag 判定 / 判空 / 未匹配工具 / 索引） | 🟡 `toolManager` 判空已修；未匹配工具 fail-open + 双重循环 O(n·m) 未修 |
-| P0-4  | 并行工具结果顺序不确定                       | ⬜ 未处理                                                  |
-| P0-5  | 无可观测出口（事件/流式）                     | ⬜ 未处理                                                  |
-| P0-6  | 无会话/运行态载体                         | 🟡 `prepare`/`next` 给出外部驱动契约；无单飞锁、插话队列、待审批集合           |
-| P0-7  | 截断分支 `continue` 绕过审批（新）           | ⬜ 未处理                                                  |
-| P1-9  | 头部配对裁剪 off-by-one / 误删非 std 消息    | ⬜ 未处理                                                  |
-| P1-10 | 缺内置 `ref_content` 工具              | ⬜ 未处理                                                  |
-| P1-11 | 主动 RAG 消息位置影响边界判定                 | ⬜ 未处理                                                  |
-| P1-12 | 审批不全即执行（`infer` 直调路径）             | 🟡 强交互已改由 `next → generate` 覆盖，直调 `infer` 不再推荐，但仍未收紧   |
-| P1-13 | 恢复契约未 Javadoc 化、`error` 未使用       | 🟡 入口已提供，文档与异常出口待补                                     |
+| 编号    | 缺陷                             | 状态                                                                           |
+|-------|--------------------------------|------------------------------------------------------------------------------|
+| P0-2  | 审批策略（tag 判定 / 判空 / 未匹配工具 / 索引） | 🟡 fail-closed 已修（未匹配工具 → 需审批，`toolManager` 判空）；双重循环 O(n·m) 未索引化             |
+| P0-4  | 并行工具结果顺序不确定                    | 🟡 `enableAlignToolCallResultOrder` 开启时按调用序回填；默认关闭时按 `ConcurrentHashMap` 迭代序 |
+| P0-5  | 无可观测出口（事件/流式）                  | ⬜ 未处理                                                                        |
+| P0-6  | 无会话/运行态载体                      | 🟡 `prepare`/`next` 给出外部驱动契约；无单飞锁、插话队列、待审批集合                                 |
+| P1-9  | 头部配对裁剪 off-by-one / 误删非 std 消息 | ⬜ 未处理                                                                        |
+| P1-10 | 缺内置 `ref_content` 工具           | ⬜ 未处理                                                                        |
+| P1-11 | 主动 RAG 注入位置在用户指令之后             | ⬜ 未处理                                                                        |
+| P1-12 | 审批不全即执行（`infer` 直调路径）          | 🟡 强交互已改由 `next → generate` 覆盖，直调 `infer` 不再推荐，但仍未收紧                         |
+| P1-13 | 恢复契约未 Javadoc 化、`error` 未使用    | 🟡 入口已提供，文档与异常出口待补                                                           |
 
-已关闭：P0-1（`generate` 的 `ctx` null 兜底）、P0-3（`prefillContextRecycleMap` 自我覆盖）、P1-7（`maxToolCallCount` 超限空转）、
-P1-8（ops 副作用类型硬编码 —— 基座只做 JSON 序列化，已无 ops 类型引用）、`RunStatus.interrupted` 大小写、`summary_done` 缺失。
+已关闭：P0-1（`generate` 的 `ctx` null 兜底）、P0-3（`prefillContextRecycleMap` 自我覆盖）、
+P0-7（截断分支 `continue` 绕过审批 —— 审批判定已前移到 `continue` 之前）、P1-7（`maxToolCallCount` 超限空转）、
+P1-8（ops 副作用类型硬编码 —— 基座只做 JSON 序列化，已无 ops 类型引用）、`RunStatus.interrupted` 大小写、
+`summary_done` 缺失、审批未匹配工具 fail-open、总结轮 `tool_calls` 与 tool 消息配对剥离。
 
 ### 2.2 未关闭项详情
 
-1. **P0-7 截断分支绕过审批**（`generate` 当前顺序：`summary_done` → `truncateOrCompressMessageList` → `finish` →
-   `approval`）
-   截断命中即 `continue`，本轮**审批判定被跳过**；纯截断模式（`enableSummaryHistory=false`）下截断后的尾部仍以
-   `assistant(tool_calls)` 结尾，下一轮 `infer` 会直接执行这些工具 → 强交互的授权窗口失效。
-   修法：把审批判定前移到截断之前，或截断分支 `continue` 前先跑一次 `onToolCallsApproval`。
-   附带：截断分支重建的中间 `resp` 的 `runStatus` 取自 `infer`（未设置）→ 为 `null`，仅内部瞬时态，但需在收口时统一。
-
-2. **P0-2 审批残余**：`onToolCallsApproval` 中工具名在 `listTools()` 找不到时双重循环直接落到 `return false`（自动放行），
-   HITL 应 fail-closed；且 O(n·m)，应建 `Map<String, ToolDefinition>` 索引。
-
-3. **P0-4 并行结果顺序**：`callTools` 在并发任务里直接 `modelReq.getMessageList().add(toolMsg)`，tool 消息顺序 = 任务完成顺序。
-   严格实现的 provider 要求 tool 消息与 `tool_calls` 同序 → 改为按 call index 预分配槽位后顺序回填。
-
-4. **P0-5 可观测出口**：无事件/监听器；`AiModel` 只有阻塞式 `generate(AiRequest)`，类型层无流式方法。
-   ops 的 SSE 打字机、`echo_progress`、`echo_tool` 全部无法复用。
-
-5. **P0-6 会话运行态**：单飞锁、插话队列、待审批集合、总结归档仍无载体；`HitlAgentContext` 只有计数与开关。
+1. **P0-2 审批残余**：`onToolCallsApproval` 已对未匹配工具 fail-closed（`needApproval` 默认 `true`，`toolManager`
+   为 `null` 时同样要求审批），但仍是 `toolCalls × listTools()` 双重循环 O(n·m)，应建 `Map<String, ToolDefinition>` 索引。
+2. **P0-4 结果顺序**：`enableAlignToolCallResultOrder=true` 时按 `tool_calls` 顺序回填（并先移除已提前进入历史的
+   `tool` 消息再重填）；`false`（默认）时按结果 `Map` 的迭代序追加，既非完成序也非调用序 → 严格要求的 provider 必须打开开关。
+3. **P0-5 可观测出口**：无事件/监听器；`AiModel` 只有阻塞式 `generate(AiRequest)`，类型层无流式方法。
+   `HttpOpenAiModelStreamApi`（`i2f-ai-rest-openai`）已提供 SSE chunk 迭代器，可作为 M1 流式实现的搬运素材，但类型层
+   仍缺 `AiStreamModel`。ops 的 SSE 打字机、`echo_progress`、`echo_tool` 全部无法复用。
+4. **P0-6 会话运行态**：单飞锁、插话队列、待审批集合、总结归档仍无载体；`HitlAgentContext` 只有计数与开关。
    没有它，"安全边界投递插话"与"暂停-恢复"都无法落地。
-
-6. **P1-9 边界裁剪**：`trimHeadUnpairedToolCalls` 的删除循环 `for (i < trimHeadIdx)` 少删一位，头部会残留未配对 `tool` 消息；
-   且遍历时不因非 std 类型（`summary`）中断，会把头部 summary 一并删掉。需补单测锁定行为。
-
-7. **P1-10 回收协议**：`ref://` 与 `ref_content` 已是基座常量，但工具实现靠外部（ops 的 `RecycleTools`）提供 →
+5. **P1-9 边界裁剪**：`trimHeadUnpairedToolCalls` 的删除循环 `for (i < trimHeadIdx)` 少删一位，头部会残留未配对 `tool`
+   消息；且遍历时不因非 std 类型（`summary`）中断，会把头部 summary 一并删掉。需补单测锁定行为。
+6. **P1-10 回收协议**：`ref://` 与 `ref_content` 已是基座常量，但工具实现靠外部（ops 的 `RecycleTools`）提供 →
    基座应自带或强制校验存在，否则回收后无法回查。
-
-8. **P1-11 主动 RAG**：结果以 `UserMessage` 追加到消息末尾，改变"最后一条用户消息"位置，影响总结/截断边界判定 →
-   改为 `SystemMessage` 前置或独立标记。
-
-9. **P1-13 恢复契约**：`prepare`/`next` 语义、`resp` 必须回传的要求尚未写进 Javadoc；`RunStatus.error` 已定义但无使用点
+7. **P1-11 主动 RAG**：检索结果以 `UserMessage` 追加在本次 `modelReq` 末尾（不进入 `ret.messageList`），模型看到的
+   "最后一条消息"变成检索结果而非用户指令 → 改为 `SystemMessage` 前置或独立标记。
+8. **P1-13 恢复契约**：`prepare`/`next` 语义、`resp` 必须回传的要求尚未写进 Javadoc；`RunStatus.error` 已定义但无使用点
    （异常仍直接抛给调用方）。
 
 ---
@@ -200,11 +185,12 @@ next(resp, append)    → generate(resp.messageList + append.messageList, resp.c
 ```
 1) ctx 兜底 + 回收映射归一化
 2) 注入 ToolCallContextHolder（request / ctx / modelReq / ret）
-3) 消息转换（HitlMessage → AiMessage）、工具装载、技能 system 注入、主动 RAG 注入
-4) 执行历史末条 assistant(tool_calls)：审批 / 外部预执行 / 内部执行（并行池）/ 已完成幂等跳过
+3) 消息转换（HitlMessage → AiMessage）、工具装载、技能 system 注入（add(0, ...)）、主动 RAG 注入（末位 UserMessage）
+4) 执行历史末条 assistant(tool_calls)：审批 / 外部预执行 / 内部执行（并行池）/ 已完成幂等跳过 / 超时占位
 5) 回收（ToolMessage 内容 + ToolCall 参数 → ref://）
-6) 模型推理（阻塞式 AiModel）
-7) 返回全量快照 + toolList；清理审批表与预执行表，保留计数与 recycleMap
+6) system 合并置顶（enableMergeTopSystemMessage，默认关闭：包裹 <system_scope>，仅作用于本次 modelReq）
+7) 模型推理（阻塞式 AiModel）
+8) 返回全量快照 + toolList；清空审批表与预执行表，保留计数与 recycleMap
 ```
 
 明确**不做**的事：截断、总结、循环、插话。
@@ -215,27 +201,30 @@ next(resp, append)    → generate(resp.messageList + append.messageList, resp.c
     4) 审批不全会逐项跳过并继续推理（P1-12，直调 `infer` 才会遇到）
 - 安全边界插话**未实现**（P0-5 / P0-6 依赖）
 -
-    7) 返回的是**全量快照**（`request.messageList + 本轮新增`），不是 delta；`runStatus` 不由 `infer` 设置
+    8) 返回的是**全量快照**（`request.messageList + 本轮新增`），不是 delta；`runStatus` 不由 `infer` 设置
 
 ### 4.4 `generate`（循环 / 有状态）
 
 ```
 init resp
 loop {
-    Thread.isInterrupted()          → interrupted → break
-    inferCount  >= maxInferCount    → limited     → break
-    toolCount   >= maxToolCallCount → limited     → break
+    Thread.isInterrupted()                  → interrupted → break
+    inferCount  >= maxInferCount            → limited     → break
+    toolCount   >= maxToolCallCount         → limited     → break
     inferCount++
     resp = infer(req, ctx); req = resp.messageList; ctx = resp.context
-    toolCount   >= maxToolCallCount → limited     → break
-    resolvedSummaryResult(req)      → summary_done → break      // 总结在循环内产生、对外可见
-    truncateOrCompressMessageList(req, ctx) → 重建 resp 后 continue   // ⚠ 当前会绕过审批（P0-7）
-    末条 assistant 无 tool_calls     → finish      → break
-    onToolCallsApproval(toolCalls)  → approval    → break
+    toolCount   >= maxToolCallCount         → limited     → break
+    msg = resp.last().toAiMessage()
+    resolvedSummaryResult(req)              → summary_done → break   // 总结在循环内产生、对外可见
+    truncateOrCompressMessageList(req, ctx) → 命中则重建 resp 并记 hasCompressed
+    msg 的 tool_calls 需审批                 → approval     → break   // 审批判定在截断之后、continue 之前
+    hasCompressed                           → continue              // 内部续跑，不对外回传
+    msg 为无 tool_calls 的 assistant          → finish       → break
 }
 ```
 
-待办：初始化逻辑与 `prepare` 重复，可合并；截断分支的状态/审批顺序需按 P0-7 调整。
+待办：初始化逻辑与 `prepare` 重复，可合并；截断分支重建的 `resp.runStatus` 取自 `infer`（未设置，恒为 `null`），
+仅内部瞬时态，需在收口时统一。
 
 ### 4.5 两种交互模式共用内核
 
@@ -257,19 +246,18 @@ loop {
 
 ### M0：内核纠错（单文件 `HitlAgent`，风险最低）—— 收尾中
 
-已完成：`prepare`/`next`、`summary_done` 出口、截断"未达上限不处理"早退、`toolManager` 判空、
-`RunStatus` 命名统一、独立工程 demo 跑通。
+已完成：`prepare`/`next`、`summary_done` 出口、审批判定前移到截断之前（P0-7）、未匹配工具 fail-closed、
+审批表按调用预置条目、工具结果顺序对齐开关与超时秒数配置、超时占位结果（P0-4）、总结轮剥离末条 `tool_calls`、
+system 合并置顶、截断"未达上限不处理"早退、`toolManager` 判空、`RunStatus` 命名统一、独立工程 demo 跑通。
 
 剩余（按风险从低到高）：
 
-- ⬜ `onToolCallsApproval`：未匹配工具 fail-closed、`Map` 索引（P0-2）
-- ⬜ 截断分支补审批判定（P0-7）
-- ⬜ 并行工具结果按 call index 槽位顺序回填（P0-4）
-- ⬜ `trimHeadUnpairedToolCalls` off-by-one 修正（P1-9）
-- ⬜ `generate` 初始化复用 `prepare`；截断分支的瞬时 `runStatus` 收口
-- ⬜ `prepare`/`next` 的 Javadoc 化（P1-13）
-- ⬜ 单测：`HitlAgentTest` + 假 `AiModel` + 假 `ToolManager`，覆盖空 ctx、全拒绝、并行顺序、限额、`ref://` 回查、
-  `approval → 恢复`、`summary_done → 续跑` 完整回合
+- ⬜ `onToolCallsApproval`：`Map<String, ToolDefinition>` 索引替换双重循环（P0-2 残余）
+- ⬜ `trimHeadUnpairedToolCalls` off-by-one 修正 + 非 std 类型中断（P1-9）
+- ⬜ `generate` 初始化复用 `prepare`；截断分支重建 `resp` 的瞬时 `runStatus` 收口
+- ⬜ `prepare`/`next` 的 Javadoc 化（P1-13）；`generate` 外层 `catch` 设置 `RunStatus.error`
+- ⬜ 单测：`HitlAgentTest` + 假 `AiModel` + 假 `ToolManager`，覆盖空 ctx、全拒绝、并行顺序（开关开/关）、限额、超时占位、
+  `ref://` 回查、`approval → 恢复`、`summary_done → 续跑` 完整回合
 
 ### M1：解耦扩展点（让内核具备替换 controller 的能力）
 
@@ -335,14 +323,13 @@ loop {
 
 ## 9. 下一步动作（M0 收尾）
 
-仍只动 `HitlAgent` 一个文件：
+仍只动 `HitlAgent` 一个文件（外加 `prepare`/`next` 的 Javadoc）：
 
-1. `onToolCallsApproval`：未匹配工具返回 `true`（fail-closed）、`Map<String, ToolDefinition>` 替换双重循环
-2. 截断分支前移审批判定（P0-7）；`generate` 初始化改为复用 `prepare`
-3. 工具结果按 call index 预分配 `ToolMessage[]` 槽位，`latch.await` 后按序追加（P0-4）
-4. `trimHeadUnpairedToolCalls` 删除边界修正 + 保留头部非 std 消息（P1-9）
-5. `prepare`/`next` 补 Javadoc（`resp` 必须回传）；`generate` 外层 `catch` 设置 `RunStatus.error`
-6. 补 `HitlAgentTest`（假 `AiModel` + 假 `ToolManager`）：空 ctx、全拒绝、并行顺序、限额、`ref://` 回查、
-   `approval → 恢复`、`summary_done → 续跑`
+1. `onToolCallsApproval`：`Map<String, ToolDefinition>` 索引替换双重循环（P0-2）
+2. `trimHeadUnpairedToolCalls` 删除边界修正 + 保留头部非 std 消息（P1-9）
+3. `generate` 初始化改为复用 `prepare`；截断分支重建 `resp` 的 `runStatus` 收口
+4. `prepare`/`next` 补 Javadoc（`resp` 必须回传、审批表/预执行表一次性）；`generate` 外层 `catch` 设置 `RunStatus.error`
+5. 补 `HitlAgentTest`（假 `AiModel` + 假 `ToolManager`）：空 ctx、全拒绝、并行顺序（开关开/关）、限额、超时占位、
+   `ref://` 回查、`approval → 恢复`、`summary_done → 续跑`
 
-完成后回填 §1.3 变更记录与 §2.1 看板，并把 demo 已验证/未覆盖清单同步到 §1.2。
+完成后回填 §1 能力表与 §2.1 看板，并把 demo 已验证/未覆盖清单同步到 §1.2。
