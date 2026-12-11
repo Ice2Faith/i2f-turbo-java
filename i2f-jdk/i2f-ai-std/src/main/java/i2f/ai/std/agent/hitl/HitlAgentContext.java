@@ -1,6 +1,7 @@
 package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
@@ -39,6 +40,9 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
 
     // 工具调用的审批
     protected List<HitlToolCallApproval> toolCallApprovalList;
+
+    // 工具审批判断策略
+    protected HitlToolCallApprovalStrategy toolCallApprovalStrategy;
 
     // 回收工具结果
     protected boolean enableRecycleToolMessage = true;
@@ -88,4 +92,8 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     protected int maxToolCallCount = 300;
     // 当前工具调用次数
     protected int currentToolCallCount = 0;
+
+    // ////////////////////////////////////////////
+    // 用户自定义变量
+    protected Object custom;
 }

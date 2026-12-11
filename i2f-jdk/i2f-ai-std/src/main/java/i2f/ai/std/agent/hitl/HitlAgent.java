@@ -1,7 +1,9 @@
 package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
+import i2f.ai.std.agent.hitl.tool.impl.AnyTagAllowHitlToolCallApprovalStrategy;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
@@ -309,28 +311,25 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     }
 
     protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentContext ctx) {
-        // TODO 授权，这里根据实际情况，选择拒绝授权
+        // 授权，这里根据实际情况，选择拒绝授权
         // 或者，直接通过tag配置权限，存在需要授权的情况，直接退出返回
         // 授权之后，下次再次调用继续
         ctx.setToolCallApprovalList(new ArrayList<>());
 
-        List<ToolDefinition> tools = new ArrayList<>();
+        HitlToolCallApprovalStrategy approvalStrategy = getToolCallApprovalStrategy(ctx);
+
+        Map<String, ToolDefinition> tools = new HashMap<>();
         if (toolManager != null) {
-            tools = toolManager.listTools();
+            List<ToolDefinition> list = toolManager.listTools();
+            for (ToolDefinition def : list) {
+                tools.put(def.getName(), def);
+            }
         }
 
         boolean requireApproval = false;
         for (ToolCallRequest toolCall : toolCalls) {
-            boolean needApproval = true;
-            for (ToolDefinition def : tools) {
-                if (toolCall.getName().equals(def.getName())) {
-                    Set<String> tags = def.getTags();
-                    if (tags != null && tags.contains(AiTags.AUTO_VALUE)) {
-                        needApproval = false;
-                        break;
-                    }
-                }
-            }
+            ToolDefinition def = tools.get(toolCall.getName());
+            boolean needApproval = approvalStrategy.needApproval(toolCall, def, ctx);
 
             if (needApproval) {
                 requireApproval = true;
@@ -345,6 +344,17 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
         return requireApproval;
     }
+
+    private static HitlToolCallApprovalStrategy DEFAULT_APPROVAL_STRATEGY = new AnyTagAllowHitlToolCallApprovalStrategy(Collections.singletonList(AiTags.AUTO_VALUE));
+
+    protected HitlToolCallApprovalStrategy getToolCallApprovalStrategy(HitlAgentContext ctx) {
+        HitlToolCallApprovalStrategy approvalStrategy = ctx.getToolCallApprovalStrategy();
+        if (approvalStrategy == null) {
+            approvalStrategy = DEFAULT_APPROVAL_STRATEGY;
+        }
+        return approvalStrategy;
+    }
+
 
     protected boolean truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
         if (!ctx.isEnableTruncateHistory()) {
