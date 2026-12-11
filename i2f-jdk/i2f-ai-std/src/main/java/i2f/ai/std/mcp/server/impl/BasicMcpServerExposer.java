@@ -6,6 +6,8 @@ import i2f.ai.std.mcp.server.rule.McpServerExposeRule;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.invokable.method.IMethod;
+import i2f.invokable.method.impl.jdk.JdkMethod;
 import i2f.match.impl.AntMatcher;
 import i2f.match.std.IMatcher;
 import lombok.Data;
@@ -76,9 +78,14 @@ public class BasicMcpServerExposer implements McpServerExposer {
         }
         ToolRawDefinition rawTool = ToolRawHelper.extractRawDefinition(tool);
         if (rawTool != null) {
-            Method method = rawTool.getBindMethod();
+            IMethod method = rawTool.getBindMethod();
             if (method != null) {
-                McpServerExpose ann = method.getDeclaredAnnotation(McpServerExpose.class);
+                McpServerExpose ann = null;
+                if (method instanceof JdkMethod) {
+                    JdkMethod jdkMethod = (JdkMethod) method;
+                    Method rawMethod = jdkMethod.getMethod();
+                    ann = rawMethod.getDeclaredAnnotation(McpServerExpose.class);
+                }
                 if (ann == null) {
                     Class<?> declaringClass = method.getDeclaringClass();
                     ann = declaringClass.getDeclaredAnnotation(McpServerExpose.class);

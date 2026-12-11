@@ -1335,7 +1335,7 @@ public class OpenAiOpsController implements IOpsProvider {
                                                 if (rawTool == null) {
                                                     continue;
                                                 }
-                                                Method bindMethod = rawTool.getBindMethod();
+                                                Method bindMethod = rawTool.tryExtraNativeMethod();
                                                 if (bindMethod == null) {
                                                     continue;
                                                 }

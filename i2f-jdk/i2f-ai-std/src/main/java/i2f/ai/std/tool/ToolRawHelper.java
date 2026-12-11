@@ -8,6 +8,7 @@ import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
 import i2f.context.std.IContext;
 import i2f.convert.obj.ObjectConvertor;
 import i2f.invokable.Invocation;
+import i2f.invokable.method.IMethod;
 import i2f.invokable.method.impl.jdk.JdkMethod;
 import i2f.proxy.std.IProxyInvocationHandler;
 import i2f.reflect.RichConverter;
@@ -16,7 +17,6 @@ import i2f.typeof.TypeOf;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.Parameter;
 import java.util.*;
 import java.util.function.Function;
 
@@ -148,7 +148,7 @@ public class ToolRawHelper {
         definition.setName(name);
         definition.setDescription(description);
         definition.setParameterNames(parameterNames);
-        definition.setBindMethod(method);
+        definition.setBindMethod(new JdkMethod(method));
         definition.setBindClass(method.getDeclaringClass());
         definition.setBindTarget(null);
         definition.setTags(new HashSet<>(resolver.getToolMethodTags(method)));
@@ -162,24 +162,24 @@ public class ToolRawHelper {
 
     public static Object invokeTool(ToolRawDefinition rawDefinition, Map<String, Object> argumentsMap, IProxyInvocationHandler handler) throws Throwable {
         try {
-            Method bindMethod = rawDefinition.getBindMethod();
+            IMethod bindMethod = rawDefinition.getBindMethod();
             Object[] args = new Object[rawDefinition.getParameterNames().size()];
             for (int i = 0; i < args.length; i++) {
-                Parameter[] parameters = bindMethod.getParameters();
+                Class<?>[] parameterTypes = bindMethod.getParameterTypes();
                 Object value = argumentsMap.get(rawDefinition.getParameterNames().get(i));
-                if (i <= parameters.length) {
-                    if (!TypeOf.instanceOf(value, parameters[i].getType())) {
-                        if (ObjectConvertor.isDateType(parameters[i].getType())) {
+                if (i <= parameterTypes.length) {
+                    if (!TypeOf.instanceOf(value, parameterTypes[i])) {
+                        if (ObjectConvertor.isDateType(parameterTypes[i])) {
                             Date date = ObjectConvertor.tryParseDate(String.valueOf(value));
                             if (date != null) {
-                                value = ObjectConvertor.tryConvertAsType(value, parameters[i].getType());
+                                value = ObjectConvertor.tryConvertAsType(value, parameterTypes[i]);
                             }
                         }
                     }
-                    if (!TypeOf.instanceOf(value, parameters[i].getType())) {
+                    if (!TypeOf.instanceOf(value, parameterTypes[i])) {
                         try {
                             // 尝试转换类型为复杂POJO对象
-                            Class<?> parameterType = parameters[i].getType();
+                            Class<?> parameterType = parameterTypes[i];
                             if (!TypeOf.isBaseType(parameterType)) {
                                 value = RichConverter.convert(value, parameterType);
                             }
@@ -188,10 +188,10 @@ public class ToolRawHelper {
                         }
                     }
 
-                    if (!TypeOf.instanceOf(value, parameters[i].getType())) {
+                    if (!TypeOf.instanceOf(value, parameterTypes[i])) {
                         try {
-                            value = ObjectConvertor.tryConvertAsType(value, parameters[i].getType());
-                            if (TypeOf.instanceOf(value, parameters[i].getType())) {
+                            value = ObjectConvertor.tryConvertAsType(value, parameterTypes[i]);
+                            if (TypeOf.instanceOf(value, parameterTypes[i])) {
                             }
                         } catch (Exception e) {
 
@@ -213,7 +213,7 @@ public class ToolRawHelper {
             if (handler != null) {
                 Invocation invocation = new Invocation();
                 invocation.setTarget(target);
-                invocation.setInvokable(new JdkMethod(bindMethod));
+                invocation.setInvokable(bindMethod);
                 invocation.setArgs(args);
                 Object ret = handler.invoke(invocation);
                 return ret;

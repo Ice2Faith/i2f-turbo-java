@@ -1,6 +1,8 @@
 package i2f.ai.std.tool.schema;
 
 import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
+import i2f.ai.std.tool.schema.method.JsonSchemaMethod;
+import i2f.ai.std.tool.schema.method.JsonSchemaParameter;
 import i2f.typeof.TypeOf;
 import i2f.typeof.token.TypeToken;
 
@@ -40,6 +42,69 @@ public class JsonSchema {
         String ADDITIONAL_PROPERTIES = "additionalProperties";
 
         String REQUIRED = "required";
+    }
+
+
+    public static FunctionJsonSchema getFunctionJsonSchema(JsonSchemaAnnotationResolver resolver, JsonSchemaMethod method, List<String> parameterNames) {
+
+        if (resolver == null) {
+            resolver = JsonSchemaAnnotationResolver.INSTANCE;
+        }
+
+        String name = method.getName();
+        String description = method.getDescription();
+        if (description == null || description.isEmpty()) {
+            description = name;
+        }
+
+
+        Map<String, Object> jsonSchema = new LinkedHashMap<>();
+        List<String> requiredFields = new ArrayList<>();
+        List<JsonSchemaParameter> parameters = method.getParameters();
+        if (parameters != null) {
+            for (JsonSchemaParameter parameter : parameters) {
+                String paramName = addParameterJsonSchema(resolver, jsonSchema, parameter);
+                if (parameterNames != null) {
+                    parameterNames.add(paramName);
+                }
+                boolean required = parameter.isRequired();
+                if (required) {
+                    requiredFields.add(paramName);
+                }
+            }
+        }
+
+        Map<String, Object> schemaParameters = new HashMap<>();
+        schemaParameters.put(SchemaField.TYPE, SchemaType.OBJECT);
+        schemaParameters.put(SchemaField.PROPERTIES, jsonSchema);
+        if (!requiredFields.isEmpty()) {
+            schemaParameters.put(SchemaField.REQUIRED, requiredFields);
+        }
+
+        FunctionJsonSchema ret = new FunctionJsonSchema();
+        ret.setName(name);
+        ret.setDescription(description);
+        ret.setStrict(true);
+        ret.setParameters(schemaParameters);
+
+        return ret;
+    }
+
+    public static String addParameterJsonSchema(JsonSchemaAnnotationResolver resolver, Map<String, Object> jsonSchema, JsonSchemaParameter parameter) {
+        if (resolver == null) {
+            resolver = JsonSchemaAnnotationResolver.INSTANCE;
+        }
+        String paramName = parameter.getName();
+        String paramDesc = parameter.getDescription();
+        if (paramDesc == null || paramDesc.isEmpty()) {
+            paramDesc = paramName;
+        }
+
+        Map<String, Object> pair = getTypeSchemaInfo(resolver, parameter.getType());
+        Object additionalDesc = pair.get(SchemaField.DESCRIPTION);
+        pair.put(SchemaField.DESCRIPTION, paramDesc + (additionalDesc == null ? "" : ". " + additionalDesc));
+        jsonSchema.put(paramName, pair);
+        return paramName;
     }
 
     public static FunctionJsonSchema getFunctionJsonSchema(JsonSchemaAnnotationResolver resolver, Method method) {
@@ -139,7 +204,7 @@ public class JsonSchema {
         return paramName;
     }
 
-    public static Map<String, Object> getTypeJsonSchema(JsonSchemaAnnotationResolver resolver, Class<?> type) {
+    public static Map<String, Object> getTypeJsonSchema(JsonSchemaAnnotationResolver resolver, Class<?> type, List<String> requiredFields) {
         if (resolver == null) {
             resolver = JsonSchemaAnnotationResolver.INSTANCE;
         }
@@ -163,7 +228,6 @@ public class JsonSchema {
             jsonSchema.put(SchemaField.DESCRIPTION, "must use format: HH:mm:ss, such as 14:01:01");
             return jsonSchema;
         }
-        List<String> requiredFields = new ArrayList<>();
         Set<Field> set = new LinkedHashSet<>();
         Field[] arr1 = type.getFields();
         if (arr1 != null) {
@@ -184,13 +248,12 @@ public class JsonSchema {
 
             String paramName = addFieldJsonSchema(resolver, jsonSchema, field);
 
-            boolean required = resolver.getToolFieldRequired(field);
-            if (required) {
-                requiredFields.add(paramName);
+            if (requiredFields != null) {
+                boolean required = resolver.getToolFieldRequired(field);
+                if (required) {
+                    requiredFields.add(paramName);
+                }
             }
-        }
-        if (!requiredFields.isEmpty()) {
-            jsonSchema.put(SchemaField.REQUIRED, requiredFields);
         }
         return jsonSchema;
     }
@@ -201,6 +264,10 @@ public class JsonSchema {
 
     public static Map<String, Object> getTypeSchemaInfo(JsonSchemaAnnotationResolver resolver, Field field) {
         return getTypeSchemaInfo(resolver, field.getType(), () -> TypeToken.getGenericsFieldTypes(field));
+    }
+
+    public static Map<String, Object> getTypeSchemaInfo(JsonSchemaAnnotationResolver resolver, Type type) {
+        return getTypeSchemaInfo(resolver, TypeToken.rawType(type), () -> TypeToken.getGenericsTypes(type));
     }
 
     public static Map<String, Object> getTypeSchemaInfo(JsonSchemaAnnotationResolver resolver, Class<?> type, Supplier<Type[]> collectionElementTypeSupplier) {
@@ -231,8 +298,12 @@ public class JsonSchema {
         } else if (SchemaType.ARRAY.equals(schemaType)) {
             if (type.isArray()) {
                 Class<?> componentType = type.getComponentType();
-                Map<String, Object> next = getTypeJsonSchema(resolver, componentType);
+                List<String> requiredFields = new ArrayList<>();
+                Map<String, Object> next = getTypeJsonSchema(resolver, componentType, requiredFields);
                 pair.put(SchemaField.ITEMS, next);
+                if (!requiredFields.isEmpty()) {
+                    pair.put(SchemaField.REQUIRED, requiredFields);
+                }
             } else if (TypeOf.typeOf(type, Collection.class)) {
                 Type[] elementTypes = collectionElementTypeSupplier.get();
                 Class<?> elementType = TypeToken.rawType(elementTypes[0]);
@@ -265,8 +336,12 @@ public class JsonSchema {
 
             } else {
                 // 不是map，直接递归解析即可
-                Map<String, Object> next = getTypeJsonSchema(resolver, type);
+                List<String> requiredFields = new ArrayList<>();
+                Map<String, Object> next = getTypeJsonSchema(resolver, type, requiredFields);
                 pair.put(SchemaField.PROPERTIES, next);
+                if (!requiredFields.isEmpty()) {
+                    pair.put(SchemaField.REQUIRED, requiredFields);
+                }
             }
         }
         return pair;
