@@ -481,7 +481,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
             return;
         }
 
-        Map<String, Object> outputSchema = JsonSchema.getTypeJsonSchema(jsonSchemaAnnotationResolver, outputType);
+        Map<String, Object> outputSchema = JsonSchema.getTypeJsonSchema(jsonSchemaAnnotationResolver, outputType, null);
         String outputSchemaJson = jsonSerializer.serialize(outputSchema);
         StringBuilder builder = new StringBuilder();
         builder.append("# 最终输出约束\n" +

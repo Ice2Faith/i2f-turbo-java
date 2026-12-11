@@ -15,7 +15,7 @@ import java.util.Map;
  */
 public class TestRawTool {
     public static void main(String[] args) {
-        Map<String, Object> schema = JsonSchema.getTypeJsonSchema(JsonSchemaAnnotationResolver.INSTANCE, TestSchemaPojo.class);
+        Map<String, Object> schema = JsonSchema.getTypeJsonSchema(JsonSchemaAnnotationResolver.INSTANCE, TestSchemaPojo.class, null);
         System.out.println(schema);
 
         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, TestToolComponent.class);
