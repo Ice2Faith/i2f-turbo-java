@@ -13,6 +13,6 @@ import i2f.ai.std.tool.definition.ToolDefinition;
 public class FullAccessHitlToolCallApprovalStrategy implements HitlToolCallApprovalStrategy {
     @Override
     public boolean needApproval(ToolCallRequest call, ToolDefinition def, HitlAgentContext ctx) {
-        return true;
+        return false;
     }
 }

@@ -3,6 +3,7 @@ package i2f.ai.std.agent.hitl;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
+import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -92,6 +93,19 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     protected int maxToolCallCount = 300;
     // 当前工具调用次数
     protected int currentToolCallCount = 0;
+
+    // ///////////////////////////////////////////
+    // 是否开启结构化输出
+    protected boolean enableStructureResult = false;
+
+    // 结构化输出的类型，用于提取 JsonSchema 生成临时工具
+    protected Class<?> structureResultType;
+
+    // 结构化输出生成的临时工具
+    protected ToolRawDefinition structureResultTool;
+
+    // 结构化输出的临时工具拦截结果
+    protected HitlStructureResult structureResult;
 
     // ////////////////////////////////////////////
     // 用户自定义变量

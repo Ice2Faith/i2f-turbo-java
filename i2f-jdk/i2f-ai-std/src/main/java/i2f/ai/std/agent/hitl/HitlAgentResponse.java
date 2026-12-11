@@ -37,4 +37,11 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
         }
         return messageList.get(messageList.size() - 1);
     }
+
+    public Object structureResult() {
+        if (context == null) {
+            return null;
+        }
+        return context.getStructureResult();
+    }
 }

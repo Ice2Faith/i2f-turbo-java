@@ -20,16 +20,27 @@ import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
+import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tool.schema.JsonSchema;
+import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
+import i2f.ai.std.tool.schema.method.JsonSchemaMethod;
+import i2f.ai.std.tool.schema.method.JsonSchemaParameter;
+import i2f.invokable.method.IMethod;
 import i2f.mutator.BaseMutator;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
+import i2f.typeof.token.TypeToken;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.Modifier;
+import java.lang.reflect.Type;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Consumer;
 
 /**
  * @author Ice2Faith
@@ -155,6 +166,12 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
         // 调用 LLM 推理
         ret.getToolList().addAll(modelReq.getToolList());
+
+        // 结构化输出时，额外注入结果工具
+        ToolRawDefinition structureResultTool = ctx.getStructureResultTool();
+        if (structureResultTool != null) {
+            modelReq.getToolList().add(structureResultTool);
+        }
         AssistantMessage resp = model.generate(modelReq);
 
         // 转换结果
@@ -269,14 +286,31 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 continue;
             }
 
+            boolean isFinish = false;
+
             // 检查是否已经完成，完成则退出
             if (msg instanceof AssistantMessage) {
                 AssistantMessage assistantMsg = (AssistantMessage) msg;
                 List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
                 if (toolCalls == null || toolCalls.isEmpty()) {
-                    resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
-                    break;
+                    isFinish = true;
                 }
+            }
+
+            // 检查是否需要结构化输出
+            if (isFinish && handleStructureResult(req, ctx)) {
+                HitlAgentResponse nextResp = new HitlAgentResponse();
+                nextResp.setMessageList(req.getMessageList());
+                nextResp.setContext(ctx);
+                nextResp.setRunStatus(resp.getRunStatus());
+                nextResp.setToolList(resp.getToolList());
+                resp = nextResp;
+                continue;
+            }
+
+            if (isFinish) {
+                resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
+                break;
             }
 
         }
@@ -308,6 +342,133 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         HitlAgentContext ctx = resp.getContext();
 
         return generate(req, ctx);
+    }
+
+    public boolean handleStructureResult(HitlRequest request, HitlAgentContext ctx) {
+        if (!ctx.isEnableStructureResult()) {
+            return false;
+        }
+        HitlStructureResult result = ctx.getStructureResult();
+        if (result != null) {
+            return false;
+        }
+        Class<?> resultType = ctx.getStructureResultType();
+        if (resultType == null) {
+            return false;
+        }
+        ToolRawDefinition resultTool = ctx.getStructureResultTool();
+        if (resultTool != null) {
+            // 判断类型是否正确，不正确则需要重建工具
+            IMethod bindMethod = resultTool.getBindMethod();
+            if (!resultType.equals(bindMethod.getParameterTypes()[0])) {
+                resultTool = null;
+            }
+        }
+        if (resultTool == null) {
+            resultTool = makeStructureResultTool(null, null, resultType, args -> {
+                HitlStructureResult res = new HitlStructureResult();
+                res.setData(args[0]);
+                res.setSuccess(args[1] == null ? false : (Boolean) args[1]);
+                res.setMessage((String) args[2]);
+            });
+        }
+
+        ctx.setStructureResultTool(resultTool);
+
+        String content = "please call tool `" + resultTool.getName() + "` to store final result.";
+        request.getMessageList().add(HitlMessage.fromAiMessage(new UserMessage(content)));
+
+        return true;
+    }
+
+    public static ToolRawDefinition makeStructureResultTool(String _name, String _description, Class<?> resultType, Consumer<Object[]> resultConsumer) {
+        String name = ((_name == null || _name.isEmpty()) ? "result_store" : _name) + "_" + UUID.randomUUID().toString().replace("-", "").toLowerCase();
+        String description = (_description == null || _description.isEmpty()) ? "store result" : _description;
+        JsonSchemaMethod method = new JsonSchemaMethod().toMutator()
+                .apply(e -> {
+                    e.setName(name);
+                    e.setDescription(description + "\n Note: Save the result even if retrieval fails.");
+                    e.addParameter(new JsonSchemaParameter().toMutator()
+                            .apply(t -> {
+                                t.setName("data");
+                                t.setDescription("result object if success is true");
+                                t.setRequired(false);
+                                t.setType(resultType);
+                            })
+                            .done());
+                    e.addParameter(new JsonSchemaParameter().toMutator()
+                            .apply(t -> {
+                                t.setName("success");
+                                t.setDescription("got result state");
+                                t.setRequired(true);
+                                t.setType(Boolean.class);
+                            })
+                            .done());
+                    e.addParameter(new JsonSchemaParameter().toMutator()
+                            .apply(t -> {
+                                t.setName("message");
+                                t.setDescription("got result error message if when success is false");
+                                t.setRequired(false);
+                                t.setType(String.class);
+                            })
+                            .done());
+                }).done();
+        List<String> parameterNames = new ArrayList<>();
+        FunctionJsonSchema schema = JsonSchema.getFunctionJsonSchema(null, method, parameterNames);
+
+        ToolRawDefinition def = new ToolRawDefinition();
+        def.setJsonSchema(schema);
+        def.setName(schema.getName());
+        def.setDescription(schema.getDescription());
+        def.setParameterNames(parameterNames);
+        def.setTags(new HashSet<>(Collections.singletonList(AiTags.AUTO_VALUE)));
+
+        IMethod bindMethod = new IMethod() {
+
+            @Override
+            public Object invoke(Object ivkObj, Object... args) throws Throwable {
+                resultConsumer.accept(args);
+                return "result has stored.";
+            }
+
+            @Override
+            public String getName() {
+                return method.getName();
+            }
+
+            @Override
+            public Class<?> getDeclaringClass() {
+                return IMethod.class;
+            }
+
+            @Override
+            public int getModifiers() {
+                return Modifier.PUBLIC | Modifier.STATIC;
+            }
+
+            @Override
+            public Class<?> getReturnType() {
+                return String.class;
+            }
+
+            @Override
+            public Class<?>[] getParameterTypes() {
+                List<JsonSchemaParameter> parameters = method.getParameters();
+                Class<?>[] ret = new Class[parameters.size()];
+                for (int i = 0; i < parameters.size(); i++) {
+                    JsonSchemaParameter parameter = parameters.get(i);
+                    Type type = parameter.getType();
+                    ret[i] = TypeToken.rawType(type);
+                }
+                return ret;
+            }
+        };
+
+        def.setBindTarget(null);
+        def.setBindClass(bindMethod.getDeclaringClass());
+        def.setBindMethod(bindMethod);
+
+        return def;
     }
 
     protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentContext ctx) {
@@ -765,6 +926,16 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                                     callRet = preResult.getContent();
                                     resolved = true;
                                 }
+                            }
+                        }
+
+                        // 处理结构化输出调用
+                        ToolRawDefinition structureResultTool = ctx.getStructureResultTool();
+                        if (structureResultTool != null) {
+                            if (callRequest.getName().equals(structureResultTool.getName())) {
+                                Map<String, Object> callParams = jsonSerializer.deserializeAsMap(callRequest.getArguments());
+                                callRet = ToolRawHelper.invokeTool(structureResultTool, callParams);
+                                resolved = true;
                             }
                         }
 

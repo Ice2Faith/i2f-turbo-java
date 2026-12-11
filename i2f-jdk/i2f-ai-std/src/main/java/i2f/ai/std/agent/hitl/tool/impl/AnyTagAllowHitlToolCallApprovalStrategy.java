@@ -24,17 +24,17 @@ public class AnyTagAllowHitlToolCallApprovalStrategy implements HitlToolCallAppr
     @Override
     public boolean needApproval(ToolCallRequest call, ToolDefinition def, HitlAgentContext ctx) {
         if (def == null) {
-            return false;
+            return true;
         }
         Set<String> tags = def.getTags();
         if (tags == null || tags.isEmpty()) {
-            return false;
+            return true;
         }
         for (String allowTag : allowTags) {
             if (tags.contains(allowTag)) {
-                return true;
+                return false;
             }
         }
-        return false;
+        return true;
     }
 }
