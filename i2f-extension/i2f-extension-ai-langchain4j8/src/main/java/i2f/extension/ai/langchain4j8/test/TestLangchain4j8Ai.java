@@ -22,7 +22,7 @@ import java.util.Map;
  */
 public class TestLangchain4j8Ai {
     public static void main(String[] args) throws Exception {
-        Map<String, Object> schema = JsonSchema.getTypeJsonSchema(Langchain4j8JsonSchemaAnnotationResolver.INSTANCE, TestSchemaPojo.class);
+        Map<String, Object> schema = JsonSchema.getTypeJsonSchema(Langchain4j8JsonSchemaAnnotationResolver.INSTANCE, TestSchemaPojo.class, null);
         System.out.println(schema);
 
         Map<String, Langchain4j8ToolDefinition> map = Langchain4j8ToolHelper.parseTools(TestToolComponent.class);

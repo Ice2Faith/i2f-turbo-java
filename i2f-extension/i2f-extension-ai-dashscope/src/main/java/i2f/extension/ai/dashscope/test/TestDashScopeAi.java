@@ -22,7 +22,7 @@ import java.util.Map;
  */
 public class TestDashScopeAi {
     public static void main(String[] args) throws Exception {
-        Map<String, Object> schema = JsonSchema.getTypeJsonSchema(JsonSchemaAnnotationResolver.INSTANCE, TestSchemaPojo.class);
+        Map<String, Object> schema = JsonSchema.getTypeJsonSchema(JsonSchemaAnnotationResolver.INSTANCE, TestSchemaPojo.class, null);
         System.out.println(schema);
 
         Map<String, DashScopeToolDefinition> map = DashScopeToolHelper.parseTools(TestToolComponent.class);
