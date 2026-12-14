@@ -20,11 +20,16 @@
 ## 2. 最小装配
 
 ```java
+import i2f.ai.rest.openai.model.HttpOpenAiAiModel;
+import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
 import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentSession;
-import i2f.ai.std.agent.hitl.HitlRequest;
-import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
+import i2f.ai.std.agent.hitl.tools.RecycleTools;
+import i2f.ai.std.rag.RagWorker;
+import i2f.ai.std.rag.impl.InMemoryRagDocumentsStore;
+import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
+import i2f.ai.std.skill.SkillsHelper;
+import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.context.impl.ListableNamingContext;
@@ -128,6 +133,10 @@ addBean("dynamicToolLoaderTools",new DynamicToolLoaderTools(toolManager));
 ## 3. 第一个会话：创建 + 追加 + 回显
 
 ```java
+import i2f.ai.std.agent.hitl.HitlAgentSession;
+import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.ai.std.agent.hitl.HitlRequest;
+
 // 创建 Session：只初始化数据面，不触发推理
 HitlAgentSession session = agent.createSession(
         new HitlRequest().system("你是一个简洁的助手，回答尽量简短。"),
@@ -135,38 +144,20 @@ HitlAgentSession session = agent.createSession(
 );
 
 // 注册事件监听（同步、同线程按注册顺序回调）
-session.
-
-onEvent(event ->{
-String type = event.getType();
-// event.getSeq() 为会话内递增序号，event.getData() 为载荷
-    System.out.
-
-println("[event#"+event.getSeq() +"] "+type +" => "+event.
-
-getData());
-        });
+session.onEvent(event -> {
+    String type = event.getType();
+    // event.getSeq() 为会话内递增序号，event.getData() 为载荷
+    System.out.println("[event#" + event.getSeq() + "] " + type + " => " + event.getData());
+});
 
 // 统一追加入口：空闲时当前线程同步驱动，直到 finish 或暂停点
-        agent.
+agent.append(session, new HitlRequest().user("你好，介绍一下你自己"));
 
-append(session, new HitlRequest().
-
-user("你好，介绍一下你自己"));
-
-        System.out.
-
-println("runStatus = "+session.getRunStatus());
+System.out.println("runStatus = " + session.getRunStatus());
 HitlMessage last = session.last();
-if(last !=null&&last.
-
-toAiMessage() !=null){
-        System.out.
-
-println(last.toAiMessage().
-
-text());
-        }
+if (last != null && last.toAiMessage() != null) {
+    System.out.println(last.toAiMessage().text());
+}
 ```
 
 要点：
@@ -174,7 +165,6 @@ text());
 - `createSession` 的 `request` 可以携带初始 system/user 历史与 `action`；`ctx` 为 `null` 时使用默认配置。
 - `createSession` 会生成会话标识 `session.getSessionId()`（32 位小写无连字符 UUID），可用于持久化存储与恢复（见 §12）。
 - `append` 是阻塞的：空闲时由调用线程完成整个驱动过程，返回时 `runStatus` 为 `finish`、暂停状态或终止状态。
--
 
 事件里常用的有：`echo_progress`、`echo_interject`、`definition_tool`、`echo_dynamic_tool`、`echo_lru_tools`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
 
@@ -199,6 +189,8 @@ user("再总结成三点"));
 一次性写入历史，且先发射 `echo_interject` 再入历史：
 
 ```java
+import i2f.ai.std.model.message.impl.UserMessage;
+
 // 线程 A：长任务驱动（可能阻塞较久）
 new Thread(() ->agent.
 
@@ -231,6 +223,8 @@ appendMessage(session, HitlMessage.fromAiMessage(new UserMessage("顺便统计�
 ）。外部只需回填拒绝项并调用 `resolveApproval`：
 
 ```java
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+
 List<HitlToolCallApproval> rejections = new ArrayList<>();
 List<HitlToolCallApproval> prepared = session.getToolCallApprovalList();
 for(
@@ -265,10 +259,10 @@ resolveApproval(session, rejections);
 自定义策略：
 
 ```java
-HitlAgentContext ctx = new HitlAgentContext();
-ctx.
+import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
 
-setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy()); // 全部放行
+HitlAgentContext ctx = new HitlAgentContext();
+ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy()); // 全部放行
 // 或实现 HitlToolCallApprovalStrategy：needApproval(call, def, ctx)
 ```
 
@@ -314,7 +308,7 @@ text());
         }
         agent.
 
-resume(session); // 继续运行
+resume(session); // 基于已重组的历史继续运行
     }else{
             break;
             }
@@ -322,7 +316,8 @@ resume(session); // 继续运行
 ```
 
 总结轮独占：存在 `summary` 消息或 `activeAction=summary`
-期间，待投递队列中的插话不会投递，运行序列结束（`finish` / `limited` / `interrupted` / `error`）后释放。
+期间，待投递队列中的插话不会投递，运行序列进入 `finish` / `limited` / `interrupted` / `error`
+后由驱动清空 `activeAction` 并释放。
 
 ---
 
@@ -419,7 +414,7 @@ text());
 | `toolCallMaxWaitTimeoutSeconds`                                      | `300`                          | 单轮工具调用最大等待秒数，超时生成占位结果                        |
 | `enableAlignToolCallResultOrder`                                     | `true`                         | 工具结果按调用序对齐回填，保证事件与消息顺序一致                     |
 | `toolCallApprovalStrategy`                                           | `null`（默认 `AnyTagAllow(auto)`） | 工具审批策略                                       |
-| `extraToolList`                                                      | `null`                         | 请求级附加工具定义，同名覆盖 `toolManager` 中的定义            |
+| `extraToolList`                                                      | `null`                         | 会话/请求级附加工具定义，同名覆盖 `toolManager` 中的定义         |
 | `maxSingleToolCallCount`                                             | `20`                           | 单工具调用次数上限（`<=0` 不限制）                         |
 | `maxSingleToolSameArgumentFailureCount`                              | `3`                            | 单工具同参数失败次数上限（`<=0` 不限制）                      |
 | `enableEchoRequestPayload`                                           | `false`                        | 模型调用前发射 `echo_request_payload`（调试用）          |
@@ -493,7 +488,7 @@ HitlAgentContext ctx = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_CTX);
 可读取 `session.getRecycleMap()`、`session.getStructureResult()`、`ctx.getCustom()` 等；`RecycleTools.ref_content`
 即通过该方式读取会话回收映射。
 
-如需额外工具仅在单次请求生效，使用 `ctx.setExtraToolList(...)` 注入 `ToolDefinition` 即可，无需修改 `ToolManager`。
+如需额外工具仅在当前会话/请求生效，使用 `ctx.setExtraToolList(...)` 注入 `ToolDefinition` 即可，无需修改 `ToolManager`。
 
 ---
 
@@ -515,7 +510,7 @@ HitlAgentSessionStore store = new DefaultHitlAgentSessionStore();
 store.store(session);
 
 // 后续（可在另一个进程）按 sessionId 恢复后继续驱动
-HitlAgentSession restored = store.load(sessionId); // 不存在时返回 null
+HitlAgentSession restored = store.load(sessionId); // 不存在或文件为空时返回 null
 if (restored != null) {
     agent.append(restored, new HitlRequest().user("继续刚才的话题"));
 }
@@ -525,8 +520,10 @@ if (restored != null) {
 
 - 默认路径：`runtime/persist/agent-sessions/{sessionId}/data.json`（相对当前工作目录，UTF-8 JSON）；可用
   `new DefaultHitlAgentSessionStore(new File(customDir))` 指定根目录，或注入自定义 `IJsonSerializer`。
-- `store(session)` 覆盖写入；`sessionId` 为空时自动生成并回填；`sessionId` 仅允许 `[A-Za-z0-9_-]`，非法值抛
-  `IllegalArgumentException`（防路径穿越）。`load` 读取失败的 IO / 反序列化异常包装为 `IllegalStateException`。
+- `store(session)` 覆盖写入；`sessionId` 为空时自动生成并回填；`store` / `load` 均校验 `sessionId` 仅允许 `[A-Za-z0-9_-]`
+  ，非法值抛
+  `IllegalArgumentException`（防路径穿越）。`load` 文件不存在、文件为空或反序列化结果为 null 时返回 `null`
+  ；读取/反序列化异常包装为 `IllegalStateException`。
 - 恢复后可直接调用 `agent.append` / `resume` / `resolveApproval`：`ensureRuntime` 会补齐 `CopyOnWriteArrayList` /
   `ConcurrentHashMap` 容器并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`（事件消费者需重新 `onEvent`
   注册）。
@@ -554,12 +551,14 @@ $env:Path="C:\Java\jdk1.8.0_201\bin;"+$env:Path
 # 2. 打包测试工程
 & 'C:\home\maven\apache-maven-3.6.3\bin\mvn.cmd' -o -f i2f-tools\i2f-tools-hitl-test\pom.xml -DskipTests package
 
-# 3. 运行冒烟
-java -Dfile.encoding=UTF-8 -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar chat
-java -Dfile.encoding=UTF-8 -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar structure
+# 3. 运行冒烟 / 回归
+java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar chat
+java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar structure
+java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
 ```
 
-更多说明见 `i2f-tools/i2f-tools-hitl-test/readme.md`，交互式演示示例见 `hitl/test/TestAgent.java.demo`。
+`persist` 模式使用固定 `sessionId=fixed-session-structure-001` 验证结构化输出后的序列化 / 加载 / 续跑一致性。更多说明见
+`i2f-tools/i2f-tools-hitl-test/readme.md`，交互式演示示例见 `hitl/test/TestAgent.java.demo`。
 
 ---
 

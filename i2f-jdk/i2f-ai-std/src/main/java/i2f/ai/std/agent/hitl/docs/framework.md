@@ -163,8 +163,8 @@ drive(session):
   的 assistant 则不投递（保证 `assistant(tool_calls)` 后紧跟同序 `tool` 消息）；其余情况安全。
 - **总结轮独占 `isSummaryExclusive`**：`activeAction == summary` 或历史中存在 `summary` 类型消息时不投递。
 - **投递过程 `drainPendingMessages`**：在锁内一次性取出队列全部消息并清空；逐条处理：**先发射 `echo_interject`**
-  （先回显），再写入 `session.messageList` 与当前 `modelReq.getMessageList()`；若该消息关联了
-  action，则写入 `session.activeAction`。
+  （先回显），再写入 `session.messageList` 与当前目标消息列表（`modelReq.getMessageList()`，为 null 时仅写历史，且跳过
+  `toAiMessage()` 为 null 的项）；若该消息关联了 action，则写入 `session.activeAction`。
 
 消费时机（每轮 `inferRound` 内两处）：
 
@@ -180,14 +180,14 @@ drive(session):
 
 1. `ensureRuntime(session)`，初始化 `modelReq`（消息与工具列表为 `CopyOnWriteArrayList`）；
 2. 预填 `ToolCallContextHolder`：`request` / `ctx` / `modelReq` / `session`；
-3. 轮首安全边界投递队列（★ `echo_interject`），★ `echo_progress("准备上下文...")`；
+3. ★ `echo_progress("准备上下文...")` → 轮首安全边界投递队列（★ `echo_interject`）；
 4. `HitlMessage → AiMessage` 转换（跳过 null 及 `toAiMessage()` 为 null 的项）；
 5. 上下文注入 `HitlContextInjector.inject`：
     - 技能推荐与技能清单（★ `echo_system_inject`、`echo_skill`）；
     - 工具合并（`toolManager.listTools()` + `ctx.extraToolList`，同名 extra 覆盖）、LRU
       过滤、暴露工具逐个发射（★ `definition_tool`）、动态工具提示（★ `echo_dynamic_tool`）、暴露工具名（★ `echo_lru_tools`）；
     - 主动 RAG（最后一条标准消息为 user 时检索，前置 `SystemMessage` 注入，★ `echo_system_inject`）；
-6. 工具调用执行 `HitlToolCallExecutor.execute`（★ `echo_progress`、`echo_tool`、`tool`）；
+6. 工具调用执行 `HitlToolCallExecutor.execute`（开头 ★ `echo_progress("工具调用中...")`，结果回填 ★ `echo_tool`、`tool`）；
 7. 历史回收 `HitlHistoryCompactor.recycleToolMessage`（★ `echo_recycle_map`）；
 8. 工具执行后安全边界投递队列（★ `echo_interject`）；
 9. `mergeTopSystemMessage` 合并置顶 system（`<system_scope>` 包裹）；
@@ -234,7 +234,8 @@ id，命中 assistant 停止）：
    ，否则当前线程串行；每次任务通过 `ToolCallContextHolder.copyOf()` 获得上下文副本）：
     - 已存在同 id 的 tool 结果 → 幂等跳过；
     - 非结构化调用先做**单工具限额校验**：同参数失败次数达到 `maxSingleToolSameArgumentFailureCount`
-      直接返回熔断占位；随后递增 `toolCallCountMap[name]`，超过 `maxSingleToolCallCount` 返回限额占位（两项 `<=0` 均不限制）；
+      直接返回熔断占位；当 `maxSingleToolCallCount > 0` 时递增 `toolCallCountMap[name]`，超过上限返回限额占位（两项 `<=0`
+      均不限制）；
     - **审批判定**：审批表中同 id 项 `reject=true` → 返回拒绝占位文本（不计入失败熔断）；
     - **外部预执行结果**：`toolPreCalledResultList` 同 id 命中直接采用内容；
     - **结构化临时工具**：调用名匹配 `structureResultTool` 时通过 `ToolRawHelper` 直接执行；
@@ -279,8 +280,9 @@ id，命中 assistant 停止）：
 ## 9. 事件系统
 
 - **事件对象**：`HitlAgentEvent{type, data, seq, timestamp}`。
-- **分发方式**：会话持有 `eventConsumers`（懒创建 `CopyOnWriteArrayList`），通过 `onEvent` / `offEvent` 增删；`fireEvent`
-  在 `synchronized(this)` 内递增 `eventSeq`（从 1 开始），填充时间戳，随后**同步、同线程、按注册顺序**
+- **分发方式**：会话持有 `eventConsumers`（懒创建 `CopyOnWriteArrayList`），通过 `onEvent` / `offEvent` 增删；
+  `HitlEventEmitter.emit` 构造事件并填充 `timestamp`，`fireEvent` 在 `synchronized(this)` 内递增 `eventSeq`（从 1 开始），
+  `timestamp <= 0` 时再兜底填充，随后**同步、同线程、按注册顺序**
   依次调用消费者；单个消费者抛出的异常被捕获隔离，不影响其他消费者与推理流程。
 - **发射顺序**
   ：与状态和消息写入顺序严格一致。工具并行执行期间不在工作线程发射事件，统一在结果回填阶段按最终消息写入顺序发射 `echo_tool` / `tool`。
@@ -352,13 +354,14 @@ id，命中 assistant 停止）：
   位小写无连字符），作为持久化存储的索引键；手工构造或旧快照缺失时由默认存储在 `store` / `load` 时补齐。
 - **存储契约**：`i2f.ai.std.agent.hitl.store.HitlAgentSessionStore`
     - `void store(HitlAgentSession session)`：将 `HitlAgentSession` 整体 JSON 序列化保存；
-    - `HitlAgentSession load(String sessionId)`：按会话标识 JSON 反序列化恢复，不存在时返回 `null`。
+  - `HitlAgentSession load(String sessionId)`：按会话标识 JSON 反序列化恢复，文件不存在、文件为空或反序列化结果为 null
+    时返回 `null`。
 - **默认实现**：`i2f.ai.std.agent.hitl.store.DefaultHitlAgentSessionStore`
     - 默认根目录：`StdConst.RUNTIME_PERSIST_DIR + "/agent-sessions"`；会话文件：`{根目录}/{sessionId}/data.json`（UTF-8
       JSON，覆盖写入，写前创建目录）；
     - 支持自定义根目录（`new DefaultHitlAgentSessionStore(File baseDir)`）与自定义 `IJsonSerializer`；
-    - `sessionId` 白名单校验 `[A-Za-z0-9_-]+`，防止路径穿越；IO / 反序列化异常包装为 `IllegalStateException`
-      （含 `sessionId` 与文件路径）。
+  - `store` / `load` 均执行 `sessionId` 白名单校验 `[A-Za-z0-9_-]+`（空或非法值抛 `IllegalArgumentException`），防止路径穿越；
+    IO / 反序列化异常包装为 `IllegalStateException`（含 `sessionId` 与文件路径）。
 - **恢复使用**：`HitlAgentSession restored = store.load(sessionId);`
   后可直接调用 `agent.append` / `resume` / `resolveApproval`：
     - `ensureRuntime` 会补齐 `CopyOnWriteArrayList`（`messageList` / `historyList` / `toolList` / `pendingMessageList`）、
