@@ -544,6 +544,12 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         if (!ctx.isEnableSkillRecommend()) {
             return recommendNames;
         }
+        if (ragWorker == null) {
+            return recommendNames;
+        }
+        if (ragWorker.getModel() == null) {
+            return recommendNames;
+        }
 
         HitlMessage lastUserMsg = null;
         // 获取最后一条消息
