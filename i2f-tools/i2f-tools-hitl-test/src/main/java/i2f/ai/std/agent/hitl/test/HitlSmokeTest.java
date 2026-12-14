@@ -6,7 +6,10 @@ import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.HitlRequest;
 import i2f.ai.std.agent.hitl.HitlStructureResult;
+import i2f.ai.std.agent.hitl.store.DefaultHitlAgentSessionStore;
 import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
+
+import java.io.File;
 
 /**
  * 非交互式冒烟验证入口（基于 TestAgent 的模型/工具装配）
@@ -15,10 +18,16 @@ import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
  * <ul>
  *     <li>java -jar i2f-tools-hitl-test.jar chat：基础多轮对话 + 自动工具调用（DatetimeTools）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar structure：结构化输出（DateVo）</li>
+ *     <li>java -jar i2f-tools-hitl-test.jar persist：固定 sessionId 的结构化完成后序列化/加载回归</li>
  * </ul>
  * 依赖环境变量：DASHSCOPE_OPENAI_URL、DASHSCOPE_API_KEY
  */
 public class HitlSmokeTest {
+
+    /**
+     * 固定会话标识：用于持久化回归时验证同一 sessionId 的序列化/加载
+     */
+    protected static final String FIXED_SESSION_ID = "fixed-session-structure-001";
 
     public static void main(String[] args) {
         String mode = (args != null && args.length > 0) ? args[0] : "chat";
@@ -30,6 +39,8 @@ public class HitlSmokeTest {
 
             if ("structure".equals(mode)) {
                 runStructure(agent);
+            } else if ("persist".equals(mode)) {
+                runPersist(agent);
             } else {
                 runChat(agent);
             }
@@ -82,6 +93,97 @@ public class HitlSmokeTest {
         System.out.println("runStatus=" + resp.getRunStatus());
         HitlStructureResult obj = resp.structureResult();
         System.out.println(agent.getJsonSerializer().serialize(obj));
+    }
+
+    /**
+     * 固定 sessionId 的序列化/加载回归：
+     * 结构化输出完成后写入默认存储，再按同一 sessionId 加载，校验关键状态等价，并继续驱动一轮后再次保存/加载
+     */
+    protected static void runPersist(HitlAgent agent) {
+        HitlAgentContext ctx = new HitlAgentContext();
+        ctx.setEnableStructureResult(true);
+        ctx.setStructureResultType(DateVo.class);
+        ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
+
+        HitlAgentSession resp = newSession(agent, "你是一个简洁的助手。", ctx);
+        // 固定会话标识，便于重复执行时验证同一路径的覆盖保存与加载
+        resp.setSessionId(FIXED_SESSION_ID);
+        System.out.println("fixedSessionId=" + resp.getSessionId());
+
+        agent.append(resp, new HitlRequest().user("现在几点了？"));
+        resolveApprovalAll(agent, resp);
+
+        System.out.println("========== original structure result ==========");
+        System.out.println("runStatus=" + resp.getRunStatus());
+        HitlStructureResult originResult = resp.structureResult();
+        requireTrue(originResult != null, "original structureResult is null, runStatus=" + resp.getRunStatus());
+        String originResultJson = agent.getJsonSerializer().serialize(originResult);
+        System.out.println("structureResult=" + originResultJson);
+
+        DefaultHitlAgentSessionStore store = new DefaultHitlAgentSessionStore();
+        store.store(resp);
+        File dataFile = store.resolveSessionFile(FIXED_SESSION_ID);
+        System.out.println("persistFile=" + dataFile.getAbsolutePath());
+        requireTrue(dataFile.isFile(), "session data file not exists: " + dataFile.getAbsolutePath());
+
+        HitlAgentSession loaded = store.load(FIXED_SESSION_ID);
+        requireTrue(loaded != null, "loaded session is null");
+        requireTrue(FIXED_SESSION_ID.equals(loaded.getSessionId()),
+                "sessionId mismatch: " + loaded.getSessionId());
+        requireTrue(resp.getRunStatus().equals(loaded.getRunStatus()),
+                "runStatus mismatch: " + loaded.getRunStatus());
+        requireTrue(resp.getMessageList().size() == loaded.getMessageList().size(),
+                "messageList size mismatch: origin=" + resp.getMessageList().size()
+                        + ", loaded=" + loaded.getMessageList().size());
+        requireTrue(resp.historyMessages().size() == loaded.historyMessages().size(),
+                "historyList size mismatch: origin=" + resp.historyMessages().size()
+                        + ", loaded=" + loaded.historyMessages().size());
+        requireTrue(loaded.structureResult() != null, "loaded structureResult is null");
+        String loadedResultJson = agent.getJsonSerializer().serialize(loaded.structureResult());
+        requireTrue(originResultJson.equals(loadedResultJson),
+                "structureResult mismatch: origin=" + originResultJson + ", loaded=" + loadedResultJson);
+        HitlMessage originLast = resp.last();
+        HitlMessage loadedLast = loaded.last();
+        requireTrue(loadedLast != null && loadedLast.toAiMessage() != null
+                        && originLast != null && originLast.toAiMessage() != null
+                        && originLast.toAiMessage().text().equals(loadedLast.toAiMessage().text()),
+                "last message mismatch");
+        requireTrue(loaded.getContext() != null, "loaded context is null");
+        requireTrue(loaded.getContext().isEnableStructureResult(), "loaded context enableStructureResult lost");
+
+        System.out.println("========== loaded session ==========");
+        System.out.println("sessionId=" + loaded.getSessionId());
+        System.out.println("runStatus=" + loaded.getRunStatus());
+        System.out.println("messageCount=" + loaded.getMessageList().size()
+                + ", historyCount=" + loaded.historyMessages().size());
+        System.out.println("structureResult=" + loadedResultJson);
+
+        // 恢复后的会话继续驱动：接口类型字段无法由 JSON 还原，由使用方重新注入策略
+        loaded.onEvent(event -> HitlTestLog.event(event));
+        loaded.getContext().setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
+        int beforeCount = loaded.getMessageList().size();
+        agent.append(loaded, new HitlRequest().user("回复：收到"));
+        resolveApprovalAll(agent, loaded);
+        printResult(agent, loaded, "loaded-continue");
+        requireTrue(HitlAgentSession.RunStatus.finish.equals(loaded.getRunStatus()),
+                "continue runStatus not finish: " + loaded.getRunStatus());
+        requireTrue(loaded.getMessageList().size() > beforeCount,
+                "loaded session append not written into messageList");
+
+        store.store(loaded);
+        HitlAgentSession reloaded = store.load(FIXED_SESSION_ID);
+        requireTrue(reloaded != null && FIXED_SESSION_ID.equals(reloaded.getSessionId()),
+                "reloaded session invalid");
+        requireTrue(reloaded.getMessageList().size() == loaded.getMessageList().size(),
+                "reloaded messageList size mismatch: loaded=" + loaded.getMessageList().size()
+                        + ", reloaded=" + reloaded.getMessageList().size());
+        System.out.println("persist regression PASS");
+    }
+
+    protected static void requireTrue(boolean condition, String message) {
+        if (!condition) {
+            throw new IllegalStateException("ASSERT FAILED: " + message);
+        }
     }
 
     protected static void printResult(HitlAgent agent, HitlAgentSession resp, String tag) {

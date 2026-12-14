@@ -37,6 +37,9 @@ java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar chat
 # 非交互冒烟：结构化输出（DateVo）
 java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar structure
 
+# 非交互回归：固定 sessionId 的结构化完成后序列化/加载（DefaultHitlAgentSessionStore）
+java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
+
 # 原始交互演示（控制台/弹窗）
 java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
 ```
@@ -59,7 +62,9 @@ java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
 
 ## 源码说明
 
-- `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure`），逐条打印事件与最终结果。
+- `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure` / `persist`），逐条打印事件与最终结果；
+  `persist` 固定 `sessionId=fixed-session-structure-001`，结构化完成后写入 `DefaultHitlAgentSessionStore`
+  （`runtime/persist/agent-sessions/{sessionId}/data.json`），再按同一 `sessionId` 加载并校验状态等价与续跑。
 - `TestAgent`：自 `i2f-ai-std` 的 `TestAgent.java.demo` 迁移的交互演示。
 - `HitlTestLog`：标准输出双写、按日分片日志文件与事件标准输出统一格式实现。
 - `DateVo`：结构化输出示例模型。
@@ -73,3 +78,10 @@ java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
 - 边界修复后回归（22:03~22:04，重新 `install` + `package`）：`chat`（22:03:59~22:04:08）退出码 0，两轮均 `finish`；
   `structure`（22:04:11~22:04:22）退出码 0，`structureResult` 输出
   `{"data":{"year":2026,"month":12,"day":14,"hour":22,"min":4,"sec":19},"success":true,"message":null}`；日志无明文密钥。
+- 正式化调整后回归（22:49~22:50，重新 `install` + `package`）：`persist` 退出码
+  0，固定 `sessionId=fixed-session-structure-001`，
+  结构化输出（22:50:02）序列化/加载后 `messageList` 9 条、`historyList` 0 条、`structureResult` 与原始一致，续跑「回复：收到」得到
+  `finish`（`messageList` 11 条）并再次保存/加载一致，输出 `persist regression PASS`；
+  `chat`（22:50:11~22:50:21）两轮均 `finish`，`structure`（22:50:22~22:50:32）输出
+  `{"data":{"year":2026,"month":12,"day":14,"hour":22,"min":50,"sec":30},"success":true,"message":null}`；
+  三个模式退出码均为 0，日志明文密钥匹配数为 0。

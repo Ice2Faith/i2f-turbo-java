@@ -91,7 +91,7 @@ HitlAgent（无状态引擎 / 对外门面）
 HitlAgentContext（控制面，会话创建时注入）
   └─ 只放配置、开关、策略、限额阈值、请求级 extraTools、custom
 
-HitlAgentSession（单 Session 数据面，职责即 AgentSession）
+HitlAgentSession（单会话数据面）
   ├─ 历史消息 / 工具快照 / 控制面引用 / runStatus / errorMessage
   ├─ 运行态：计数、lruToolNames、recycleMap、审批表、预执行表、structureResult、单工具计数
   ├─ 待投递队列 pendingMessageList（统一追加/插话）
@@ -662,7 +662,8 @@ drive(session):
     - `i2f-form`（`DialogBoxes`，交互版 `TestAgent` 使用）
     - `i2f-springboot-ops-starter`（`CommandTools` / `DatetimeTools` / `LocalFileTools`）
 - 源码说明：
-    - `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure`），逐条打印事件与最终结果；
+  - `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure` / `persist`），逐条打印事件与最终结果；`persist` 固定
+    `sessionId=fixed-session-structure-001`，结构化完成后写入默认存储并加载校验；
     - `TestAgent`：自 `i2f-ai-std` 的 `TestAgent.java.demo` 迁移的交互演示；
     - `HitlTestLog`：标准输出/标准错误双写、按日分片日志文件、事件标准输出统一格式与敏感字段脱敏；
     - `DateVo`：结构化输出示例模型。
@@ -698,6 +699,9 @@ java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools
 # 非交互冒烟：结构化输出（DateVo）
 java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar structure
 
+# 非交互回归：固定 sessionId 的结构化完成后序列化/加载（DefaultHitlAgentSessionStore）
+java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
+
 # 原始交互演示（控制台/弹窗，按需手工执行）
 java "-Dfile.encoding=UTF-8" -cp i2f-tools\i2f-tools-hitl-test\target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
 ```
@@ -720,6 +724,11 @@ java "-Dfile.encoding=UTF-8" -cp i2f-tools\i2f-tools-hitl-test\target\classes;<f
   `echo_interject → definition_tool → echo_dynamic_tool → echo_lru_tools → echo_progress → assistant → request_tool → echo_progress → echo_tool → tool → ... → action_run_status(finish)`；
 - `structure`：`structureResult`
   输出 `{"data":{"year":...,"month":...,"day":...,"hour":...,"min":...,"sec":...},"success":true,"message":null}` 形态；
+- `persist`：固定 `sessionId=fixed-session-structure-001`，结构化完成后写入
+  `runtime/persist/agent-sessions/{sessionId}/data.json`
+  ；加载后 `sessionId` / `runStatus` / `messageList` / `historyList` /
+  `structureResult` / 末条消息内容与保存前一致；恢复后重新注入审批策略并追加「回复：收到」可继续运行至 `finish`，
+  再次保存/加载一致，输出 `persist regression PASS`（接口/Class 类型控制面字段无法由 JSON 还原，由使用方重新注入）；
 - 日志中不应出现明文密钥（如 `sk-` 前缀），仅保留脱敏后的 `***`。
 
 ### 13.4 已执行验证记录（2026-12-14）
@@ -746,3 +755,15 @@ java "-Dfile.encoding=UTF-8" -cp i2f-tools\i2f-tools-hitl-test\target\classes;<f
       临时工具，最终 `structureResult`
       输出 `{"data":{"year":2026,"month":12,"day":14,"hour":22,"min":4,"sec":19},"success":true,"message":null}`；
     - 同一日志文件追加新增 `mode=chat` / `mode=structure` 两段 start/end，中文正常，明文密钥匹配数为 0。
+- 正式化调整后回归（22:49~22:50）：按 §13.2 重新 `install`（22:49:22 BUILD SUCCESS，01:09 min）与测试工程 `package`（22:49:52
+  BUILD SUCCESS）；
+  - `persist`（22:49:55.314 ~ 22:50:05.751）：退出码 0，固定 `sessionId=fixed-session-structure-001`；结构化结果
+    `{"data":{"year":2026,"month":12,"day":14,"hour":22,"min":50,"sec":2},"success":true,"message":null}`；
+    保存到 `runtime/persist/agent-sessions/fixed-session-structure-001/data.json`
+    后加载，`messageCount=9`、`historyCount=0`、
+    `structureResult` 与原始一致；重新注入审批策略后追加「回复：收到」续跑至 `finish`（`messageCount=11`），
+    再次保存/加载一致，输出 `persist regression PASS`；
+  - `chat`（22:50:11.578 ~ 22:50:21.807）：退出码 0，两轮均 `runStatus=finish`、`lastType=assistant`；
+  - `structure`（22:50:22.142 ~ 22:50:32.855）：退出码 0，`runStatus=finish`，`structureResult` 输出
+    `{"data":{"year":2026,"month":12,"day":14,"hour":22,"min":50,"sec":30},"success":true,"message":null}`；
+  - 同一日志文件追加新增 `mode=persist` / `mode=chat` / `mode=structure` 三段 start/end，明文密钥匹配数为 0。

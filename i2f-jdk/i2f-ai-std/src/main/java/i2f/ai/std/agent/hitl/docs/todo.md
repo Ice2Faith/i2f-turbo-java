@@ -208,6 +208,10 @@
   本地验证 JSON 往返（消息/工具调用/历史归档/计数/映射）、默认路径生成与非法 `sessionId` 拦截均通过
 - [x] 2026-12-14 正式化调整：`HitlAgentResponse` 重命名为 `HitlAgentSession`；`DefaultHitlAgentSessionStore` 使用
   Lombok `@Getter` 移除手写 getter；模块文档统一迁至 `docs/`（`plan.md` / `framework.md` / `quickstart.md` / `todo.md`）
+- [x] 2026-12-14 固定 sessionId 持久化回归：测试工程 `HitlSmokeTest` 新增 `persist`
+  模式（`sessionId=fixed-session-structure-001`，DateVo 结构化完成后 `DefaultHitlAgentSessionStore`
+  保存→加载→状态等价校验→续跑「回复：收到」→再次保存/加载）；重新 `install` + `package` 后
+  `persist` / `chat` / `structure` 三个模式退出码 0，`persist regression PASS`，日志无明文密钥
 
 ---
 
