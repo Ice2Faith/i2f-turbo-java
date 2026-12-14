@@ -479,8 +479,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 单轮推理流水线（不承担审批门与循环；对外统一经 append / resume 驱动）
      * <p>
-     * 顺序：上下文注入（技能/工具/RAG）→ 执行历史末条工具调用 → 安全边界投递插话 → 回收 → system 合并 →
-     * 工具快照 → 模型推理 → 发射事件 → 清空单轮审批表/预执行表。
+     * 顺序：轮首安全边界投递插话 → 上下文注入（技能/工具/RAG）→ 执行历史末条工具调用 → 回收 →
+     * 工具执行后安全边界投递插话 → system 合并 → 工具快照 → 模型推理 → 发射事件 → 清空单轮审批表/预执行表。
      */
     protected void inferRound(HitlAgentResponse session) {
         HitlAgentContext ctx = session.getContext();

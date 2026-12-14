@@ -286,7 +286,7 @@ public class HitlToolCallExecutor {
     }
 
     /**
-     * 审批表判定：命中拒绝对应调用则返回拒绝原因，否则返回 null
+     * 审批表判定：命中拒绝项返回拒绝原因文本（无原因时为空串），否则返回 null
      */
     protected String checkApproval(HitlAgentResponse session, ToolCallRequest callRequest) {
         List<HitlToolCallApproval> callApprovalList = session.getToolCallApprovalList();
@@ -318,7 +318,7 @@ public class HitlToolCallExecutor {
     }
 
     /**
-     * 单工具调用次数上限校验（达到上限返回占位错误文本），并递增调用计数
+     * 单工具限额校验：同工具同参数失败次数熔断与单工具调用次数上限（超限返回占位错误文本），并递增调用计数
      */
     protected String checkSingleToolLimits(HitlAgentResponse session, HitlAgentContext ctx, ToolCallRequest callRequest) {
         String toolName = callRequest.getName();

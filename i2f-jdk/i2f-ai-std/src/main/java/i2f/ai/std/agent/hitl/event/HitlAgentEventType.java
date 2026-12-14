@@ -40,7 +40,7 @@ public interface HitlAgentEventType {
     String ECHO_DYNAMIC_TOOL = "echo_dynamic_tool";
 
     /**
-     * LRU 裁剪完成后的保留工具名列表，data = List&lt;String&gt;
+     * LRU 裁剪完成后最终暴露给模型的工具名列表（含 LRU 保留工具与框架固定工具），data = List&lt;String&gt;
      */
     String ECHO_LRU_TOOLS = "echo_lru_tools";
 
@@ -75,7 +75,7 @@ public interface HitlAgentEventType {
     String ECHO_INTERJECT = "echo_interject";
 
     /**
-     * 历史回收阶段 recycleMap 发生变化后发射，data = Map&lt;String, String&gt;
+     * 历史回收阶段结束后 recycleMap 非空或发生变化时发射，data = Map&lt;String, String&gt;
      */
     String ECHO_RECYCLE_MAP = "echo_recycle_map";
 

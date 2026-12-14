@@ -13,7 +13,7 @@ public interface HitlToolCallApprovalStrategy {
     /**
      * @param call call request
      * @param def  maybe null
-     * @param ctx  runtime context
+     * @param ctx  agent context
      * @return
      */
     boolean needApproval(ToolCallRequest call, ToolDefinition def, HitlAgentContext ctx);

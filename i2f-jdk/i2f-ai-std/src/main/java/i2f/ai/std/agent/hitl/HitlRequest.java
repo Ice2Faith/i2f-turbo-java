@@ -21,13 +21,13 @@ public class HitlRequest implements BaseMutator<HitlRequest> {
     protected List<HitlMessage> messageList = new ArrayList<>();
 
     /**
-     * 轮次语义 action，投递时写入 Session 的 activeAction
+     * 轮次语义 action：createSession 时直接写入 Session 的 activeAction，append 时随消息在投递时写入
      */
     protected String action;
 
     public static interface Action {
         /**
-         * 会话总结轮：本轮及其后的工具续跑轮独占，不投递插话，finish 后释放
+         * 会话总结轮：本轮及其后的工具续跑轮独占，不投递插话，运行序列结束（finish / limited / interrupted / error）后释放
          */
         String summary = "summary";
     }

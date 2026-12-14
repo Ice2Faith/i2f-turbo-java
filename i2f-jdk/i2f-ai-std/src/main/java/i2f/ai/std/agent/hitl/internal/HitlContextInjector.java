@@ -177,7 +177,7 @@ public class HitlContextInjector {
     }
 
     /**
-     * 技能语义推荐，命中时前置 SystemMessage 注入并发射 echo_system_inject
+     * 技能语义推荐，满足条件时前置 SystemMessage 注入并发射 echo_system_inject
      */
     protected List<String> recommendSkills(HitlAgentResponse session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();

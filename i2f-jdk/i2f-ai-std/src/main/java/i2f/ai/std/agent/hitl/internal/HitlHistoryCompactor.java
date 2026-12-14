@@ -117,7 +117,7 @@ public class HitlHistoryCompactor {
     }
 
     /**
-     * 会话总结模式压缩：腾出总结位置并移除尾部 assistant 工具调用，最后追加总结消息
+     * 会话总结模式压缩：腾出总结位置并清空最后一条有效标准助手消息的工具调用，最后追加总结消息
      */
     protected void compressBySummary(List<HitlMessage> effectList, int trimHeadCount) {
         // 需要额外移除一个位置来使用
@@ -125,7 +125,7 @@ public class HitlHistoryCompactor {
             removeEffectHeadMessage(effectList, 1);
         }
 
-        // 如果最后一条有效消息是工具调用，则需要移除工具调用，保证配对
+        // 如果最后一条有效标准消息是助手消息，则清空其工具调用，保证配对
         int summSize = effectList.size();
         for (int i = summSize - 1; i > 0; i--) {
             HitlMessage item = effectList.get(i);
@@ -202,7 +202,7 @@ public class HitlHistoryCompactor {
     }
 
     /**
-     * 上下总结后的下一轮次消息装配
+     * 上下文总结后的下一轮次消息装配
      *
      * @return true 表示总结结果已就绪并完成消息重组
      */
