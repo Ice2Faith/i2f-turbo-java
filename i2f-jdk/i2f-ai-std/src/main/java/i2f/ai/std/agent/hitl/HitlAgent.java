@@ -4,6 +4,9 @@ import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.agent.hitl.tool.impl.AnyTagAllowHitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
+import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
+import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
@@ -12,9 +15,12 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.rag.RagEmbedding;
 import i2f.ai.std.rag.RagTools;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.rag.data.RagSearchResultItem;
+import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
+import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tags.AiTags;
@@ -35,12 +41,12 @@ import i2f.typeof.token.TypeToken;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.lang.reflect.Array;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /**
  * @author Ice2Faith
@@ -58,6 +64,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     protected ExecutorService toolPool = createPool(Runtime.getRuntime().availableProcessors() * 2 + 2,
             Runtime.getRuntime().availableProcessors() * 4 + 2,
             512);
+    protected RagEmbeddingCache embeddingCache = new RagEmbeddingCache("dynamic-recommend").run();
 
     public static ExecutorService createPool(int coreSize, int maxSize, int queueSize) {
         return new ThreadPoolExecutor(coreSize, maxSize,
@@ -100,6 +107,20 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             modelReq.getMessageList().add(msg);
         }
 
+        // 注入技能
+        if (ctx.isEnableSkills()
+                && ctx.isEnableTools()
+                && skillsTools != null) {
+            // 技能推荐
+            recommendSkills(modelReq, request, ctx);
+
+            String content = SkillsHelper.convertSkillDefinitionsAsSystemPrompt(skillsTools.getSkillDefinitions());
+            if (content != null && !content.isEmpty()) {
+                modelReq.getMessageList().add(0, new SystemMessage(content));
+            }
+
+        }
+
 
         // 工具转换
         List<ToolDefinition> tools = new ArrayList<>();
@@ -109,6 +130,10 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
 
             // 过滤工具
+            filterTools(tools, request, ctx);
+            if (ctx.isEnableLruTools()) {
+                modelReq.getMessageList().add(0, new SystemMessage(DynamicToolLoaderTools.SYSTEM_PROMPT));
+            }
 
             // 装载工具
             for (ToolDefinition tool : tools) {
@@ -116,15 +141,6 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
         }
 
-        // 注入技能
-        if (ctx.isEnableSkills()
-                && ctx.isEnableTools()
-                && skillsTools != null) {
-            String content = SkillsHelper.convertSkillDefinitionsAsSystemPrompt(skillsTools.getSkillDefinitions());
-            if (content != null && !content.isEmpty()) {
-                modelReq.getMessageList().add(0, new SystemMessage(content));
-            }
-        }
 
         // 主动 RAG 内容检索
         if (ctx.isEnableRags()
@@ -370,6 +386,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 res.setData(args[0]);
                 res.setSuccess(args[1] == null ? false : (Boolean) args[1]);
                 res.setMessage((String) args[2]);
+                ctx.setStructureResult(res);
             });
         }
 
@@ -514,6 +531,233 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             approvalStrategy = DEFAULT_APPROVAL_STRATEGY;
         }
         return approvalStrategy;
+    }
+
+    protected List<String> recommendSkills(AiRequest modelReq, HitlRequest request, HitlAgentContext ctx) {
+        List<String> recommendNames = new ArrayList<>();
+        if (!ctx.isEnableSkills()) {
+            return recommendNames;
+        }
+        if (skillsTools == null) {
+            return recommendNames;
+        }
+        if (!ctx.isEnableSkillRecommend()) {
+            return recommendNames;
+        }
+
+        HitlMessage lastUserMsg = null;
+        // 获取最后一条消息
+        int size = request.getMessageList().size();
+        for (int i = size - 1; i > 0; i--) {
+            HitlMessage item = request.getMessageList().get(i);
+            if (HitlMessage.Type.user.equals(item.getType())) {
+                lastUserMsg = item;
+            }
+            break;
+        }
+
+        if (lastUserMsg == null) {
+            return recommendNames;
+        }
+
+        List<SkillDefinition> skills = skillsTools.getSkillDefinitions();
+        InMemoryRagEmbeddingStore store = new InMemoryRagEmbeddingStore();
+
+        Map<String, SkillDefinition> skillMap = new HashMap<>();
+        for (SkillDefinition tool : skills) {
+            List<String> tags = new ArrayList<>();
+            if (tool.getTags() != null) {
+                tags.addAll(tool.getTags());
+            }
+            String text = tool.getName() + " (" + tags + ") " + " | " + tool.getDescription();
+            RagEmbedding embedding = embeddingCache.embed(ragWorker.getModel(), text);
+            store.store(embedding);
+            skillMap.put(embedding.getId(), tool);
+        }
+
+        StringBuilder builder = new StringBuilder();
+        builder.append("# 技能推荐\n");
+        builder.append("\n");
+
+        RagEmbedding embedding = ragWorker.getModel().embed(lastUserMsg.toAiMessage().text());
+        List<RagEmbedding> list = store.similar(embedding, ctx.getSkillRecommendCount());
+        for (RagEmbedding item : list) {
+            SkillDefinition def = skillMap.get(item.getId());
+
+            builder.append("- 技能名称：").append(def.getName()).append("\n");
+            builder.append("\t- 技能描述：").append(def.getDescription()).append("\n");
+
+            if (!recommendNames.contains(def.getName())) {
+                recommendNames.add(def.getName());
+            }
+        }
+
+        modelReq.getMessageList().add(0, new SystemMessage(builder.toString()));
+
+        return recommendNames;
+    }
+
+
+    protected void filterTools(List<ToolDefinition> tools, HitlRequest request, HitlAgentContext ctx) {
+        if (!ctx.isEnableLruTools()) {
+            return;
+        }
+        if (ctx.getLruToolNames() == null) {
+            ctx.setLruToolNames(new ArrayList<>());
+        }
+
+        LinkedList<String> keepNames = new LinkedList<>();
+
+        // 工具推荐
+        List<String> recommendNames = recommendTools(tools, request, ctx);
+
+        // 先添加固定的前几个LRU高频工具
+        int keepHeadCount = (int) Math.max(3, ctx.getMaxLruToolsCount() * 0.25);
+        int count = 0;
+        for (String name : ctx.getLruToolNames()) {
+            if (!keepNames.contains(name)) {
+                keepNames.add(name);
+                count++;
+            }
+            if (count >= keepHeadCount) {
+                break;
+            }
+        }
+
+        // 再添加推荐的工具
+        for (String name : recommendNames) {
+            if (!keepNames.contains(name)) {
+                keepNames.add(name);
+            }
+        }
+
+        // 最后添加剩下的LRU低频工具
+        for (String name : ctx.getLruToolNames()) {
+            if (!keepNames.contains(name)) {
+                keepNames.add(name);
+            }
+        }
+
+
+        // 移除淘汰工具
+        while (keepNames.size() > ctx.getMaxLruToolsCount()) {
+            keepNames.removeLast();
+        }
+
+        // 回填工具
+        List<ToolDefinition> restoreTools = tools.stream().filter(tool -> {
+            // 保留的LRU工具
+            if (keepNames.contains(tool.getName())) {
+                return true;
+            }
+
+            // 核心框架工具固定追加
+            if (ctx.isEnableLruTools()) {
+                Set<String> toolsNames = DynamicToolLoaderTools.toolNames();
+                for (String item : toolsNames) {
+                    if (tool.getName().endsWith(item)) {
+                        return true;
+                    }
+                }
+            }
+
+            if (ctx.isEnableSkills()) {
+                List<String> toolsNames = Arrays.asList(SkillsTools.SKILL_SEARCH,
+                        SkillsTools.GET_SKILL_DOCUMENT,
+                        SkillsTools.GET_SKILL_RESOURCE,
+                        SkillsTools.RUN_SKILL_SCRIPT);
+                for (String item : toolsNames) {
+                    if (tool.getName().endsWith(item)) {
+                        return true;
+                    }
+                }
+            }
+
+            if (ctx.isEnableRags()) {
+                List<String> toolsNames = Arrays.asList(RagTools.RAG_SEARCH,
+                        RagTools.RAG_NEARBY);
+                for (String item : toolsNames) {
+                    if (tool.getName().endsWith(item)) {
+                        return true;
+                    }
+                }
+            }
+
+            if (ctx.isEnableRecycleToolArgument()
+                    || ctx.isEnableRecycleToolMessage()) {
+                Set<String> toolsNames = RecycleTools.toolNames();
+                for (String item : toolsNames) {
+                    if (tool.getName().endsWith(item)) {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }).collect(Collectors.toList());
+
+
+        ctx.getLruToolNames().clear();
+        ctx.getLruToolNames().addAll(keepNames);
+        tools.clear();
+        tools.addAll(restoreTools);
+
+    }
+
+    private List<String> recommendTools(List<ToolDefinition> tools, HitlRequest request, HitlAgentContext ctx) {
+        List<String> recommendNames = new ArrayList<>();
+        if (!ctx.isEnableLruToolRecommend()) {
+            return recommendNames;
+        }
+        if (ragWorker == null) {
+            return recommendNames;
+        }
+        if (ragWorker.getModel() == null) {
+            return recommendNames;
+        }
+
+        HitlMessage lastUserMsg = null;
+        // 获取最后一条消息
+        int size = request.getMessageList().size();
+        for (int i = size - 1; i > 0; i--) {
+            HitlMessage item = request.getMessageList().get(i);
+            if (HitlMessage.Type.user.equals(item.getType())) {
+                lastUserMsg = item;
+            }
+            break;
+        }
+
+        // 只有最后一条消息是用户消息，才进行工具推荐
+        if (lastUserMsg == null) {
+            return recommendNames;
+        }
+
+
+        InMemoryRagEmbeddingStore store = new InMemoryRagEmbeddingStore();
+
+        Map<String, ToolDefinition> toolMap = new HashMap<>();
+        for (ToolDefinition tool : tools) {
+            List<String> tags = new ArrayList<>();
+            if (tool.getTags() != null) {
+                tags.addAll(tool.getTags());
+            }
+            String text = tool.getName() + " (" + tags + ") " + " | " + tool.getDescription();
+            RagEmbedding embedding = embeddingCache.embed(ragWorker.getModel(), text);
+            store.store(embedding);
+            toolMap.put(embedding.getId(), tool);
+        }
+
+        RagEmbedding embedding = ragWorker.getModel().embed(lastUserMsg.toAiMessage().text());
+        List<RagEmbedding> list = store.similar(embedding, ctx.getLruToolRecommendCount());
+        for (RagEmbedding item : list) {
+            ToolDefinition def = toolMap.get(item.getId());
+            if (!recommendNames.contains(def.getName())) {
+                recommendNames.add(def.getName());
+            }
+        }
+
+
+        return recommendNames;
     }
 
 
@@ -809,11 +1053,16 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         return true;
     }
 
-    protected void prefillToolCallContextHolder(HitlRequest request, HitlAgentContext ctx, AiRequest modelReq, HitlAgentResponse ret) {
-        ToolCallContextHolder.put("request", request);
-        ToolCallContextHolder.put("ctx", ctx);
-        ToolCallContextHolder.put("modelReq", modelReq);
-        ToolCallContextHolder.put("ret", ret);
+    public static final String HOLDER_KEY_REQUEST = "request";
+    public static final String HOLDER_KEY_CTX = "ctx";
+    public static final String HOLDER_KEY_MODEL_REQ = "modelReq";
+    public static final String HOLDER_KEY_RESP = "resp";
+
+    protected void prefillToolCallContextHolder(HitlRequest request, HitlAgentContext ctx, AiRequest modelReq, HitlAgentResponse resp) {
+        ToolCallContextHolder.put(HOLDER_KEY_REQUEST, request);
+        ToolCallContextHolder.put(HOLDER_KEY_CTX, ctx);
+        ToolCallContextHolder.put(HOLDER_KEY_MODEL_REQ, modelReq);
+        ToolCallContextHolder.put(HOLDER_KEY_RESP, resp);
     }
 
     protected void prefillContextRecycleMap(HitlAgentContext ctx) {
@@ -858,6 +1107,10 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             return;
         }
 
+        // 设置动态工具加载容器
+        List<ToolDefinition> loadedToolList = new CopyOnWriteArrayList<>();
+        DynamicToolLoaderTools.setLoadedTools(loadedToolList);
+
         Set<String> prePassedCallIds = new HashSet<>(passedToolCallIdMap.keySet());
 
         AssistantMessage msg = lastAssistantMsg;
@@ -867,6 +1120,28 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         }
         CountDownLatch latch = new CountDownLatch(callList.size());
         for (ToolCallRequest callRequest : callList) {
+
+            // 配合LRU工具
+            if (ctx.isEnableLruTools()) {
+                if (ctx.getLruToolNames() == null) {
+                    ctx.setLruToolNames(new ArrayList<>());
+                }
+
+                // 处理结构化输出调用
+                boolean isJumpLru = false;
+                ToolRawDefinition structureResultTool = ctx.getStructureResultTool();
+                if (structureResultTool != null) {
+                    if (callRequest.getName().equals(structureResultTool.getName())) {
+                        isJumpLru = true;
+                    }
+                }
+
+                if (!isJumpLru) {
+                    List<String> lruToolNames = ctx.getLruToolNames();
+                    lruToolNames.remove(callRequest.getName());
+                    lruToolNames.add(0, callRequest.getName());
+                }
+            }
 
             ctx.setCurrentToolCallCount(ctx.getCurrentToolCallCount() + 1);
             if (ctx.getMaxToolCallCount() >= 0
@@ -993,6 +1268,18 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             throw new IllegalStateException("thread interrupted!");
         }
 
+        // 回填调用加载的工具，维护LRU列表
+        if (ctx.isEnableLruTools()) {
+            if (ctx.getLruToolNames() == null) {
+                ctx.setLruToolNames(new ArrayList<>());
+            }
+            List<String> names = ctx.getLruToolNames();
+            for (ToolDefinition tool : loadedToolList) {
+                names.remove(tool.getName());
+                names.add(0, tool.getName());
+            }
+        }
+
         // 处理工具调用超时的结果
         for (ToolCallRequest call : callList) {
             String callId = call.getId();
@@ -1105,7 +1392,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                         ToolMessage toolMsg = (ToolMessage) msg;
                         String content = toolMsg.getText();
                         if (content.length() > recycleToolMessageMinLength) {
-                            String rep = (String) recycleArguments(content, recycleToolMessageMinLength, ctx.getRecycleMap());
+                            String rep = (String) RecycleTools.recycleArguments(content, recycleToolMessageMinLength, ctx.getRecycleMap());
                             toolMsg.setText(rep);
                             toolMsg.setRawMessage(null);
                             //String rep = "[recycled] tool result recycled; re-call if needed.";
@@ -1129,7 +1416,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                                 if (arguments != null && arguments.length() > recycleToolArgumentMinLength) {
                                     try {
                                         Map<String, Object> argsMap = jsonSerializer.deserializeAsMap(arguments);
-                                        recycleArguments(argsMap, recycleToolArgumentMinLength, ctx.getRecycleMap());
+                                        RecycleTools.recycleArguments(argsMap, recycleToolArgumentMinLength, ctx.getRecycleMap());
                                         arguments = jsonSerializer.serialize(argsMap);
                                         func.setArguments(arguments);
                                     } catch (Exception e) {
@@ -1147,50 +1434,4 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     }
 
 
-    public static final String PROTOCOL = "ref://";
-    public static final String REF_CONTENT = "ref_content";
-
-    public Object recycleArguments(Object arguments, int recycleMinLength, Map<String, String> recycleMap) {
-        if (arguments == null) {
-            return arguments;
-        }
-
-        if (arguments instanceof CharSequence) {
-            CharSequence str = (CharSequence) arguments;
-            if (str.length() > recycleMinLength) {
-                String refKey = PROTOCOL + UUID.randomUUID().toString().replace("-", "");
-
-                String content = String.valueOf(arguments);
-                String rep = "[recycled] content(" + content.length() + " chars) has recycled; use '" + refKey + "' by tool `" + REF_CONTENT + "` to got it if need!";
-                if (rep.length() < content.length()) {
-                    if (recycleMap != null) {
-                        recycleMap.put(refKey, content);
-                    }
-                    return rep;
-                }
-            }
-        } else if (arguments instanceof Map) {
-            Map map = (Map) arguments;
-            for (Object key : map.keySet()) {
-                Object value = map.get(key);
-                value = recycleArguments(value, recycleMinLength, recycleMap);
-                map.put(key, value);
-            }
-        } else if (arguments instanceof List) {
-            List col = (List) arguments;
-            for (int i = 0; i < col.size(); i++) {
-                Object obj = col.get(i);
-                obj = recycleArguments(obj, recycleMinLength, recycleMap);
-                col.set(i, obj);
-            }
-        } else if (arguments.getClass().isArray()) {
-            int len = Array.getLength(arguments);
-            for (int i = 0; i < len; i++) {
-                Object obj = Array.get(arguments, i);
-                obj = recycleArguments(obj, recycleMinLength, recycleMap);
-                Array.set(arguments, i, obj);
-            }
-        }
-        return arguments;
-    }
 }

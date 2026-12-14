@@ -2,8 +2,10 @@ package i2f.ai.std.agent.hitl.test;
 
 import i2f.ai.rest.openai.model.HttpOpenAiAiModel;
 import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
+import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.rag.RagTools;
@@ -13,7 +15,6 @@ import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
 import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
-import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.context.impl.ListableNamingContext;
@@ -27,7 +28,6 @@ import i2f.serialize.str.json.impl.Json2Serializer;
 import i2f.springboot.ops.openai.tool.impl.CommandTools;
 import i2f.springboot.ops.openai.tool.impl.DatetimeTools;
 import i2f.springboot.ops.openai.tool.impl.LocalFileTools;
-import i2f.springboot.ops.openai.tool.impl.RecycleTools;
 
 import java.util.*;
 
@@ -43,8 +43,8 @@ public class TestAgent {
 
     public static void main(String[] args) {
         TestAgent bean = new TestAgent();
-//        bean.run();
-        bean.runStructureResult();
+        bean.run();
+//        bean.runStructureResult();
         System.exit(0);
 
     }
@@ -153,22 +153,17 @@ public class TestAgent {
 
         resp.getContext().setEnableStructureResult(true);
         resp.getContext().setStructureResultType(DateVo.class);
-//        resp.getContext().setToolCallApprovalStrategy(new HitlToolCallApprovalStrategy() {
-//            @Override
-//            public boolean needApproval(ToolCallRequest call, ToolDefinition def, HitlAgentContext ctx) {
-//                return false;
-//            }
-//        });
+        resp.getContext().setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
 
-        resp=agent.next(resp,new HitlRequest().user("几点了"));
-        while(!HitlAgentResponse.RunStatus.finish.equals(resp.getRunStatus())){
-            resp=agent.next(resp,null);
+        resp = agent.next(resp, new HitlRequest().user("几点了"));
+        while (!HitlAgentResponse.RunStatus.finish.equals(resp.getRunStatus())) {
+            resp = agent.next(resp, null);
         }
 
         System.out.println("===========================");
         System.out.println(resp.last().toAiMessage().text());
 
-        Object obj = resp.structureResult();
+        HitlStructureResult obj = resp.structureResult();
         System.out.println("===========================");
         System.out.println(agent.getJsonSerializer().serialize(obj));
     }
@@ -269,8 +264,6 @@ public class TestAgent {
 
         DatetimeTools datetimeTools = new DatetimeTools();
         context.addBean("datetimeTools", datetimeTools);
-
-
     }
 
 }

@@ -58,10 +58,25 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // 回收内容引用
     protected Map<String, String> recycleMap;
 
+    // 动态LRU工具加载与淘汰
+    protected boolean enableLruTools = true;
+    // LRU的工具个数，这个个数加上框架固定的个数（大概10个）就是总共暴露的工具个数
+    protected int maxLruToolsCount = 20;
+    // 是否需要根据用户提供提供工具推荐能力，需要配置embedding支持
+    protected boolean enableLruToolRecommend = true;
+    // 语义相似度推荐的工具个数
+    protected int lruToolRecommendCount = 5;
+    protected List<String> lruToolNames;
+
     // ///////////////////////////////////////////////
 
     // 是否开启技能
     protected boolean enableSkills = true;
+
+    // 是否需要根据用户提供提供技能推荐能力，需要配置embedding支持
+    protected boolean enableSkillRecommend = true;
+    // 语义相似度推荐的技能个数
+    protected int skillRecommendCount = 5;
 
     // ///////////////////////////////////////////////
 
