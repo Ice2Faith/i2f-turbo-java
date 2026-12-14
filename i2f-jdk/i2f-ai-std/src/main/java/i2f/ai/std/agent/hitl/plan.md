@@ -108,7 +108,7 @@ event/
 
 ```
 i2f.ai.std.agent.hitl
-├─ HitlAgent                 对外门面 + 驱动循环 + 事件发射入口（实际 940 行，≤1000 行上限）
+├─ HitlAgent                 对外门面 + 驱动循环 + 事件发射入口（实际 958 行，≤1000 行上限）
 ├─ HitlAgentContext          控制面
 ├─ HitlAgentResponse         单 Session 数据面
 ├─ HitlMessage/HitlRequest/HitlStructureResult
@@ -274,7 +274,7 @@ public HitlAgentResponse resume(HitlAgentResponse session)
 // 审批回填：写入 session.toolCallApprovalList（reject=true 项保留为拒绝）后自动 resume
 public HitlAgentResponse resolveApproval(HitlAgentResponse session, List<HitlToolCallApproval> approvals)
 
-// 一次性阻塞调用：createSession + append（后端自动化 / 旧 AiService 代理迁移用）
+// 一次性阻塞调用：createSession + append（后端自动化 / 旧 AiService 代理迁移用；无有效消息时不触发推理，仅初始化会话并写入 action）
 public HitlAgentResponse complete(HitlRequest request, HitlAgentContext ctx)
 ```
 
@@ -591,11 +591,15 @@ drive(session):
 - [x] 审批 / 总结 / 结构化 / error 恢复契约与 Javadoc 完整
 - [x] P0-4 / P1-9 / P1-11 / P1-12 / P1-13 / P1-14 / P2-1 / P2-2 / P2-3 全部收口
 - [x] 单文件 ≤1000 行、单方法 ≤100 行（按 §2.2 拆分；`HitlHistoryCompactor.truncateOrCompressMessageList` 已拆出辅助方法）
-- [x] `TestAgent.java.demo` 更新并通过单模块 `compile` 编译校验
+- [x] `TestAgent.java.demo` 已迁移到新 API（`.demo` 后缀不参与 Maven 编译，且其依赖超出 `i2f-ai-std`
+  边界；可编译版本由独立测试工程 `i2f-tools/i2f-tools-hitl-test` 的 `TestAgent.java` 承载并已编译通过）
 - [x] 无 ops 依赖（`i2f-ai-std` 不引入 `i2f-springboot-ops-starter`）
 - [x] 依赖边界：jdk 模块仅依赖 JDK 与现有 jdk 模块，不引入三方依赖；未改动 `pom.xml`
 - [x] 独立测试工程 `i2f-tools/i2f-tools-hitl-test` 编译打包通过，并基于真实模型完成 `chat` / `structure` 冒烟验证
 - [x] 附加修复：`HitlHistoryCompactor.truncateHistory` 替换消息回插循环 off-by-one（`i > 0` → `i >= 0`）
+- [x] 边界修复：`complete` 无有效消息时不触发推理并保留 `action`
+  ；审批拒绝返回拒绝占位且不计入同参数失败熔断；工具任务异常生成错误占位（不再被误判为超时）；`drive`
+  异常出口状态迁移与 `running` 复位同锁完成；单轮审批表/预执行表改为 `clear()` 清空
 - [ ] 单元测试（按 D10 暂缓，见 §11，编码收尾后补充）
 
 ---
@@ -681,4 +685,18 @@ java "-Dfile.encoding=UTF-8" -cp i2f-tools\i2f-tools-hitl-test\target\classes;<f
   `{"data":{"year":2026,"month":12,"day":14,"hour":21,"min":47,"sec":36},"success":true,"message":null}`；
 - 日志文件生成于 `runtime/tmp/hitl-test/hitl-test-2026-12-14.log`（UTF-8，追加写入，本次新增 `mode=chat` / `mode=structure`
   两段 start/end 分隔），中文正常、事件载荷脱敏生效（明文密钥匹配数为 0）；
-- 更详细说明见 `i2f-tools/i2f-tools-hitl-test/readme.md`。
+- 更详细说明见 `i2f-tools/i2f-tools-hitl-test/readme.md`；
+- 后续边界修复（`complete` 无有效消息/`action`、审批拒绝不计熔断、工具任务异常占位、`drive` error
+  路径唤醒窗口、审批/预执行表 `clear()`
+  ）完成后已重新执行单模块编译校验（`mvn -o -pl i2f-jdk/i2f-ai-std -am -DskipTests compile` BUILD SUCCESS）；上述 21:47
+  冒烟记录为边界修复前构建产物。
+- 边界修复后真实模型回归（22:03~22:04）：按 §13.2 重新 `install`（22:03:38 BUILD SUCCESS，01:09 min）与测试工程 `package`（22:
+  03:56 BUILD SUCCESS）；
+  - `chat`（22:03:59.812 ~ 22:04:08.433）：退出码 0，首轮触发 `get_current_datetime`
+    并回填，两轮对话均 `runStatus=finish`、`lastType=assistant`
+    ；事件序列 `echo_interject → definition_tool → echo_dynamic_tool → echo_lru_tools → echo_progress → assistant → request_tool → echo_progress → echo_tool → tool → ... → action_run_status(finish)`
+    符合预期；
+  - `structure`（22:04:11.394 ~ 22:04:22.335）：退出码 0，`runStatus=finish`，模型调用 `result_store_*`
+    临时工具，最终 `structureResult`
+    输出 `{"data":{"year":2026,"month":12,"day":14,"hour":22,"min":4,"sec":19},"success":true,"message":null}`；
+  - 同一日志文件追加新增 `mode=chat` / `mode=structure` 两段 start/end，中文正常，明文密钥匹配数为 0。

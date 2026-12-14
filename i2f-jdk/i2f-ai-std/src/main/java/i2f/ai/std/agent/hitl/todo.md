@@ -26,7 +26,8 @@
 
 ### A2. 数据面（HitlAgentResponse）
 
-- [x] 新增字段：`errorMessage`、`pendingMessageList`、`toolCallCountMap`、`toolFailureCountMap`、`activeAction`、`running`
+- [x] 新增字段：`errorMessage`、`pendingMessageList`、`pendingMessageActionMap`
+  （transient，`IdentityHashMap`）、`toolCallCountMap`、`toolFailureCountMap`、`activeAction`、`running`
   （transient）、`eventSeq`、`mutex`（transient）、`eventConsumers`（transient）
 - [x] 从 `HitlAgentContext`
   迁入字段：`currentInferCount`、`currentToolCallCount`、`lruToolNames`、`recycleMap`、`toolCallApprovalList`、`toolPreCalledResultList`、`structureResultTool`、`structureResult`
@@ -113,7 +114,7 @@
 - [x] 抽离 `internal/HitlHistoryCompactor.java`
   ：历史截断/总结装配、`resolvedSummaryResult`、`recycleToolMessage`、`trimHeadUnpairedToolCalls`、`mergeTopSystemMessage`
 - [x] `HitlEventEmitter.getInstance()` 或通过 `HitlAgent` 注入协作类，保持 `@Data` 链式赋值风格不被破坏
-- [x] 核对 `HitlAgent.java` 总行数 ≤1000，各方法体 ≤100 行（核对后 HitlAgent 940 行；`truncateOrCompressMessageList`
+- [x] 核对 `HitlAgent.java` 总行数 ≤1000，各方法体 ≤100 行（核对后 HitlAgent 958 行；`truncateOrCompressMessageList`
   已拆分辅助方法）
 
 ### C2. 事件埋点（按 plan §6 顺序）
@@ -184,9 +185,13 @@
 - [x] 逐条核对 plan.md §12 验收检查项并全部勾选
 - [x] 回写 plan.md 状态与 todo.md 进度
 - [x] 2026-12-14 复核计划/待办与实现一致性并修正偏差：`inferRound` 消费时机调整为 `recycleToolMessage`
-  之后、`drainPendingMessages` 之前；`ensureRuntime` 触碰 `eventConsumers()` 懒初始化；`echo_lru_tools`
+  之后、`mergeTopSystemMessage`/模型调用之前；`ensureRuntime` 触碰 `eventConsumers()` 懒初始化；`echo_lru_tools`
   改为发射最终暴露工具名列表；`echo_recycle_map` 条件对齐为 map 非空或变化；`filterTools` 尾部淘汰改为 O(n)
   迭代器裁剪；`toolManager.listTools()` 判空；同步修正 plan.md/todo.md 相关描述并重新编译校验
+- [x] 2026-12-14 边界修复：`complete` 无有效消息时不触发推理并保留 `action`
+  ；审批拒绝直接返回拒绝占位且不计入同参数失败熔断；工具任务内部异常生成错误占位（不再被误判为超时）；`drive`
+  异常出口状态迁移与 `running` 复位同锁完成；单轮审批表/预执行表改为 `clear()` 清空；同步修正 plan/todo
+  行数与措辞漂移并重新编译校验；配置模型环境变量后完成 `install` + `package` 回归，`chat` / `structure` 冒烟均通过
 
 ---
 

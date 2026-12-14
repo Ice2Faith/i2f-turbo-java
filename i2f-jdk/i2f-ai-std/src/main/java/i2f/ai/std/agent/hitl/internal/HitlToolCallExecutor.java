@@ -206,7 +206,10 @@ public class HitlToolCallExecutor {
                 ToolMessage toolMsg = buildToolMessage(callId, String.valueOf(callRet), callRequest);
                 passedToolCallIdMap.put(toolMsg.getId(), toolMsg);
             } catch (Throwable e) {
-                // 异常不影响主流程，由外层超时占位兜底
+                // 任务内部异常兜底：生成错误占位 ToolMessage 保证配对，避免串行模式下被误判为超时
+                ToolMessage errorMsg = buildToolMessage(callId,
+                        "call tool error! " + e.getClass() + ": " + e.getMessage(), callRequest);
+                passedToolCallIdMap.putIfAbsent(callId, errorMsg);
             } finally {
                 ToolCallContextHolder.clear();
                 latch.countDown();
@@ -231,10 +234,10 @@ public class HitlToolCallExecutor {
 
         Object callRet = null;
         try {
-            // 判断工具调用授权
+            // 判断工具调用授权：审批拒绝直接返回拒绝占位，不累计同参数失败次数（不参与熔断）
             String rejectReason = checkApproval(session, callRequest);
             if (rejectReason != null) {
-                throw new IllegalStateException("user reject tool execute" + rejectReason);
+                return "call tool error! " + IllegalStateException.class + ": user reject tool execute" + rejectReason;
             }
 
             // 前置处理外部完成工具调用

@@ -70,3 +70,6 @@ java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
   `echo_interject → definition_tool → echo_dynamic_tool → echo_lru_tools → echo_progress → assistant → request_tool → echo_progress → echo_tool → tool → ... → action_run_status(finish)`。
 - `structure`：模型调用 `result_store_*` 临时工具，最终 `structureResult` 输出
   `{"data":{"year":2026,"month":12,"day":14,"hour":21,"min":28,"sec":56},"success":true,"message":null}`。
+- 边界修复后回归（22:03~22:04，重新 `install` + `package`）：`chat`（22:03:59~22:04:08）退出码 0，两轮均 `finish`；
+  `structure`（22:04:11~22:04:22）退出码 0，`structureResult` 输出
+  `{"data":{"year":2026,"month":12,"day":14,"hour":22,"min":4,"sec":19},"success":true,"message":null}`；日志无明文密钥。

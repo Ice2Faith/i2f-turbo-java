@@ -280,14 +280,35 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * 一次性阻塞调用：createSession + append
      * <p>
      * 用于后端自动化调用与后续 AiService 代理迁移；若会话暂停在 approval / summary_done，同样会同步返回该暂停状态。
+     * 请求中无有效消息时不触发推理：仅初始化会话，并在 request.action 非空时写入 session.activeAction。
      *
-     * @param request 请求消息
+     * @param request 请求消息，可为 null
      * @param _ctx    控制面配置，可为 null
      * @return 运行至暂停点或 finish 的会话数据面
      */
     public HitlAgentResponse complete(HitlRequest request, HitlAgentContext _ctx) {
+        HitlRequest req = request == null ? new HitlRequest() : request;
+        if (!hasValidMessage(req)) {
+            // 无有效消息：不触发推理；createSession 会写入 request.action（如有）
+            return createSession(req, _ctx);
+        }
         HitlAgentResponse session = createSession(new HitlRequest(), _ctx);
-        return append(session, request == null ? new HitlRequest() : request);
+        return append(session, req);
+    }
+
+    /**
+     * 判断请求中是否存在非 null 消息
+     */
+    protected boolean hasValidMessage(HitlRequest request) {
+        if (request == null || request.getMessageList() == null) {
+            return false;
+        }
+        for (HitlMessage item : request.getMessageList()) {
+            if (item != null) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // ///////////////////////////////////////////////
@@ -338,10 +359,16 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
         } catch (Throwable e) {
             String errorMessage = e.getClass().getName() + ": " + e.getMessage();
-            session.setErrorMessage(errorMessage);
-            session.setActiveAction(null);
+            // 状态迁移与 running 复位放在同一锁块内，避免 error 窗口内 append 仅入队却无人驱动的丢失唤醒
+            synchronized (session.mutex()) {
+                session.setErrorMessage(errorMessage);
+                session.setActiveAction(null);
+                session.setRunStatus(HitlAgentResponse.RunStatus.error);
+                session.setRunning(false);
+            }
             HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_ERROR, errorMessage);
-            updateRunStatus(session, HitlAgentResponse.RunStatus.error);
+            HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
+                    HitlAgentResponse.RunStatus.error);
             return session;
         } finally {
             synchronized (session.mutex()) {
@@ -533,9 +560,13 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         }
         HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "推理完成");
 
-        // 单轮状态重置：审批表与预执行表只活一轮
-        session.setToolCallApprovalList(null);
-        session.setToolPreCalledResultList(null);
+        // 单轮状态重置：审批表与预执行表只活一轮（清空内容，保留容器实例）
+        if (session.getToolCallApprovalList() != null) {
+            session.getToolCallApprovalList().clear();
+        }
+        if (session.getToolPreCalledResultList() != null) {
+            session.getToolPreCalledResultList().clear();
+        }
     }
 
     // ///////////////////////////////////////////////
