@@ -46,7 +46,7 @@ import java.util.function.Consumer;
  * 三层模型：
  * <ul>
  *     <li>{@link HitlAgentContext} 控制面：配置 / 开关 / 策略 / 限额阈值（会话创建时注入）</li>
- *     <li>{@link HitlAgentResponse} 单 Session 数据面：历史消息、运行态、待投递队列、事件消费</li>
+ *     <li>{@link HitlAgentSession} 单 Session 数据面：历史消息、运行态、待投递队列、事件消费</li>
  *     <li>{@link HitlAgent} 引擎：统一追加驱动、单飞锁、ReAct 循环与协作组件编排</li>
  * </ul>
  * 公开入口：{@link #createSession}、{@link #append}、{@link #appendMessage}、{@link #resume}、{@link #resolveApproval}、{@link #complete}。
@@ -121,10 +121,11 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @param _ctx    控制面配置，为 null 时使用默认配置
      * @return 新建的会话数据面
      */
-    public HitlAgentResponse createSession(HitlRequest request, HitlAgentContext _ctx) {
+    public HitlAgentSession createSession(HitlRequest request, HitlAgentContext _ctx) {
         HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
 
-        HitlAgentResponse session = new HitlAgentResponse();
+        HitlAgentSession session = new HitlAgentSession();
+        session.setSessionId(HitlAgentSession.newSessionId());
         session.setContext(ctx);
 
         List<HitlMessage> messages = new ArrayList<>();
@@ -138,7 +139,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         }
         session.setMessageList(new CopyOnWriteArrayList<>(messages));
         session.setToolList(new CopyOnWriteArrayList<>());
-        session.setRunStatus(HitlAgentResponse.RunStatus.finish);
+        session.setRunStatus(HitlAgentSession.RunStatus.finish);
         if (request != null && request.getAction() != null && !request.getAction().isEmpty()) {
             session.setActiveAction(request.getAction());
         }
@@ -161,7 +162,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @param append  追加请求，可为 null（等价 resume）
      * @return 同一个 session
      */
-    public HitlAgentResponse append(HitlAgentResponse session, HitlRequest append) {
+    public HitlAgentSession append(HitlAgentSession session, HitlRequest append) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null!");
         }
@@ -196,8 +197,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 // 运行中：只入队，由运行驱动者在安全边界消费
                 return session;
             }
-            boolean paused = HitlAgentResponse.RunStatus.approval.equals(session.getRunStatus())
-                    || HitlAgentResponse.RunStatus.summary_done.equals(session.getRunStatus());
+            boolean paused = HitlAgentSession.RunStatus.approval.equals(session.getRunStatus())
+                    || HitlAgentSession.RunStatus.summary_done.equals(session.getRunStatus());
             if (!incoming.isEmpty() && paused) {
                 // 暂停态：追加消息只入队，等待 resolveApproval / resume 显式恢复
                 return session;
@@ -214,7 +215,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @param message 追加的单条消息，不能为 null
      * @return 同一个 session
      */
-    public HitlAgentResponse appendMessage(HitlAgentResponse session, HitlMessage message) {
+    public HitlAgentSession appendMessage(HitlAgentSession session, HitlMessage message) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null!");
         }
@@ -234,7 +235,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @param session 会话数据面，不能为 null
      * @return 同一个 session
      */
-    public HitlAgentResponse resume(HitlAgentResponse session) {
+    public HitlAgentSession resume(HitlAgentSession session) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null!");
         }
@@ -251,7 +252,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @param approvals 审批决策列表，可为 null 或空（均视为全部批准）
      * @return 同一个 session
      */
-    public HitlAgentResponse resolveApproval(HitlAgentResponse session, List<HitlToolCallApproval> approvals) {
+    public HitlAgentSession resolveApproval(HitlAgentSession session, List<HitlToolCallApproval> approvals) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null!");
         }
@@ -286,13 +287,13 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @param _ctx    控制面配置，可为 null
      * @return 运行至暂停点或 finish 的会话数据面
      */
-    public HitlAgentResponse complete(HitlRequest request, HitlAgentContext _ctx) {
+    public HitlAgentSession complete(HitlRequest request, HitlAgentContext _ctx) {
         HitlRequest req = request == null ? new HitlRequest() : request;
         if (!hasValidMessage(req)) {
             // 无有效消息：不触发推理；createSession 会写入 request.action（如有）
             return createSession(req, _ctx);
         }
-        HitlAgentResponse session = createSession(new HitlRequest(), _ctx);
+        HitlAgentSession session = createSession(new HitlRequest(), _ctx);
         return append(session, req);
     }
 
@@ -317,31 +318,31 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 单飞驱动：只在当前线程尚未被其他驱动者占用（running 判定与置位在锁内完成）时调用
      */
-    protected HitlAgentResponse drive(HitlAgentResponse session) {
+    protected HitlAgentSession drive(HitlAgentSession session) {
         try {
             ensureRuntime(session);
-            updateRunStatus(session, HitlAgentResponse.RunStatus.running);
+            updateRunStatus(session, HitlAgentSession.RunStatus.running);
             while (true) {
                 runGenerateLoop(session);
                 synchronized (session.mutex()) {
                     String status = session.getRunStatus();
-                    boolean paused = HitlAgentResponse.RunStatus.approval.equals(status)
-                            || HitlAgentResponse.RunStatus.summary_done.equals(status);
+                    boolean paused = HitlAgentSession.RunStatus.approval.equals(status)
+                            || HitlAgentSession.RunStatus.summary_done.equals(status);
                     if (paused) {
                         // 暂停态：保留 activeAction（总结独占序列等），等待外部决策显式恢复
                         session.setRunning(false);
                         return session;
                     }
-                    boolean terminated = HitlAgentResponse.RunStatus.limited.equals(status)
-                            || HitlAgentResponse.RunStatus.interrupted.equals(status)
-                            || HitlAgentResponse.RunStatus.error.equals(status);
+                    boolean terminated = HitlAgentSession.RunStatus.limited.equals(status)
+                            || HitlAgentSession.RunStatus.interrupted.equals(status)
+                            || HitlAgentSession.RunStatus.error.equals(status);
                     if (terminated) {
                         session.setActiveAction(null);
                         session.setRunning(false);
                         return session;
                     }
                     // status == finish：清空 action，若结束瞬间有插话入队则继续驱动
-                    if (status == null || HitlAgentResponse.RunStatus.finish.equals(status)) {
+                    if (status == null || HitlAgentSession.RunStatus.finish.equals(status)) {
                         session.setActiveAction(null);
                         List<HitlMessage> pending = session.getPendingMessageList();
                         if (pending == null || pending.isEmpty()) {
@@ -363,12 +364,12 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             synchronized (session.mutex()) {
                 session.setErrorMessage(errorMessage);
                 session.setActiveAction(null);
-                session.setRunStatus(HitlAgentResponse.RunStatus.error);
+                session.setRunStatus(HitlAgentSession.RunStatus.error);
                 session.setRunning(false);
             }
             HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_ERROR, errorMessage);
             HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
-                    HitlAgentResponse.RunStatus.error);
+                    HitlAgentSession.RunStatus.error);
             return session;
         } finally {
             synchronized (session.mutex()) {
@@ -380,25 +381,25 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * ReAct 循环：执行单轮推理并根据结果决定继续、暂停或结束
      */
-    protected void runGenerateLoop(HitlAgentResponse session) {
+    protected void runGenerateLoop(HitlAgentSession session) {
         HitlAgentContext ctx = session.getContext();
         HitlHistoryCompactor historyCompactor = new HitlHistoryCompactor(this);
         while (true) {
             // 外部中断线程，退出
             if (Thread.currentThread().isInterrupted()) {
-                updateRunStatus(session, HitlAgentResponse.RunStatus.interrupted);
+                updateRunStatus(session, HitlAgentSession.RunStatus.interrupted);
                 return;
             }
             // 推理次数达到限制，退出
             if (ctx.getMaxInferCount() >= 0
                     && session.getCurrentInferCount() >= ctx.getMaxInferCount()) {
-                updateRunStatus(session, HitlAgentResponse.RunStatus.limited);
+                updateRunStatus(session, HitlAgentSession.RunStatus.limited);
                 return;
             }
             // 工具调用次数达到限制，退出
             if (ctx.getMaxToolCallCount() >= 0
                     && session.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
-                updateRunStatus(session, HitlAgentResponse.RunStatus.limited);
+                updateRunStatus(session, HitlAgentSession.RunStatus.limited);
                 return;
             }
             // 增加推理次数并执行单轮推理
@@ -408,23 +409,23 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             // 工具调用次数再次检查
             if (ctx.getMaxToolCallCount() >= 0
                     && session.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
-                updateRunStatus(session, HitlAgentResponse.RunStatus.limited);
+                updateRunStatus(session, HitlAgentSession.RunStatus.limited);
                 return;
             }
 
             HitlMessage last = session.last();
             if (last == null) {
-                updateRunStatus(session, HitlAgentResponse.RunStatus.finish);
+                updateRunStatus(session, HitlAgentSession.RunStatus.finish);
                 return;
             }
             AiMessage msg = last.toAiMessage();
 
             // 拦截上下文总结的结果，然后进行结果通知暂停
             if (historyCompactor.resolvedSummaryResult(session)) {
-                session.setRunStatus(HitlAgentResponse.RunStatus.summary_done);
+                session.setRunStatus(HitlAgentSession.RunStatus.summary_done);
                 HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_SUMMARY_DONE, last);
                 HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
-                        HitlAgentResponse.RunStatus.summary_done);
+                        HitlAgentSession.RunStatus.summary_done);
                 return;
             }
 
@@ -438,13 +439,13 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 if (toolCalls != null && !toolCalls.isEmpty()) {
                     boolean needApproval = onToolCallsApproval(toolCalls, session);
                     if (needApproval) {
-                        session.setRunStatus(HitlAgentResponse.RunStatus.approval);
+                        session.setRunStatus(HitlAgentSession.RunStatus.approval);
                         Map<String, Object> data = new LinkedHashMap<>();
                         data.put("toolCalls", new ArrayList<>(toolCalls));
                         data.put("approvals", new ArrayList<>(session.getToolCallApprovalList()));
                         HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_APPROVAL_REQUIRED, data);
                         HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
-                                HitlAgentResponse.RunStatus.approval);
+                                HitlAgentSession.RunStatus.approval);
                         return;
                     }
                 }
@@ -470,7 +471,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
 
             if (isFinish) {
-                updateRunStatus(session, HitlAgentResponse.RunStatus.finish);
+                updateRunStatus(session, HitlAgentSession.RunStatus.finish);
                 return;
             }
         }
@@ -482,7 +483,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * 顺序：轮首安全边界投递插话 → 上下文注入（技能/工具/RAG）→ 执行历史末条工具调用 → 回收 →
      * 工具执行后安全边界投递插话 → system 合并 → 工具快照 → 模型推理 → 发射事件 → 清空单轮审批表/预执行表。
      */
-    protected void inferRound(HitlAgentResponse session) {
+    protected void inferRound(HitlAgentSession session) {
         HitlAgentContext ctx = session.getContext();
         ensureRuntime(session);
 
@@ -595,7 +596,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 判断当前是否处于总结独占轮：总结轮期间不投递插话
      */
-    protected boolean isSummaryExclusive(HitlAgentResponse session) {
+    protected boolean isSummaryExclusive(HitlAgentSession session) {
         if (HitlRequest.Action.summary.equals(session.getActiveAction())) {
             return true;
         }
@@ -617,7 +618,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * 每条消息先发射 echo_interject 回显，再写入 session.messageList 与当前模型请求消息列表；
      * 若该消息关联了 action，则写入 session.activeAction。
      */
-    protected void drainPendingMessages(HitlAgentResponse session, AiRequest modelReq) {
+    protected void drainPendingMessages(HitlAgentSession session, AiRequest modelReq) {
         List<HitlMessage> pending = session.getPendingMessageList();
         if (pending == null || pending.isEmpty()) {
             return;
@@ -680,7 +681,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 工具调用审批判定：预置全量审批表（需审批 reject=true，无需审批 reject=false），返回本轮是否暂停等待审批
      */
-    protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentResponse session) {
+    protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentSession session) {
         HitlAgentContext ctx = session.getContext();
         session.setToolCallApprovalList(new ArrayList<>());
 
@@ -730,7 +731,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      *
      * @return true 表示已注入指令，需要继续循环让模型调用结果工具
      */
-    protected boolean handleStructureResult(HitlAgentResponse session) {
+    protected boolean handleStructureResult(HitlAgentSession session) {
         HitlAgentContext ctx = session.getContext();
         if (!ctx.isEnableStructureResult()) {
             return false;
@@ -871,7 +872,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 注入工具调用线程上下文（工具执行线程通过 copyOf 获取副本）
      */
-    protected void prefillToolCallContextHolder(HitlAgentResponse session, AiRequest modelReq) {
+    protected void prefillToolCallContextHolder(HitlAgentSession session, AiRequest modelReq) {
         HitlRequest requestView = new HitlRequest();
         requestView.setMessageList(new ArrayList<>(session.getMessageList()));
         ToolCallContextHolder.put(HOLDER_KEY_REQUEST, requestView);
@@ -883,7 +884,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 统一状态迁移：设置 runStatus 并发射 action_run_status
      */
-    protected void updateRunStatus(HitlAgentResponse session, String status) {
+    protected void updateRunStatus(HitlAgentSession session, String status) {
         session.setRunStatus(status);
         HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS, status);
     }
@@ -891,7 +892,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 懒初始化会话运行时容器，保证驱动期间容器类型与空值安全
      */
-    protected void ensureRuntime(HitlAgentResponse session) {
+    protected void ensureRuntime(HitlAgentSession session) {
         if (session == null) {
             throw new IllegalArgumentException("session must not be null!");
         }
@@ -940,7 +941,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 归一化回收映射：保证为 ConcurrentHashMap 且不含 null key/value
      */
-    protected void normalizeRecycleMap(HitlAgentResponse session) {
+    protected void normalizeRecycleMap(HitlAgentSession session) {
         Map<String, String> map = session.getRecycleMap();
         if (map == null) {
             session.setRecycleMap(new ConcurrentHashMap<>());

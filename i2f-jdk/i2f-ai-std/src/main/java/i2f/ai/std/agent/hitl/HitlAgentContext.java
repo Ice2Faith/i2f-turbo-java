@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * HitlAgent 控制面（配置 / 开关 / 策略 / 限额阈值）
  * <p>
- * 仅承载会话创建时注入的配置项，运行时可变状态全部在 {@link HitlAgentResponse} 数据面中。
+ * 仅承载会话创建时注入的配置项，运行时可变状态全部在 {@link HitlAgentSession} 数据面中。
  *
  * @author Ice2Faith
  * @date 2026/12/7 10:02

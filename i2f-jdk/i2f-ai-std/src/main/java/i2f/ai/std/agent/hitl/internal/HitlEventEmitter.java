@@ -1,6 +1,6 @@
 package i2f.ai.std.agent.hitl.internal;
 
-import i2f.ai.std.agent.hitl.HitlAgentResponse;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
 
 /**
@@ -15,7 +15,7 @@ import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
  */
 public class HitlEventEmitter {
 
-    public static void emit(HitlAgentResponse session, String type, Object data) {
+    public static void emit(HitlAgentSession session, String type, Object data) {
         if (session == null || type == null || type.isEmpty()) {
             return;
         }

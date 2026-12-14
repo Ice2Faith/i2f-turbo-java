@@ -98,7 +98,7 @@ public interface HitlAgentEventType {
     // 控制类事件（action_）
 
     /**
-     * runStatus 变更，data = String（新的状态值，见 HitlAgentResponse.RunStatus）
+     * runStatus 变更，data = String（新的状态值，见 HitlAgentSession.RunStatus）
      */
     String ACTION_RUN_STATUS = "action_run_status";
 

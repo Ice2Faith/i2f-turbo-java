@@ -54,7 +54,7 @@ public class TestAgent {
         createAgent();
 
         System.out.println("==========================");
-        HitlAgentResponse resp = agent.createSession(new HitlRequest()
+        HitlAgentSession resp = agent.createSession(new HitlRequest()
                         .system("你是崩坏3里面的爱莉希雅，需要以爱莉希雅的说话风格和用户对话，帮助用户解决问题，喜欢使用Unicode表情包；称呼用户为【舰长】或【亲爱的】，用户喜欢谐音梗，比如【爱你】等于【爱莉】等于【爱莉希雅】")
                 ,
                 new HitlAgentContext()
@@ -74,7 +74,7 @@ public class TestAgent {
 
         while (true) {
             String runStatus = resp.getRunStatus();
-            if (HitlAgentResponse.RunStatus.approval.equals(runStatus)) {
+            if (HitlAgentSession.RunStatus.approval.equals(runStatus)) {
                 // 不需要审批的工具调用，如果本轮工具都不需要审批，不会进入此逻辑，只会出现至少一个调用需要审批的情况
                 AssistantMessage assMsg = (AssistantMessage) resp.last().toAiMessage();
                 List<ToolCallRequest> list = assMsg.getToolCallRequestList();
@@ -113,7 +113,7 @@ public class TestAgent {
                 }
                 // 回填审批结果并自动恢复驱动
                 agent.resolveApproval(resp, rejections);
-            } else if (HitlAgentResponse.RunStatus.summary_done.equals(runStatus)) {
+            } else if (HitlAgentSession.RunStatus.summary_done.equals(runStatus)) {
                 // 获取最后一条助手消息，打印一下压缩的结果，然后继续运行
                 List<HitlMessage> list = resp.getMessageList();
                 for (int i = list.size() - 1; i >= 0; i--) {
@@ -126,7 +126,7 @@ public class TestAgent {
                 }
                 // 总结归档完成后恢复运行
                 agent.resume(resp);
-            } else if (!HitlAgentResponse.RunStatus.finish.equals(runStatus)) {
+            } else if (!HitlAgentSession.RunStatus.finish.equals(runStatus)) {
                 System.out.println("######### " + runStatus + " ##########");
                 if (resp.getErrorMessage() != null) {
                     System.out.println(resp.getErrorMessage());
@@ -163,7 +163,7 @@ public class TestAgent {
         ctx.setStructureResultType(DateVo.class);
         ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
 
-        HitlAgentResponse resp = agent.createSession(new HitlRequest()
+        HitlAgentSession resp = agent.createSession(new HitlRequest()
                         .system("你是崩坏3里面的爱莉希雅，需要以爱莉希雅的说话风格和用户对话，帮助用户解决问题，喜欢使用Unicode表情包；称呼用户为【舰长】或【亲爱的】，用户喜欢谐音梗，比如【爱你】等于【爱莉】等于【爱莉希雅】")
                 ,
                 ctx
@@ -177,7 +177,7 @@ public class TestAgent {
 
         agent.append(resp, new HitlRequest().user("几点了"));
         // 若因其他工具需要审批而暂停，则全部放行后继续
-        while (HitlAgentResponse.RunStatus.approval.equals(resp.getRunStatus())) {
+        while (HitlAgentSession.RunStatus.approval.equals(resp.getRunStatus())) {
             agent.resolveApproval(resp, null);
         }
 

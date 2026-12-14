@@ -19,12 +19,12 @@
       （预留）
   - [x] 基座新增：`ECHO_ERROR`、`ACTION_RUN_STATUS`、`ACTION_APPROVAL_REQUIRED`、`ACTION_SUMMARY_DONE`
 - [x] 新增 `internal/HitlEventEmitter.java`：构造事件、填充 `timestamp` 并调用 `session.fireEvent`；`eventSeq` 自增（从 1
-  起）、同步同线程分发、单消费者异常捕获隔离由 `HitlAgentResponse.fireEvent` 实现（不中断流程、不自动移除）
+  起）、同步同线程分发、单消费者异常捕获隔离由 `HitlAgentSession.fireEvent` 实现（不中断流程、不自动移除）
 - [x] 确认 `i2f-ai-std` 不引入任何 `i2f-springboot-ops-starter` 依赖
 - [x] 依赖边界核对：`i2f-jdk/*` 仅依赖 JDK 与 jdk 模块内既有模块，不引入三方依赖；`hitl` 包所有 import
   仅 `java.*` / `javax.*` / `i2f.*` / `lombok.*`，`i2f-ai-std/pom.xml` 未新增依赖
 
-### A2. 数据面（HitlAgentResponse）
+### A2. 数据面（HitlAgentSession）
 
 - [x] 新增字段：`errorMessage`、`pendingMessageList`、`pendingMessageActionMap`
   （transient，`IdentityHashMap`）、`toolCallCountMap`、`toolFailureCountMap`、`activeAction`、`running`
@@ -38,6 +38,7 @@
 - [x] 新增 `RunStatus.running = "running"`；保留原有 6 个状态常量
 - [x] Lombok `@EqualsAndHashCode.Exclude @ToString.Exclude` 标注 `mutex` / `eventConsumers`
 - [x] 非 transient 状态全部保持 POJO / List / Map 通用结构（满足 D9 持久化预留）
+- [x] 后续补充：`sessionId`（`createSession` 生成 32 位小写无连字符 UUID）、`historyList`（历史归档，见阶段 E 记录）
 
 ### A3. 控制面收敛（HitlAgentContext）
 
@@ -61,11 +62,11 @@
 
 - [x] `createSession(HitlRequest request, HitlAgentContext ctx)`：初始化数据面（含 `ensureRuntime`），`prepare` 重命名并移除旧方法，补
   Javadoc
-- [x] `append(HitlAgentResponse session, HitlRequest append)`：归一化消息入 `pendingMessageList`；空闲同步驱动 /
+- [x] `append(HitlAgentSession session, HitlRequest append)`：归一化消息入 `pendingMessageList`；空闲同步驱动 /
   运行中只入队；暂停态（`approval` / `summary_done`）只入队；补 Javadoc
-- [x] `appendMessage(HitlAgentResponse session, HitlMessage message)`：单条便捷追加
-- [x] `resume(HitlAgentResponse session)`：等价 `append(session, null)`，补 Javadoc
-- [x] `resolveApproval(HitlAgentResponse session, List<HitlToolCallApproval> approvals)`：回填审批表（拒绝项 `reject=true`
+- [x] `appendMessage(HitlAgentSession session, HitlMessage message)`：单条便捷追加
+- [x] `resume(HitlAgentSession session)`：等价 `append(session, null)`，补 Javadoc
+- [x] `resolveApproval(HitlAgentSession session, List<HitlToolCallApproval> approvals)`：回填审批表（拒绝项 `reject=true`
   ，空列表=全部批准）后自动 `resume`
 - [x] `complete(HitlRequest request, HitlAgentContext ctx)`：`createSession + append` 一次性阻塞调用（AiService 迁移预埋）
 - [x] 移除旧 `next` 方法；原 `generate` 下沉为内部 `drive(session)`，原 `infer` 下沉为内部 `inferRound(...)`
@@ -156,7 +157,7 @@
 
 - [x] P0-4：`enableAlignToolCallResultOrder` 默认 `true`；工具事件按最终消息顺序发射
 - [x] P0-5：事件系统落地（阶段 A/C）
-- [x] P0-6：`HitlAgentResponse` 升级为单 Session 数据面 + 待投递队列 + 单飞锁
+- [x] P0-6：`HitlAgentSession` 升级为单 Session 数据面 + 待投递队列 + 单飞锁
 - [x] P1-9：`trimHeadUnpairedToolCalls` 修正删除边界（含 `trimHeadIdx`）；遇非标准消息停止推进
 - [x] P1-11：主动 RAG 仅在最后一条标准消息为 user 时检索；结果改为前置 `SystemMessage` 并发射 `echo_system_inject`
 - [x] P1-12：文档明确 `inferRound` 不承担审批门；对外统一 `append/resume` 驱动
@@ -192,12 +193,21 @@
   ；审批拒绝直接返回拒绝占位且不计入同参数失败熔断；工具任务内部异常生成错误占位（不再被误判为超时）；`drive`
   异常出口状态迁移与 `running` 复位同锁完成；单轮审批表/预执行表改为 `clear()` 清空；同步修正 plan/todo
   行数与措辞漂移并重新编译校验；配置模型环境变量后完成 `install` + `package` 回归，`chat` / `structure` 冒烟均通过
-- [x] 2026-12-14 历史归档（ops openai summaryHistory 语义）：`HitlAgentResponse` 新增 `historyList`
+- [x] 2026-12-14 历史归档（ops openai summaryHistory 语义）：`HitlAgentSession` 新增 `historyList`
   及 `historyMessages()`/`historyList()`；`AiMessage` 新增 `copy()`
   接口方法，`UserMessage`/`SystemMessage`/`AssistantMessage`/`ToolMessage` 各自深拷贝，`ToolCallRequest`
   新增 `copy()`；`HitlMessage` 新增 `copy()` 委托内部 `AiMessage.copy()`；`HitlHistoryCompactor`
   在截断/压缩总结及总结重组替换 `messageList` 时仅归档被丢弃的消息（按对象身份去重），保证 `historyList + messageList`
   为完整会话历史；`ensureRuntime` 归一化 `historyList`
+- [x] 2026-12-14 会话持久化：`HitlAgentSession` 新增 `sessionId` 字段与 `newSessionId()`
+  （`UUID.randomUUID().toString().replace("-", "").toLowerCase()`），`createSession` 创建时赋值；新增
+  `store/HitlAgentSessionStore` 接口（`store(HitlAgentSession)` / `load(String sessionId)`）与
+  `store/DefaultHitlAgentSessionStore` 默认文件系统实现（存储路径
+  `StdConst.RUNTIME_PERSIST_DIR/agent-sessions/{sessionId}/data.json`，UTF-8 JSON 序列化/反序列化，`sessionId`
+  白名单校验防路径穿越，写前建目录，缺失文件 `load` 返回 `null`）；同步更新 plan/framework/quickstart 文档；
+  本地验证 JSON 往返（消息/工具调用/历史归档/计数/映射）、默认路径生成与非法 `sessionId` 拦截均通过
+- [x] 2026-12-14 正式化调整：`HitlAgentResponse` 重命名为 `HitlAgentSession`；`DefaultHitlAgentSessionStore` 使用
+  Lombok `@Getter` 移除手写 getter；模块文档统一迁至 `docs/`（`plan.md` / `framework.md` / `quickstart.md` / `todo.md`）
 
 ---
 
@@ -227,6 +237,6 @@
 - [-] 流式输出（打字机 / `AiStreamModel` 探测）
 - [-] 多模态输入与工具多模态/特殊返回类型扩展点
 - [-] 工具异步任务扩展点
-- [-] 状态外置持久化（前端维持 / 后端维持双通道存储抽象）
+- [-] 前端维持 / 后端维持双通道适配（基座已提供 `HitlAgentSessionStore` 抽象与 `DefaultHitlAgentSessionStore`
+  文件持久化，见阶段 E 记录）
 - [-] 标签过滤链、工具拦截器、中断开关（D8 明确不做）
-- [-] `HitlAgentResponse` 重命名为 `AgentSession`（后续再评估，D1）

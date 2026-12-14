@@ -11,15 +11,12 @@ import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
 import lombok.ToString;
 
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /**
- * HitlAgent 单 Session 数据面（职责即 AgentSession，类名暂保持）
+ * HitlAgent 单会话数据面（Session）
  * <p>
  * 承载单次会话的全量历史消息、工具快照、控制面引用、运行状态、
  * 运行态计数/审批/预执行/回收/结构化结果、待投递队列、单飞控制与事件消费者接线。
@@ -33,10 +30,15 @@ import java.util.function.Consumer;
  */
 @Data
 @NoArgsConstructor
-public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
+public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
 
     // ///////////////////////////////////////////////
     // 基础数据
+
+    /**
+     * 会话唯一标识（createSession 创建时生成，32 位小写无连字符 UUID；也是持久化存储的索引键）
+     */
+    protected String sessionId;
 
     /**
      * 会话全量历史消息（含 user / system / assistant / tool / summary 及插话）
@@ -203,6 +205,13 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
     }
 
     /**
+     * 生成新的会话标识：32 位小写无连字符 UUID
+     */
+    public static String newSessionId() {
+        return UUID.randomUUID().toString().replace("-", "").toLowerCase();
+    }
+
+    /**
      * 获取最后一条历史消息（跳过 null）
      */
     public HitlMessage last() {
@@ -265,7 +274,7 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
     /**
      * 注册事件消费者（返回当前会话便于链式）
      */
-    public HitlAgentResponse onEvent(Consumer<HitlAgentEvent> consumer) {
+    public HitlAgentSession onEvent(Consumer<HitlAgentEvent> consumer) {
         if (consumer == null) {
             return this;
         }
@@ -276,7 +285,7 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
     /**
      * 移除事件消费者（返回当前会话便于链式）
      */
-    public HitlAgentResponse offEvent(Consumer<HitlAgentEvent> consumer) {
+    public HitlAgentSession offEvent(Consumer<HitlAgentEvent> consumer) {
         if (consumer == null) {
             return this;
         }

@@ -2,7 +2,7 @@ package i2f.ai.std.agent.hitl.internal;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentResponse;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
@@ -58,14 +58,14 @@ public class HitlContextInjector {
     /**
      * 向模型请求注入技能、工具、主动 RAG 上下文，并发射对应回显事件
      */
-    public void inject(HitlAgentResponse session, AiRequest modelReq) {
+    public void inject(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
         injectSkills(session, modelReq);
         injectTools(session, modelReq);
         injectPositiveRag(session, modelReq);
     }
 
-    protected void injectSkills(HitlAgentResponse session, AiRequest modelReq) {
+    protected void injectSkills(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
         SkillsTools skillsTools = agent.getSkillsTools();
         if (!ctx.isEnableSkills() || !ctx.isEnableTools() || skillsTools == null) {
@@ -84,7 +84,7 @@ public class HitlContextInjector {
         }
     }
 
-    protected void injectTools(HitlAgentResponse session, AiRequest modelReq) {
+    protected void injectTools(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
         if (!ctx.isEnableTools()) {
             return;
@@ -149,7 +149,7 @@ public class HitlContextInjector {
         return new ArrayList<>(merged.values());
     }
 
-    protected void injectPositiveRag(HitlAgentResponse session, AiRequest modelReq) {
+    protected void injectPositiveRag(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
         RagWorker ragWorker = agent.getRagWorker();
         if (!ctx.isEnableRags() || !ctx.isEnablePositiveRag() || ragWorker == null) {
@@ -179,7 +179,7 @@ public class HitlContextInjector {
     /**
      * 技能语义推荐，满足条件时前置 SystemMessage 注入并发射 echo_system_inject
      */
-    protected List<String> recommendSkills(HitlAgentResponse session, AiRequest modelReq) {
+    protected List<String> recommendSkills(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
         List<String> recommendNames = new ArrayList<>();
         SkillsTools skillsTools = agent.getSkillsTools();
@@ -248,7 +248,7 @@ public class HitlContextInjector {
     /**
      * 工具 LRU 过滤与裁剪
      */
-    protected void filterTools(List<ToolDefinition> tools, HitlAgentResponse session) {
+    protected void filterTools(List<ToolDefinition> tools, HitlAgentSession session) {
         HitlAgentContext ctx = session.getContext();
         if (session.getLruToolNames() == null) {
             session.setLruToolNames(new ArrayList<>());
@@ -351,7 +351,7 @@ public class HitlContextInjector {
         return false;
     }
 
-    protected List<String> recommendTools(List<ToolDefinition> tools, HitlAgentResponse session) {
+    protected List<String> recommendTools(List<ToolDefinition> tools, HitlAgentSession session) {
         HitlAgentContext ctx = session.getContext();
         List<String> recommendNames = new ArrayList<>();
         if (!ctx.isEnableLruToolRecommend()) {

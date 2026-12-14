@@ -19,10 +19,11 @@
 
 1. **统一追加驱动**：所有外部输入经 `append` 进入待投递队列，由单飞驱动者在安全边界消费，不再区分同步/异步两套入口。
 2. **控制面与数据面分离**：配置只放在 `HitlAgentContext`
-   ；所有会话状态（消息、计数、审批表、队列、结果）统一挂在 `HitlAgentResponse`（职责即 AgentSession）。
+   ；所有会话状态（消息、计数、审批表、队列、结果）统一挂在 `HitlAgentSession`（单会话数据面）。
 3. **可观测**：统一事件对象 `HitlAgentEvent` + 简单 `Consumer` 列表，事件与状态变更严格同步有序。
-4. **可持久化预留**：除运行时接线字段（`running` / `mutex` / `eventConsumers` / `pendingMessageActionMap`）外，会话状态均为
-   POJO / List / Map，可直接序列化快照。
+4. **可持久化**：除运行时接线字段（`running` / `mutex` / `eventConsumers` / `pendingMessageActionMap`）外，会话状态均为
+   POJO / List / Map，可直接 JSON 序列化快照；提供 `HitlAgentSessionStore`
+   接口与默认文件系统实现 `DefaultHitlAgentSessionStore`。
 
 ---
 
@@ -37,8 +38,8 @@ HitlAgent（无状态引擎 / 对外门面）
 HitlAgentContext（控制面，会话创建时注入）
   └─ 配置、开关、策略、限额阈值、extraToolList、custom
 
-HitlAgentResponse（单 Session 数据面，职责即 AgentSession）
-  ├─ 历史消息 / 工具快照 / 控制面引用 / runStatus / errorMessage
+HitlAgentSession（单会话数据面）
+  ├─ 会话标识 sessionId / 历史消息 / 历史归档 historyList / 工具快照 / 控制面引用 / runStatus / errorMessage
   ├─ 运行态：推理与工具计数、lruToolNames、recycleMap、审批表、预执行表、
   │          structureResultTool / structureResult、toolCallCountMap / toolFailureCountMap
   ├─ 待投递队列：pendingMessageList + pendingMessageActionMap
@@ -48,22 +49,25 @@ HitlAgentResponse（单 Session 数据面，职责即 AgentSession）
 
 ### 2.1 包结构与职责
 
-| 文件                              | 职责                                                                                                                                |
-|---------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
-| `HitlAgent`                     | 对外门面、会话创建、统一追加/恢复/审批/一次性调用、单飞驱动循环 `drive`、ReAct 循环 `runGenerateLoop`、单轮流水线 `inferRound`、待投递队列与安全边界、结构化结果工具构造、运行时容器懒初始化            |
-| `HitlAgentContext`              | 控制面配置（开关 / 策略 / 限额 / 阈值 / extraTools / custom）                                                                                    |
-| `HitlAgentResponse`             | 单 Session 数据面（历史、运行态、队列、事件消费者与单飞锁），提供 `last()` / `structureResult()` / `pendingMessages()` / `onEvent` / `offEvent` / `fireEvent` |
-| `HitlRequest`                   | 输入请求（消息列表 + 轮次语义 `action`，含 `Action.summary` 常量）                                                                                  |
-| `HitlMessage`                   | 会话消息载体（`user` / `assistant` / `system` / `tool` 标准类型 + `summary` 扩展类型），负责与 `AiMessage` 互转                                         |
-| `HitlStructureResult`           | 结构化输出结果（`data` / `success` / `message`）                                                                                           |
-| `event/HitlAgentEvent`          | 统一事件对象（`type` / `data` / `seq` / `timestamp`）                                                                                     |
-| `event/HitlAgentEventType`      | 事件类型常量表（`echo_*` 回显类、`action_*` 控制类，保留 ops 同值命名）                                                                                  |
-| `internal/HitlEventEmitter`     | 事件构造与发射入口，统一调用 `session.fireEvent`                                                                                                |
-| `internal/HitlToolCallExecutor` | 工具调用执行：幂等跳过、审批、预执行、结构化临时工具、并行/超时、顺序对齐、单工具限额/熔断、工具事件                                                                               |
-| `internal/HitlContextInjector`  | 技能推荐与清单、工具合并/过滤/LRU 裁剪、主动 RAG 注入及系统消息事件                                                                                           |
-| `internal/HitlHistoryCompactor` | 历史截断/总结压缩、总结结果重组、`ref://` 回收、头部未配对 tool 裁剪、置顶 system 合并                                                                           |
-| `tool/*`                        | 审批模型：`HitlToolCallApproval`、`HitlToolPreCalledResult`、策略接口及 `AnyTagAllow…` / `FullAccess…` 实现                                     |
-| `tools/*`                       | 内置工具：`RecycleTools`（`ref://` 回收内容读取）、`DynamicToolLoaderTools`（动态工具发现/加载）、`RagEmbeddingCache`（推荐 embedding 缓存）                     |
+| 文件                                   | 职责                                                                                                                                                                |
+|--------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `HitlAgent`                          | 对外门面、会话创建、统一追加/恢复/审批/一次性调用、单飞驱动循环 `drive`、ReAct 循环 `runGenerateLoop`、单轮流水线 `inferRound`、待投递队列与安全边界、结构化结果工具构造、运行时容器懒初始化                                            |
+| `HitlAgentContext`                   | 控制面配置（开关 / 策略 / 限额 / 阈值 / extraTools / custom）                                                                                                                    |
+| `HitlAgentSession`                   | 单 Session 数据面（历史、运行态、队列、事件消费者与单飞锁），提供 `last()` / `structureResult()` / `pendingMessages()` / `onEvent` / `offEvent` / `fireEvent`；`createSession` 时生成 `sessionId` |
+| `HitlRequest`                        | 输入请求（消息列表 + 轮次语义 `action`，含 `Action.summary` 常量）                                                                                                                  |
+| `HitlMessage`                        | 会话消息载体（`user` / `assistant` / `system` / `tool` 标准类型 + `summary` 扩展类型），负责与 `AiMessage` 互转                                                                         |
+| `HitlStructureResult`                | 结构化输出结果（`data` / `success` / `message`）                                                                                                                           |
+| `event/HitlAgentEvent`               | 统一事件对象（`type` / `data` / `seq` / `timestamp`）                                                                                                                     |
+| `event/HitlAgentEventType`           | 事件类型常量表（`echo_*` 回显类、`action_*` 控制类，保留 ops 同值命名）                                                                                                                  |
+| `internal/HitlEventEmitter`          | 事件构造与发射入口，统一调用 `session.fireEvent`                                                                                                                                |
+| `internal/HitlToolCallExecutor`      | 工具调用执行：幂等跳过、审批、预执行、结构化临时工具、并行/超时、顺序对齐、单工具限额/熔断、工具事件                                                                                                               |
+| `internal/HitlContextInjector`       | 技能推荐与清单、工具合并/过滤/LRU 裁剪、主动 RAG 注入及系统消息事件                                                                                                                           |
+| `internal/HitlHistoryCompactor`      | 历史截断/总结压缩、总结结果重组、`ref://` 回收、头部未配对 tool 裁剪、置顶 system 合并                                                                                                           |
+| `store/HitlAgentSessionStore`        | 会话持久化存储抽象：`store(HitlAgentSession)` / `load(String sessionId)`（JSON 序列化 / 反序列化）                                                                                   |
+| `store/DefaultHitlAgentSessionStore` | 默认文件系统会话存储：`StdConst.RUNTIME_PERSIST_DIR/agent-sessions/{sessionId}/data.json`（UTF-8 JSON，sessionId 白名单校验防路径穿越）                                                   |
+| `tool/*`                             | 审批模型：`HitlToolCallApproval`、`HitlToolPreCalledResult`、策略接口及 `AnyTagAllow…` / `FullAccess…` 实现                                                                     |
+| `tools/*`                            | 内置工具：`RecycleTools`（`ref://` 回收内容读取）、`DynamicToolLoaderTools`（动态工具发现/加载）、`RagEmbeddingCache`（推荐 embedding 缓存）                                                     |
+| `docs/*`                             | 模块文档：`plan.md`（需求与实施计划）、`framework.md`（框架设计）、`quickstart.md`（快速上手）、`todo.md`（实施清单）                                                                                |
 
 ---
 
@@ -71,22 +75,22 @@ HitlAgentResponse（单 Session 数据面，职责即 AgentSession）
 
 ```java
 // 创建 Session（只初始化数据面，不触发推理）
-public HitlAgentResponse createSession(HitlRequest request, HitlAgentContext ctx)
+public HitlAgentSession createSession(HitlRequest request, HitlAgentContext ctx)
 
 // 统一追加入口：消息入待投递队列；空闲则当前线程取得单飞锁同步驱动，运行中只入队立即返回
-public HitlAgentResponse append(HitlAgentResponse session, HitlRequest append)
+public HitlAgentSession append(HitlAgentSession session, HitlRequest append)
 
 // 单条便捷追加
-public HitlAgentResponse appendMessage(HitlAgentResponse session, HitlMessage message)
+public HitlAgentSession appendMessage(HitlAgentSession session, HitlMessage message)
 
 // 恢复驱动，等价于 append(session, null)
-public HitlAgentResponse resume(HitlAgentResponse session)
+public HitlAgentSession resume(HitlAgentSession session)
 
 // 审批回填后自动 resume
-public HitlAgentResponse resolveApproval(HitlAgentResponse session, List<HitlToolCallApproval> approvals)
+public HitlAgentSession resolveApproval(HitlAgentSession session, List<HitlToolCallApproval> approvals)
 
 // 一次性阻塞调用：createSession + append；无有效消息时只初始化会话
-public HitlAgentResponse complete(HitlRequest request, HitlAgentContext ctx)
+public HitlAgentSession complete(HitlRequest request, HitlAgentContext ctx)
 ```
 
 ### 3.1 驱动模型：统一追加 + 单飞
@@ -294,7 +298,7 @@ id，命中 assistant 停止）：
 
 ## 10. 运行状态与恢复契约
 
-`HitlAgentResponse.RunStatus`：
+`HitlAgentSession.RunStatus`：
 
 | 状态             | 含义            | 外部动作与恢复方式                                                                             |
 |----------------|---------------|---------------------------------------------------------------------------------------|
@@ -341,15 +345,34 @@ id，命中 assistant 停止）：
 
 ---
 
-## 12. 持久化与外置状态演进
+## 12. 持久化与外置状态
 
-- 会话全内存运行；除 `transient` 字段外，`HitlAgentResponse` 全部字段为 POJO / List / Map，可直接 JSON 序列化往返。
-- 快照恢复后直接调用 `append` / `resume` 即可继续驱动：`ensureRuntime`
-  会补齐 `CopyOnWriteArrayList`（`messageList` / `historyList` / `toolList` / `pendingMessageList`）、`ConcurrentHashMap`（`recycleMap`
-  ，过滤 null key/value、计数表）并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`
-  ；事件消费者需要外部重新 `onEvent` 注册。
-- 注意：`pendingMessageActionMap` 为 transient，未投递消息与 action 的关联不会随快照保留；`running` 也不会随快照保留。
-- 后续前端维持（客户端快照）/ 后端维持（服务端存储）双通道可统一落到同一份数据面快照，后续再提取 `HitlSessionStore` 等抽象。
+- **会话标识**：`createSession` 创建 Session
+  时生成 `sessionId`（`UUID.randomUUID().toString().replace("-", "").toLowerCase()`，32
+  位小写无连字符），作为持久化存储的索引键；手工构造或旧快照缺失时由默认存储在 `store` / `load` 时补齐。
+- **存储契约**：`i2f.ai.std.agent.hitl.store.HitlAgentSessionStore`
+    - `void store(HitlAgentSession session)`：将 `HitlAgentSession` 整体 JSON 序列化保存；
+    - `HitlAgentSession load(String sessionId)`：按会话标识 JSON 反序列化恢复，不存在时返回 `null`。
+- **默认实现**：`i2f.ai.std.agent.hitl.store.DefaultHitlAgentSessionStore`
+    - 默认根目录：`StdConst.RUNTIME_PERSIST_DIR + "/agent-sessions"`；会话文件：`{根目录}/{sessionId}/data.json`（UTF-8
+      JSON，覆盖写入，写前创建目录）；
+    - 支持自定义根目录（`new DefaultHitlAgentSessionStore(File baseDir)`）与自定义 `IJsonSerializer`；
+    - `sessionId` 白名单校验 `[A-Za-z0-9_-]+`，防止路径穿越；IO / 反序列化异常包装为 `IllegalStateException`
+      （含 `sessionId` 与文件路径）。
+- **恢复使用**：`HitlAgentSession restored = store.load(sessionId);`
+  后可直接调用 `agent.append` / `resume` / `resolveApproval`：
+    - `ensureRuntime` 会补齐 `CopyOnWriteArrayList`（`messageList` / `historyList` / `toolList` / `pendingMessageList`）、
+      `ConcurrentHashMap`（`recycleMap`，过滤 null
+      key/value、计数表）并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`；
+    - 事件消费者需要外部重新 `onEvent` 注册。
+- **不随快照恢复的内容**：
+    - transient 运行时接线：`pendingMessageActionMap`（未投递消息与 action 的关联）、`running`、`mutex`、`eventConsumers`；
+    - `ToolRawDefinition` 的 transient 绑定：`bindMethod` / `bindClass` / `bindTarget`
+      （结构化临时工具在需要时按 `structureResultType` 自动重建）；
+    - 控制面接口 / Class 类型字段（`toolCallApprovalStrategy`、`extraToolList`、`structureResultType`、`custom` 等）无法由
+      JSON 多态还原，恢复后如需使用应由使用方重新注入配置；`toolList` 为接口列表快照，恢复后可为空，下一轮推理会重新填充。
+- **自定义存储**：使用方按自己的存储方案（数据库 / Redis / 对象存储等）实现 `HitlAgentSessionStore`
+  即可接入持久化与恢复；快照字段为 `HitlAgentSession` 全部非 transient 字段。
 
 ---
 

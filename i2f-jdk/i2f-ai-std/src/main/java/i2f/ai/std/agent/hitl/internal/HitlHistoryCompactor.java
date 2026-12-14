@@ -2,7 +2,7 @@ package i2f.ai.std.agent.hitl.internal;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentResponse;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
@@ -54,7 +54,7 @@ public class HitlHistoryCompactor {
      *
      * @return true 表示发生了截断或压缩，调用方应继续下一轮推理
      */
-    public boolean truncateOrCompressMessageList(HitlAgentResponse session) {
+    public boolean truncateOrCompressMessageList(HitlAgentSession session) {
         HitlAgentContext ctx = session.getContext();
         if (!ctx.isEnableTruncateHistory()) {
             return false;
@@ -120,7 +120,7 @@ public class HitlHistoryCompactor {
      * 归档被丢弃的历史消息：将旧列表中未保留在新列表中的消息（按对象身份判定）深拷贝追加到 session.historyList，
      * 保证 historyList + messageList 组成完整会话历史，且后续仍保留在 messageList 中的消息不会重复归档
      */
-    protected void archiveDiscardedHistory(HitlAgentResponse session,
+    protected void archiveDiscardedHistory(HitlAgentSession session,
                                            List<HitlMessage> beforeList,
                                            List<HitlMessage> afterList) {
         if (session == null || beforeList == null || beforeList.isEmpty()) {
@@ -239,7 +239,7 @@ public class HitlHistoryCompactor {
      *
      * @return true 表示总结结果已就绪并完成消息重组
      */
-    public boolean resolvedSummaryResult(HitlAgentResponse session) {
+    public boolean resolvedSummaryResult(HitlAgentSession session) {
         List<HitlMessage> messageList = session.getMessageList();
         if (messageList == null || messageList.isEmpty()) {
             return false;
@@ -415,7 +415,7 @@ public class HitlHistoryCompactor {
      * <p>
      * 回收映射存储在 Session 数据面，回收后若映射非空或发生变化则发射 echo_recycle_map。
      */
-    public void recycleToolMessage(HitlAgentResponse session, AiRequest modelReq) {
+    public void recycleToolMessage(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
         if (!ctx.isEnableRecycleToolMessage() && !ctx.isEnableRecycleToolArgument()) {
             return;

@@ -2,7 +2,7 @@ package i2f.ai.std.agent.hitl.test;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentResponse;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.HitlRequest;
 import i2f.ai.std.agent.hitl.HitlStructureResult;
@@ -39,15 +39,15 @@ public class HitlSmokeTest {
         System.exit(0);
     }
 
-    protected static HitlAgentResponse newSession(HitlAgent agent, String systemPrompt, HitlAgentContext ctx) {
-        HitlAgentResponse resp = agent.createSession(new HitlRequest().system(systemPrompt), ctx);
+    protected static HitlAgentSession newSession(HitlAgent agent, String systemPrompt, HitlAgentContext ctx) {
+        HitlAgentSession resp = agent.createSession(new HitlRequest().system(systemPrompt), ctx);
         resp.onEvent(event -> HitlTestLog.event(event));
         return resp;
     }
 
-    protected static void resolveApprovalAll(HitlAgent agent, HitlAgentResponse resp) {
+    protected static void resolveApprovalAll(HitlAgent agent, HitlAgentSession resp) {
         int guard = 0;
-        while (HitlAgentResponse.RunStatus.approval.equals(resp.getRunStatus()) && guard++ < 5) {
+        while (HitlAgentSession.RunStatus.approval.equals(resp.getRunStatus()) && guard++ < 5) {
             System.out.println("resolveApproval: approve all, round=" + guard);
             agent.resolveApproval(resp, null);
         }
@@ -55,13 +55,13 @@ public class HitlSmokeTest {
 
     protected static void runChat(HitlAgent agent) {
         HitlAgentContext ctx = new HitlAgentContext();
-        HitlAgentResponse resp = newSession(agent, "你是一个简洁的助手，回答尽量简短。", ctx);
+        HitlAgentSession resp = newSession(agent, "你是一个简洁的助手，回答尽量简短。", ctx);
 
         agent.append(resp, new HitlRequest().user("现在几点了？请调用工具获取当前时间，然后用一句话告诉我。"));
         resolveApprovalAll(agent, resp);
         printResult(agent, resp, "turn-1");
 
-        if (HitlAgentResponse.RunStatus.finish.equals(resp.getRunStatus())) {
+        if (HitlAgentSession.RunStatus.finish.equals(resp.getRunStatus())) {
             agent.append(resp, new HitlRequest().user("回复：收到"));
             resolveApprovalAll(agent, resp);
             printResult(agent, resp, "turn-2");
@@ -74,7 +74,7 @@ public class HitlSmokeTest {
         ctx.setStructureResultType(DateVo.class);
         ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
 
-        HitlAgentResponse resp = newSession(agent, "你是一个简洁的助手。", ctx);
+        HitlAgentSession resp = newSession(agent, "你是一个简洁的助手。", ctx);
         agent.append(resp, new HitlRequest().user("现在几点了？"));
         resolveApprovalAll(agent, resp);
 
@@ -84,7 +84,7 @@ public class HitlSmokeTest {
         System.out.println(agent.getJsonSerializer().serialize(obj));
     }
 
-    protected static void printResult(HitlAgent agent, HitlAgentResponse resp, String tag) {
+    protected static void printResult(HitlAgent agent, HitlAgentSession resp, String tag) {
         System.out.println("========== " + tag + " ==========");
         System.out.println("runStatus=" + resp.getRunStatus());
         if (resp.getErrorMessage() != null) {

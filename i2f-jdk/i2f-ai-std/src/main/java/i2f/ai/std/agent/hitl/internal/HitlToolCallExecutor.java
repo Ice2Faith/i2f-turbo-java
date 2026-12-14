@@ -2,7 +2,7 @@ package i2f.ai.std.agent.hitl.internal;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentResponse;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
@@ -45,7 +45,7 @@ public class HitlToolCallExecutor {
     /**
      * 执行工具调用并将结果回填至 session 与 modelReq
      */
-    public void execute(HitlAgentResponse session, AiRequest modelReq) {
+    public void execute(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
 
         // 从尾部向前扫描：收集已执行的 tool 消息，定位最近一条 assistant 消息
@@ -140,7 +140,7 @@ public class HitlToolCallExecutor {
     /**
      * 预处理：LRU 使用序更新、全局工具调用次数限制判定（避免并行任务执行期间并发修改审批表）
      */
-    protected void prepareCalls(HitlAgentResponse session, List<ToolCallRequest> callList) {
+    protected void prepareCalls(HitlAgentSession session, List<ToolCallRequest> callList) {
         HitlAgentContext ctx = session.getContext();
         for (ToolCallRequest callRequest : callList) {
             if (callRequest == null) {
@@ -176,7 +176,7 @@ public class HitlToolCallExecutor {
     /**
      * 构建单个工具调用任务
      */
-    protected Runnable buildToolTask(HitlAgentResponse session,
+    protected Runnable buildToolTask(HitlAgentSession session,
                                      ToolCallRequest callRequest,
                                      Map<String, ToolMessage> passedToolCallIdMap,
                                      Map<String, Object> contextMap,
@@ -220,7 +220,7 @@ public class HitlToolCallExecutor {
     /**
      * 执行单次工具调用（审批判定、预执行结果、结构化临时工具、内部工具代理、限额与失败熔断）
      */
-    protected Object executeCall(HitlAgentResponse session, ToolCallRequest callRequest) {
+    protected Object executeCall(HitlAgentSession session, ToolCallRequest callRequest) {
         HitlAgentContext ctx = session.getContext();
         boolean structureCall = isStructureResultCall(session, callRequest);
 
@@ -288,7 +288,7 @@ public class HitlToolCallExecutor {
     /**
      * 审批表判定：命中拒绝项返回拒绝原因文本（无原因时为空串），否则返回 null
      */
-    protected String checkApproval(HitlAgentResponse session, ToolCallRequest callRequest) {
+    protected String checkApproval(HitlAgentSession session, ToolCallRequest callRequest) {
         List<HitlToolCallApproval> callApprovalList = session.getToolCallApprovalList();
         if (callApprovalList == null || callApprovalList.isEmpty()) {
             return null;
@@ -320,7 +320,7 @@ public class HitlToolCallExecutor {
     /**
      * 单工具限额校验：同工具同参数失败次数熔断与单工具调用次数上限（超限返回占位错误文本），并递增调用计数
      */
-    protected String checkSingleToolLimits(HitlAgentResponse session, HitlAgentContext ctx, ToolCallRequest callRequest) {
+    protected String checkSingleToolLimits(HitlAgentSession session, HitlAgentContext ctx, ToolCallRequest callRequest) {
         String toolName = callRequest.getName();
         if (toolName == null) {
             toolName = "";
@@ -347,7 +347,7 @@ public class HitlToolCallExecutor {
         return null;
     }
 
-    protected void incrementFailure(HitlAgentResponse session, ToolCallRequest callRequest) {
+    protected void incrementFailure(HitlAgentSession session, ToolCallRequest callRequest) {
         String toolName = callRequest.getName();
         if (toolName == null) {
             toolName = "";
@@ -360,7 +360,7 @@ public class HitlToolCallExecutor {
         return toolName + "##" + (arguments == null ? "" : arguments);
     }
 
-    protected boolean isStructureResultCall(HitlAgentResponse session, ToolCallRequest callRequest) {
+    protected boolean isStructureResultCall(HitlAgentSession session, ToolCallRequest callRequest) {
         ToolRawDefinition tool = session.getStructureResultTool();
         if (tool == null || tool.getName() == null || callRequest.getName() == null) {
             return false;
@@ -368,7 +368,7 @@ public class HitlToolCallExecutor {
         return tool.getName().equals(callRequest.getName());
     }
 
-    protected List<String> ensureLruToolNames(HitlAgentResponse session) {
+    protected List<String> ensureLruToolNames(HitlAgentSession session) {
         if (session.getLruToolNames() == null) {
             session.setLruToolNames(new ArrayList<>());
         }
@@ -387,7 +387,7 @@ public class HitlToolCallExecutor {
     /**
      * 将工具结果回填到 modelReq 与 session 历史，并按最终消息顺序发射 echo_tool / tool 事件
      */
-    protected void appendToolMessages(HitlAgentResponse session,
+    protected void appendToolMessages(HitlAgentSession session,
                                       AiRequest modelReq,
                                       List<ToolCallRequest> callList,
                                       Map<String, ToolMessage> passedToolCallIdMap,
@@ -424,7 +424,7 @@ public class HitlToolCallExecutor {
     /**
      * 移除之前已存在于末尾的工具结果（使用重建列表方式，兼容 CopyOnWriteArrayList）
      */
-    protected void removePrePassedToolMessages(HitlAgentResponse session, AiRequest modelReq, Set<String> prePassedCallIds) {
+    protected void removePrePassedToolMessages(HitlAgentSession session, AiRequest modelReq, Set<String> prePassedCallIds) {
         if (prePassedCallIds == null || prePassedCallIds.isEmpty()) {
             return;
         }
@@ -457,7 +457,7 @@ public class HitlToolCallExecutor {
         session.setMessageList(new CopyOnWriteArrayList<>(filteredHistory));
     }
 
-    protected void appendToolResult(HitlAgentResponse session, AiRequest modelReq, ToolMessage toolMsg, boolean prePassed) {
+    protected void appendToolResult(HitlAgentSession session, AiRequest modelReq, ToolMessage toolMsg, boolean prePassed) {
         modelReq.getMessageList().add(toolMsg);
         HitlMessage hitlToolMsg = HitlMessage.fromAiMessage(toolMsg);
         session.getMessageList().add(hitlToolMsg);

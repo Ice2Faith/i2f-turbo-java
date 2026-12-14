@@ -22,7 +22,7 @@
 ```java
 import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentResponse;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlRequest;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
@@ -129,7 +129,7 @@ addBean("dynamicToolLoaderTools",new DynamicToolLoaderTools(toolManager));
 
 ```java
 // 创建 Session：只初始化数据面，不触发推理
-HitlAgentResponse session = agent.createSession(
+HitlAgentSession session = agent.createSession(
         new HitlRequest().system("你是一个简洁的助手，回答尽量简短。"),
         new HitlAgentContext()
 );
@@ -172,6 +172,7 @@ text());
 要点：
 
 - `createSession` 的 `request` 可以携带初始 system/user 历史与 `action`；`ctx` 为 `null` 时使用默认配置。
+- `createSession` 会生成会话标识 `session.getSessionId()`（32 位小写无连字符 UUID），可用于持久化存储与恢复（见 §12）。
 - `append` 是阻塞的：空闲时由调用线程完成整个驱动过程，返回时 `runStatus` 为 `finish`、暂停状态或终止状态。
 -
 事件里常用的有：`echo_progress`、`echo_interject`、`definition_tool`、`echo_dynamic_tool`、`echo_lru_tools`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
@@ -183,7 +184,7 @@ text());
 `runStatus=finish` 后继续追加即可开启下一轮：
 
 ```java
-if(HitlAgentResponse.RunStatus.finish.equals(session.getRunStatus())){
+if(HitlAgentSession.RunStatus.finish.equals(session.getRunStatus())){
         agent.
 
 append(session, new HitlRequest().
@@ -284,14 +285,14 @@ setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy()); // �
 ```java
 while(true){
 String status = session.getRunStatus();
-    if(HitlAgentResponse.RunStatus.approval.
+    if(HitlAgentSession.RunStatus.approval.
 
 equals(status)){
         // 处理审批（见上节），然后 resolveApproval
         agent.
 
 resolveApproval(session, null); // 示例：全部批准
-    }else if(HitlAgentResponse.RunStatus.summary_done.
+    }else if(HitlAgentSession.RunStatus.summary_done.
 
 equals(status)){
         // 打印/归档总结：最后一条 assistant 消息即总结内容；此时 messageList 已替换为压缩后的装配结果
@@ -340,7 +341,7 @@ ctx.
 
 setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
 
-HitlAgentResponse session = agent.createSession(new HitlRequest().system("你是一个简洁的助手。"), ctx);
+HitlAgentSession session = agent.createSession(new HitlRequest().system("你是一个简洁的助手。"), ctx);
 agent.
 
 append(session, new HitlRequest().
@@ -348,7 +349,7 @@ append(session, new HitlRequest().
 user("现在几点了？"));
 
 // 若过程中有工具审批暂停，循环放行
-        while(HitlAgentResponse.RunStatus.approval.
+        while(HitlAgentSession.RunStatus.approval.
 
 equals(session.getRunStatus())){
         agent.
@@ -378,13 +379,13 @@ serialize(result));
 适合后端自动化或无状态调用场景，等价于 `createSession + append`：
 
 ```java
-HitlAgentResponse session = agent.complete(
+HitlAgentSession session = agent.complete(
         new HitlRequest().user("用一句话说明什么是 ReAct"),
         new HitlAgentContext()
 );
 
 // 若需要审批，会话会停在 approval，同样返回
-while(HitlAgentResponse.RunStatus.approval.
+while(HitlAgentSession.RunStatus.approval.
 
 equals(session.getRunStatus())){
         agent.
@@ -481,10 +482,10 @@ equals(type)){
 ```java
 import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentResponse;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.tool.ToolCallContextHolder;
 
-HitlAgentResponse session = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_SESSION);
+HitlAgentSession session = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_SESSION);
 HitlAgentContext ctx = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_CTX);
 ```
 
@@ -495,7 +496,48 @@ HitlAgentContext ctx = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_CTX);
 
 ---
 
-## 12. 运行独立测试工程
+## 12. 会话持久化（可选）
+
+基座提供会话持久化抽象 `HitlAgentSessionStore`（`i2f.ai.std.agent.hitl.store`）与默认文件系统实现
+`DefaultHitlAgentSessionStore`，可直接将 `HitlAgentSession` 做 JSON 序列化保存 / 反序列化恢复：
+
+```java
+import i2f.ai.std.agent.hitl.store.DefaultHitlAgentSessionStore;
+import i2f.ai.std.agent.hitl.store.HitlAgentSessionStore;
+
+// 创建会话后即可获得 sessionId
+HitlAgentSession session = agent.createSession(new HitlRequest().user("你好"), new HitlAgentContext());
+String sessionId = session.getSessionId();
+
+// 默认写入 StdConst.RUNTIME_PERSIST_DIR/agent-sessions/{sessionId}/data.json
+HitlAgentSessionStore store = new DefaultHitlAgentSessionStore();
+store.store(session);
+
+// 后续（可在另一个进程）按 sessionId 恢复后继续驱动
+HitlAgentSession restored = store.load(sessionId); // 不存在时返回 null
+if (restored != null) {
+    agent.append(restored, new HitlRequest().user("继续刚才的话题"));
+}
+```
+
+说明：
+
+- 默认路径：`runtime/persist/agent-sessions/{sessionId}/data.json`（相对当前工作目录，UTF-8 JSON）；可用
+  `new DefaultHitlAgentSessionStore(new File(customDir))` 指定根目录，或注入自定义 `IJsonSerializer`。
+- `store(session)` 覆盖写入；`sessionId` 为空时自动生成并回填；`sessionId` 仅允许 `[A-Za-z0-9_-]`，非法值抛
+  `IllegalArgumentException`（防路径穿越）。`load` 读取失败的 IO / 反序列化异常包装为 `IllegalStateException`。
+- 恢复后可直接调用 `agent.append` / `resume` / `resolveApproval`：`ensureRuntime` 会补齐 `CopyOnWriteArrayList` /
+  `ConcurrentHashMap` 容器并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`（事件消费者需重新 `onEvent`
+  注册）。
+- 不随快照保留：`running` / `mutex` / `eventConsumers` / `pendingMessageActionMap`、`ToolRawDefinition` 的绑定字段，
+  以及控制面中的接口/Class 字段（`toolCallApprovalStrategy`、`extraToolList`、`structureResultType`、`custom` 等），
+  恢复后如需这些能力请由使用方重新注入配置；`toolList` 快照为接口列表，恢复后可为空，下一轮推理会重新填充。
+- 自定义存储：实现 `HitlAgentSessionStore` 的 `store(HitlAgentSession)` 与 `load(String sessionId)`
+  即可按自己的方案（数据库 / Redis / 对象存储等）接入持久化与恢复。
+
+---
+
+## 13. 运行独立测试工程
 
 仓库已提供独立冒烟工程 `i2f-tools/i2f-tools-hitl-test`（依赖环境变量 `DASHSCOPE_OPENAI_URL`、`DASHSCOPE_API_KEY`
 ），可直接体验完整流程：
@@ -520,7 +562,7 @@ java -Dfile.encoding=UTF-8 -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-h
 
 ---
 
-## 13. 常见问题
+## 14. 常见问题
 
 1. **调用 `append` 后进程无法退出**：默认 `toolPool` 使用非 daemon 线程；进程结束前 `agent.getToolPool().shutdown()`
    或自定义线程池。
