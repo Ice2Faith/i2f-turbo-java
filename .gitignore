@@ -42,3 +42,22 @@
 
 !resources/assets/**
 !resources/bundles/**
+
+## project temp file
+/h9
+/models
+/opencv
+/output
+/runtime
+/skills
+/swl
+/target
+/testing
+/trained
+/webdriver
+/xxj-job
+/xxl-job
+/*.txt
+/*.jpg
+/*.jpeg
+/*.png

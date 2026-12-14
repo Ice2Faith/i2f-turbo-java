@@ -1,7 +1,7 @@
 package i2f.ai.std.agent.hitl.tools;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentContext;
+import i2f.ai.std.agent.hitl.HitlAgentResponse;
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolCallContextHolder;
@@ -105,9 +105,10 @@ public class RecycleTools {
             String ref
     ) {
         String content = null;
-        HitlAgentContext req = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_CTX);
-        if (req != null) {
-            Map<String, String> recycleMap = req.getRecycleMap();
+        // 回收映射已迁到单 Session 数据面
+        HitlAgentResponse session = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_SESSION);
+        if (session != null) {
+            Map<String, String> recycleMap = session.getRecycleMap();
             if (recycleMap != null) {
                 content = recycleMap.get(ref);
             }

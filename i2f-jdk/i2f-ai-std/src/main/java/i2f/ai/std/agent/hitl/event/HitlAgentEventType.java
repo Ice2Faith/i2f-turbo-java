@@ -1,0 +1,120 @@
+package i2f.ai.std.agent.hitl.event;
+
+/**
+ * HitlAgent 事件类型常量
+ * <p>
+ * 命名规则：
+ * <ul>
+ *     <li>回显类：{@code echo_} 前缀</li>
+ *     <li>控制类：{@code action_} 前缀</li>
+ *     <li>既有 ops 协议已使用的事件值原样保留，但本模块不依赖 ops 任何类型</li>
+ * </ul>
+ *
+ * @author Ice2Faith
+ * @date 2026/12/14
+ * @desc 事件类型常量表
+ */
+public interface HitlAgentEventType {
+
+    // ///////////////////////////////////////////////
+    // 回显类事件（echo_）
+
+    /**
+     * 驱动阶段进度文本，data = String
+     */
+    String ECHO_PROGRESS = "echo_progress";
+
+    /**
+     * 系统消息动态注入（技能推荐 / 主动 RAG 等），data = HitlMessage(type=system)
+     */
+    String ECHO_SYSTEM_INJECT = "echo_system_inject";
+
+    /**
+     * 技能清单注入 modelReq，data = HitlMessage(type=system)
+     */
+    String ECHO_SKILL = "echo_skill";
+
+    /**
+     * LRU 动态工具 SYSTEM_PROMPT 注入，data = HitlMessage(type=system)
+     */
+    String ECHO_DYNAMIC_TOOL = "echo_dynamic_tool";
+
+    /**
+     * LRU 裁剪完成后的保留工具名列表，data = List&lt;String&gt;
+     */
+    String ECHO_LRU_TOOLS = "echo_lru_tools";
+
+    /**
+     * 本轮暴露给模型的一个工具定义（逐个发射），data = ToolDefinition
+     */
+    String DEFINITION_TOOL = "definition_tool";
+
+    /**
+     * assistant 消息携带 tool_calls 时逐个发射，data = ToolCallRequest
+     */
+    String REQUEST_TOOL = "request_tool";
+
+    /**
+     * 一次工具调用结果回填历史时（含拒绝/超时/异常/限额占位），data = HitlMessage(type=tool)
+     */
+    String ECHO_TOOL = "echo_tool";
+
+    /**
+     * tool 消息进入 messageList 时，data = HitlMessage(type=tool)
+     */
+    String TOOL = "tool";
+
+    /**
+     * 模型返回的 assistant 消息进入历史时，data = HitlMessage(type=assistant)
+     */
+    String ASSISTANT = "assistant";
+
+    /**
+     * 待投递队列中的消息在安全边界写入历史之前发射（先回显后入列），data = HitlMessage
+     */
+    String ECHO_INTERJECT = "echo_interject";
+
+    /**
+     * 历史回收阶段 recycleMap 发生变化后发射，data = Map&lt;String, String&gt;
+     */
+    String ECHO_RECYCLE_MAP = "echo_recycle_map";
+
+    /**
+     * 模型调用前回显请求载荷（ctx.enableEchoRequestPayload=true 时），data = AiRequest
+     */
+    String ECHO_REQUEST_PAYLOAD = "echo_request_payload";
+
+    /**
+     * 驱动 / 推理异常，data = String（异常类 + 消息）
+     */
+    String ECHO_ERROR = "echo_error";
+
+    /**
+     * 预留：消耗统计，当前 AiModel / AssistantMessage 无 usage 字段，暂不发射
+     */
+    String ECHO_USAGE = "echo_usage";
+
+    // ///////////////////////////////////////////////
+    // 控制类事件（action_）
+
+    /**
+     * runStatus 变更，data = String（新的状态值，见 HitlAgentResponse.RunStatus）
+     */
+    String ACTION_RUN_STATUS = "action_run_status";
+
+    /**
+     * 本轮存在需要审批的工具调用，会话在 approval 暂停
+     * <p>
+     * data = Map&lt;String, Object&gt;：
+     * <ul>
+     *     <li>toolCalls = List&lt;ToolCallRequest&gt;</li>
+     *     <li>approvals = List&lt;HitlToolCallApproval&gt;（预置表：需审批 reject=true，无需审批 reject=false）</li>
+     * </ul>
+     */
+    String ACTION_APPROVAL_REQUIRED = "action_approval_required";
+
+    /**
+     * 总结轮完成，会话在 summary_done 暂停，data = HitlMessage(type=assistant，总结消息)
+     */
+    String ACTION_SUMMARY_DONE = "action_summary_done";
+}

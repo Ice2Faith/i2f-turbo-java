@@ -20,6 +20,18 @@ import java.util.List;
 public class HitlRequest implements BaseMutator<HitlRequest> {
     protected List<HitlMessage> messageList = new ArrayList<>();
 
+    /**
+     * 轮次语义 action，投递时写入 Session 的 activeAction
+     */
+    protected String action;
+
+    public static interface Action {
+        /**
+         * 会话总结轮：本轮及其后的工具续跑轮独占，不投递插话，finish 后释放
+         */
+        String summary = "summary";
+    }
+
     public HitlRequest add(HitlMessage msg) {
         messageList.add(msg);
         return this;

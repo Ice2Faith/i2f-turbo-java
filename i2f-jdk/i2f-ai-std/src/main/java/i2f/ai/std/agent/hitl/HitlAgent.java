@@ -1,33 +1,26 @@
 package i2f.ai.std.agent.hitl;
 
+import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.hitl.internal.HitlContextInjector;
+import i2f.ai.std.agent.hitl.internal.HitlEventEmitter;
+import i2f.ai.std.agent.hitl.internal.HitlHistoryCompactor;
+import i2f.ai.std.agent.hitl.internal.HitlToolCallExecutor;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
-import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.agent.hitl.tool.impl.AnyTagAllowHitlToolCallApprovalStrategy;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
-import i2f.ai.std.model.message.impl.SystemMessage;
-import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
-import i2f.ai.std.rag.RagEmbedding;
-import i2f.ai.std.rag.RagTools;
 import i2f.ai.std.rag.RagWorker;
-import i2f.ai.std.rag.data.RagSearchResultItem;
-import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
-import i2f.ai.std.skill.SkillDefinition;
-import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.ToolRawDefinition;
-import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.schema.JsonSchema;
 import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
@@ -46,16 +39,27 @@ import java.lang.reflect.Type;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 
 /**
+ * HitlAgent 通用 Agent 底座（无状态引擎 / 对外门面）
+ * <p>
+ * 三层模型：
+ * <ul>
+ *     <li>{@link HitlAgentContext} 控制面：配置 / 开关 / 策略 / 限额阈值（会话创建时注入）</li>
+ *     <li>{@link HitlAgentResponse} 单 Session 数据面：历史消息、运行态、待投递队列、事件消费</li>
+ *     <li>{@link HitlAgent} 引擎：统一追加驱动、单飞锁、ReAct 循环与协作组件编排</li>
+ * </ul>
+ * 公开入口：{@link #createSession}、{@link #append}、{@link #appendMessage}、{@link #resume}、{@link #resolveApproval}、{@link #complete}。
+ * 所有输入统一经待投递队列在安全边界投递，驱动循环只由单飞持有者执行。
+ *
  * @author Ice2Faith
  * @date 2026/12/7 10:00
- * @desc
+ * @desc 通用 Agent 底座
  */
 @Data
 @NoArgsConstructor
 public class HitlAgent implements BaseMutator<HitlAgent> {
+
     protected AiModel model;
     protected ToolManager toolManager;
     protected RagWorker ragWorker;
@@ -64,7 +68,11 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     protected ExecutorService toolPool = createPool(Runtime.getRuntime().availableProcessors() * 2 + 2,
             Runtime.getRuntime().availableProcessors() * 4 + 2,
             512);
-    protected RagEmbeddingCache embeddingCache = new RagEmbeddingCache("dynamic-recommend").run();
+
+    /**
+     * 语义推荐 embedding 缓存：可外部注入；为 null 时使用懒创建进程级共享单例（不启动后台刷盘线程）
+     */
+    protected RagEmbeddingCache embeddingCache;
 
     public static ExecutorService createPool(int coreSize, int maxSize, int queueSize) {
         return new ThreadPoolExecutor(coreSize, maxSize,
@@ -75,236 +83,352 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 new ThreadPoolExecutor.CallerRunsPolicy());
     }
 
-    public HitlAgentResponse infer(HitlRequest request, HitlAgentContext _ctx) {
-        HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
-
-        // 填充上下文的回收映射
-        prefillContextRecycleMap(ctx);
-
-        HitlAgentResponse ret = new HitlAgentResponse();
-        ret.setContext(ctx);
-        ret.setMessageList(new CopyOnWriteArrayList<>(request.getMessageList()));
-        ret.setToolList(new CopyOnWriteArrayList<>());
-
-        AiRequest modelReq = new AiRequest();
-        modelReq.setMessageList(new CopyOnWriteArrayList<>());
-        modelReq.setToolList(new CopyOnWriteArrayList<>());
-
-        // 注入工具调用线程上下文
-        prefillToolCallContextHolder(request, ctx, modelReq, ret);
-
-        // 消息转换
-        List<HitlMessage> hitlMessageList = request.getMessageList();
-
-        // 过滤消息
-
-        // 装载消息
-        for (HitlMessage item : hitlMessageList) {
-            AiMessage msg = item.toAiMessage();
-            if (msg == null) {
-                continue;
-            }
-            modelReq.getMessageList().add(msg);
+    /**
+     * 获取 embedding 缓存：优先使用注入实例，否则懒创建进程级共享单例并仅加载一次本地缓存
+     */
+    public RagEmbeddingCache resolveEmbeddingCache() {
+        if (this.embeddingCache != null) {
+            return this.embeddingCache;
         }
-
-        // 注入技能
-        if (ctx.isEnableSkills()
-                && ctx.isEnableTools()
-                && skillsTools != null) {
-            // 技能推荐
-            recommendSkills(modelReq, request, ctx);
-
-            String content = SkillsHelper.convertSkillDefinitionsAsSystemPrompt(skillsTools.getSkillDefinitions());
-            if (content != null && !content.isEmpty()) {
-                modelReq.getMessageList().add(0, new SystemMessage(content));
-            }
-
+        RagEmbeddingCache cache = SHARED_EMBEDDING_CACHE;
+        if (cache != null) {
+            return cache;
         }
-
-
-        // 工具转换
-        List<ToolDefinition> tools = new ArrayList<>();
-        if (ctx.isEnableTools()) {
-            if (toolManager != null) {
-                tools.addAll(toolManager.listTools());
-            }
-
-            // 过滤工具
-            filterTools(tools, request, ctx);
-            if (ctx.isEnableLruTools()) {
-                modelReq.getMessageList().add(0, new SystemMessage(DynamicToolLoaderTools.SYSTEM_PROMPT));
-            }
-
-            // 装载工具
-            for (ToolDefinition tool : tools) {
-                modelReq.getToolList().add(tool);
-            }
-        }
-
-
-        // 主动 RAG 内容检索
-        if (ctx.isEnableRags()
-                && ctx.isEnablePositiveRag()
-                && ragWorker != null) {
-
-            // 获取最后一条消息（且是用户消息）进行主动 RAG 检索
-            HitlMessage lastMsg = null;
-            int size = hitlMessageList.size();
-            for (int i = size - 1; i > 0; i--) {
-                HitlMessage item = hitlMessageList.get(i);
-                if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
-                    lastMsg = item;
-                    break;
+        synchronized (HitlAgent.class) {
+            cache = SHARED_EMBEDDING_CACHE;
+            if (cache == null) {
+                cache = new RagEmbeddingCache("dynamic-recommend");
+                try {
+                    cache.load();
+                } catch (Exception e) {
+                    // 加载本地缓存失败不影响推理流程
                 }
+                SHARED_EMBEDDING_CACHE = cache;
             }
-
-            if (lastMsg != null) {
-                RagTools rag = new RagTools(ragWorker);
-                String text = lastMsg.toAiMessage().text();
-
-                RagTools.RagSearchResult result = rag.rag_search(text, ctx.getPositiveRagCount());
-                List<RagSearchResultItem> results = result.getResults();
-                if (results != null && !results.isEmpty()) {
-                    modelReq.getMessageList().add(new UserMessage("search relative documents: \n\n" + jsonSerializer.serialize(result)));
-                }
-            }
+            return cache;
         }
-
-
-        // 处理工具调用，约定 HITL 是审批工具调用之后，下一轮在进行前置的工具调用
-        callTools(request, ctx, ret, modelReq);
-
-        // 回收工具调用相关上下文
-        recycleToolMessage(modelReq, ctx);
-
-        // system 消息合并置顶
-        mergeTopSystemMessage(modelReq.getMessageList(), ctx);
-
-        // 调用 LLM 推理
-        ret.getToolList().addAll(modelReq.getToolList());
-
-        // 结构化输出时，额外注入结果工具
-        ToolRawDefinition structureResultTool = ctx.getStructureResultTool();
-        if (structureResultTool != null) {
-            modelReq.getToolList().add(structureResultTool);
-        }
-        AssistantMessage resp = model.generate(modelReq);
-
-        // 转换结果
-        modelReq.getMessageList().add(resp);
-        ret.getMessageList().add(HitlMessage.fromAiMessage(resp));
-
-        // 直接返回，保留当前状态
-        // 不处理工具调用，因为这里是 HITL
-        // 仅进行运行上下文的状态重置
-        ret.getContext().setToolPreCalledResultList(null);
-        ret.getContext().setToolCallApprovalList(null);
-
-        return ret;
     }
 
-    public HitlAgentResponse generate(HitlRequest request, HitlAgentContext _ctx) {
-        HitlRequest req = request;
+    protected static volatile RagEmbeddingCache SHARED_EMBEDDING_CACHE;
+
+    /**
+     * 创建单 Session（不触发推理）
+     * <p>
+     * 初始化数据面容器：将 request 中的初始消息（过滤 null）作为种子历史写入 session.messageList，
+     * request.action 非空时写入 session.activeAction。返回的 Session 用于后续 append / resume / resolveApproval。
+     *
+     * @param request 初始请求，可为 null
+     * @param _ctx    控制面配置，为 null 时使用默认配置
+     * @return 新建的会话数据面
+     */
+    public HitlAgentResponse createSession(HitlRequest request, HitlAgentContext _ctx) {
         HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
 
-        HitlAgentResponse resp = new HitlAgentResponse();
-        resp.setMessageList(request.getMessageList());
-        resp.setContext(ctx);
-        resp.setToolList(new ArrayList<>());
-        resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
+        HitlAgentResponse session = new HitlAgentResponse();
+        session.setContext(ctx);
 
+        List<HitlMessage> messages = new ArrayList<>();
+        if (request != null && request.getMessageList() != null) {
+            for (HitlMessage item : request.getMessageList()) {
+                if (item == null) {
+                    continue;
+                }
+                messages.add(item);
+            }
+        }
+        session.setMessageList(new CopyOnWriteArrayList<>(messages));
+        session.setToolList(new CopyOnWriteArrayList<>());
+        session.setRunStatus(HitlAgentResponse.RunStatus.finish);
+        if (request != null && request.getAction() != null && !request.getAction().isEmpty()) {
+            session.setActiveAction(request.getAction());
+        }
+        ensureRuntime(session);
+        return session;
+    }
+
+    /**
+     * 统一追加入口：消息入待投递队列，空闲时由当前线程取得单飞锁同步驱动，运行中则只入队立即返回
+     * <p>
+     * 状态语义：
+     * <ul>
+     *     <li>空闲态（finish / limited / interrupted / error）：消息入队后当前线程成为驱动者同步执行，直到下一暂停点或 finish</li>
+     *     <li>运行态（running）：只入队，由运行中的驱动者在安全边界按 FIFO 投递（插话）</li>
+     *     <li>暂停态（approval / summary_done）：带消息的追加只入队不自动续跑；无消息追加（等于 {@link #resume}）才会继续驱动</li>
+     * </ul>
+     * 追加消息携带的 action 会与该批消息关联，在投递时写入 session.activeAction。
+     *
+     * @param session 会话数据面，不能为 null
+     * @param append  追加请求，可为 null（等价 resume）
+     * @return 同一个 session
+     */
+    public HitlAgentResponse append(HitlAgentResponse session, HitlRequest append) {
+        if (session == null) {
+            throw new IllegalArgumentException("session must not be null!");
+        }
+
+        List<HitlMessage> incoming = new ArrayList<>();
+        String action = null;
+        if (append != null) {
+            action = append.getAction();
+            if (append.getMessageList() != null) {
+                for (HitlMessage item : append.getMessageList()) {
+                    if (item == null) {
+                        continue;
+                    }
+                    incoming.add(item);
+                }
+            }
+        }
+
+        Object mutex = session.mutex();
+        synchronized (mutex) {
+            ensureRuntime(session);
+            if (!incoming.isEmpty()) {
+                session.getPendingMessageList().addAll(incoming);
+                if (action != null && !action.isEmpty()) {
+                    Map<HitlMessage, String> actionMap = session.pendingMessageActionMap();
+                    for (HitlMessage item : incoming) {
+                        actionMap.put(item, action);
+                    }
+                }
+            }
+            if (session.isRunning()) {
+                // 运行中：只入队，由运行驱动者在安全边界消费
+                return session;
+            }
+            boolean paused = HitlAgentResponse.RunStatus.approval.equals(session.getRunStatus())
+                    || HitlAgentResponse.RunStatus.summary_done.equals(session.getRunStatus());
+            if (!incoming.isEmpty() && paused) {
+                // 暂停态：追加消息只入队，等待 resolveApproval / resume 显式恢复
+                return session;
+            }
+            session.setRunning(true);
+        }
+        return drive(session);
+    }
+
+    /**
+     * 单条消息便捷追加
+     *
+     * @param session 会话数据面，不能为 null
+     * @param message 追加的单条消息，不能为 null
+     * @return 同一个 session
+     */
+    public HitlAgentResponse appendMessage(HitlAgentResponse session, HitlMessage message) {
+        if (session == null) {
+            throw new IllegalArgumentException("session must not be null!");
+        }
+        if (message == null) {
+            throw new IllegalArgumentException("message must not be null!");
+        }
+        HitlRequest request = new HitlRequest();
+        request.add(message);
+        return append(session, request);
+    }
+
+    /**
+     * 恢复驱动：等价于 {@code append(session, null)}
+     * <p>
+     * 用于 approval 决策回填后、summary_done 归档后继续运行，或 finish 后继续消化队列。
+     *
+     * @param session 会话数据面，不能为 null
+     * @return 同一个 session
+     */
+    public HitlAgentResponse resume(HitlAgentResponse session) {
+        if (session == null) {
+            throw new IllegalArgumentException("session must not be null!");
+        }
+        return append(session, null);
+    }
+
+    /**
+     * 审批回填：写入 session.toolCallApprovalList 后自动 resume
+     * <p>
+     * approvals 中被保留的拒绝项（reject=true）生效，其余放行；传入空列表表示全部批准。
+     * 仅复制 id / reject / rejectReason，不持有外部对象引用。
+     *
+     * @param session   会话数据面，不能为 null
+     * @param approvals 审批决策列表，可为 null 或空（均视为全部批准）
+     * @return 同一个 session
+     */
+    public HitlAgentResponse resolveApproval(HitlAgentResponse session, List<HitlToolCallApproval> approvals) {
+        if (session == null) {
+            throw new IllegalArgumentException("session must not be null!");
+        }
+
+        List<HitlToolCallApproval> approvalList = new ArrayList<>();
+        if (approvals != null) {
+            for (HitlToolCallApproval item : approvals) {
+                if (item == null) {
+                    continue;
+                }
+                HitlToolCallApproval copy = new HitlToolCallApproval();
+                copy.setId(item.getId());
+                copy.setReject(item.isReject());
+                copy.setRejectReason(item.getRejectReason());
+                approvalList.add(copy);
+            }
+        }
+        synchronized (session.mutex()) {
+            ensureRuntime(session);
+            session.setToolCallApprovalList(approvalList);
+        }
+        return resume(session);
+    }
+
+    /**
+     * 一次性阻塞调用：createSession + append
+     * <p>
+     * 用于后端自动化调用与后续 AiService 代理迁移；若会话暂停在 approval / summary_done，同样会同步返回该暂停状态。
+     *
+     * @param request 请求消息
+     * @param _ctx    控制面配置，可为 null
+     * @return 运行至暂停点或 finish 的会话数据面
+     */
+    public HitlAgentResponse complete(HitlRequest request, HitlAgentContext _ctx) {
+        HitlAgentResponse session = createSession(new HitlRequest(), _ctx);
+        return append(session, request == null ? new HitlRequest() : request);
+    }
+
+    // ///////////////////////////////////////////////
+    // 驱动循环
+
+    /**
+     * 单飞驱动：只在当前线程尚未被其他驱动者占用（running 判定与置位在锁内完成）时调用
+     */
+    protected HitlAgentResponse drive(HitlAgentResponse session) {
+        try {
+            ensureRuntime(session);
+            updateRunStatus(session, HitlAgentResponse.RunStatus.running);
+            while (true) {
+                runGenerateLoop(session);
+                synchronized (session.mutex()) {
+                    String status = session.getRunStatus();
+                    boolean paused = HitlAgentResponse.RunStatus.approval.equals(status)
+                            || HitlAgentResponse.RunStatus.summary_done.equals(status);
+                    if (paused) {
+                        // 暂停态：保留 activeAction（总结独占序列等），等待外部决策显式恢复
+                        session.setRunning(false);
+                        return session;
+                    }
+                    boolean terminated = HitlAgentResponse.RunStatus.limited.equals(status)
+                            || HitlAgentResponse.RunStatus.interrupted.equals(status)
+                            || HitlAgentResponse.RunStatus.error.equals(status);
+                    if (terminated) {
+                        session.setActiveAction(null);
+                        session.setRunning(false);
+                        return session;
+                    }
+                    // status == finish：清空 action，若结束瞬间有插话入队则继续驱动
+                    if (status == null || HitlAgentResponse.RunStatus.finish.equals(status)) {
+                        session.setActiveAction(null);
+                        List<HitlMessage> pending = session.getPendingMessageList();
+                        if (pending == null || pending.isEmpty()) {
+                            session.setRunning(false);
+                            return session;
+                        }
+                        // 队列非空：继续下一轮驱动
+                        continue;
+                    }
+                    // 其他未知状态按终止处理，避免死循环
+                    session.setActiveAction(null);
+                    session.setRunning(false);
+                    return session;
+                }
+            }
+        } catch (Throwable e) {
+            String errorMessage = e.getClass().getName() + ": " + e.getMessage();
+            session.setErrorMessage(errorMessage);
+            session.setActiveAction(null);
+            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_ERROR, errorMessage);
+            updateRunStatus(session, HitlAgentResponse.RunStatus.error);
+            return session;
+        } finally {
+            synchronized (session.mutex()) {
+                session.setRunning(false);
+            }
+        }
+    }
+
+    /**
+     * ReAct 循环：执行单轮推理并根据结果决定继续、暂停或结束
+     */
+    protected void runGenerateLoop(HitlAgentResponse session) {
+        HitlAgentContext ctx = session.getContext();
+        HitlHistoryCompactor historyCompactor = new HitlHistoryCompactor(this);
         while (true) {
             // 外部中断线程，退出
             if (Thread.currentThread().isInterrupted()) {
-                resp.setRunStatus(HitlAgentResponse.RunStatus.interrupted);
-                break;
+                updateRunStatus(session, HitlAgentResponse.RunStatus.interrupted);
+                return;
             }
-
             // 推理次数达到限制，退出
             if (ctx.getMaxInferCount() >= 0
-                    && ctx.getCurrentInferCount() >= ctx.getMaxInferCount()) {
-                resp.setRunStatus(HitlAgentResponse.RunStatus.limited);
-                break;
+                    && session.getCurrentInferCount() >= ctx.getMaxInferCount()) {
+                updateRunStatus(session, HitlAgentResponse.RunStatus.limited);
+                return;
             }
-
-            // 如果工具调用次数超限，退出
+            // 工具调用次数达到限制，退出
             if (ctx.getMaxToolCallCount() >= 0
-                    && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
-                resp.setRunStatus(HitlAgentResponse.RunStatus.limited);
-                break;
+                    && session.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
+                updateRunStatus(session, HitlAgentResponse.RunStatus.limited);
+                return;
             }
+            // 增加推理次数并执行单轮推理
+            session.setCurrentInferCount(session.getCurrentInferCount() + 1);
+            inferRound(session);
 
-            // 增加推理次数
-            ctx.setCurrentInferCount(ctx.getCurrentInferCount() + 1);
-
-            // 开始推理
-            resp = infer(req, ctx);
-
-            // 准备下一次循环的上下文
-            req = new HitlRequest();
-            req.setMessageList(new ArrayList<>(resp.getMessageList()));
-            ctx = resp.getContext();
-
-            // 如果工具调用次数超限，退出
+            // 工具调用次数再次检查
             if (ctx.getMaxToolCallCount() >= 0
-                    && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
-                resp.setRunStatus(HitlAgentResponse.RunStatus.limited);
-                break;
+                    && session.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
+                updateRunStatus(session, HitlAgentResponse.RunStatus.limited);
+                return;
             }
 
-
-            HitlMessage last = resp.last();
+            HitlMessage last = session.last();
+            if (last == null) {
+                updateRunStatus(session, HitlAgentResponse.RunStatus.finish);
+                return;
+            }
             AiMessage msg = last.toAiMessage();
 
-
-            // 拦截上下文压缩的结果，然后进行结果通知退出
-            if (resolvedSummaryResult(req)) {
-                HitlAgentResponse nextResp = new HitlAgentResponse();
-                nextResp.setMessageList(req.getMessageList());
-                nextResp.setContext(ctx);
-                nextResp.setRunStatus(HitlAgentResponse.RunStatus.summary_done);
-                nextResp.setToolList(resp.getToolList());
-                resp = nextResp;
-                break;
+            // 拦截上下文总结的结果，然后进行结果通知暂停
+            if (historyCompactor.resolvedSummaryResult(session)) {
+                session.setRunStatus(HitlAgentResponse.RunStatus.summary_done);
+                HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_SUMMARY_DONE, last);
+                HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
+                        HitlAgentResponse.RunStatus.summary_done);
+                return;
             }
 
-
-            boolean hasCompressed = false;
-            // 上下文压缩与截断，需要截断或压缩，则继续循环
-            if (truncateOrCompressMessageList(req, ctx)) {
-                HitlAgentResponse nextResp = new HitlAgentResponse();
-                nextResp.setMessageList(req.getMessageList());
-                nextResp.setContext(ctx);
-                nextResp.setRunStatus(resp.getRunStatus());
-                nextResp.setToolList(resp.getToolList());
-                resp = nextResp;
-
-                hasCompressed = true;
-            }
+            // 上下文压缩与截断，命中时本轮结束后继续循环
+            boolean hasCompressed = historyCompactor.truncateOrCompressMessageList(session);
 
             // 处理工具调用授权
             if (msg instanceof AssistantMessage) {
                 AssistantMessage assistantMsg = (AssistantMessage) msg;
                 List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
                 if (toolCalls != null && !toolCalls.isEmpty()) {
-                    // 进行审批钩子判断
-                    boolean needApproval = onToolCallsApproval(toolCalls, ctx);
+                    boolean needApproval = onToolCallsApproval(toolCalls, session);
                     if (needApproval) {
-                        // 设置状态为待审批，然后退出循环
-                        resp.setRunStatus(HitlAgentResponse.RunStatus.approval);
-                        break;
+                        session.setRunStatus(HitlAgentResponse.RunStatus.approval);
+                        Map<String, Object> data = new LinkedHashMap<>();
+                        data.put("toolCalls", new ArrayList<>(toolCalls));
+                        data.put("approvals", new ArrayList<>(session.getToolCallApprovalList()));
+                        HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_APPROVAL_REQUIRED, data);
+                        HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
+                                HitlAgentResponse.RunStatus.approval);
+                        return;
                     }
                 }
             }
 
             if (hasCompressed) {
-                // 如果发生了压缩截断，但是没有工具审批，则继续循环
+                // 发生了压缩截断，但没有工具审批，继续循环
                 continue;
             }
 
             boolean isFinish = false;
-
-            // 检查是否已经完成，完成则退出
             if (msg instanceof AssistantMessage) {
                 AssistantMessage assistantMsg = (AssistantMessage) msg;
                 List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
@@ -313,70 +437,286 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 }
             }
 
-            // 检查是否需要结构化输出
-            if (isFinish && handleStructureResult(req, ctx)) {
-                HitlAgentResponse nextResp = new HitlAgentResponse();
-                nextResp.setMessageList(req.getMessageList());
-                nextResp.setContext(ctx);
-                nextResp.setRunStatus(resp.getRunStatus());
-                nextResp.setToolList(resp.getToolList());
-                resp = nextResp;
+            // 检查是否需要结构化输出，命中则内部续跑
+            if (isFinish && handleStructureResult(session)) {
                 continue;
             }
 
             if (isFinish) {
-                resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
-                break;
-            }
-
-        }
-        return resp;
-    }
-
-    public HitlAgentResponse prepare(HitlRequest request, HitlAgentContext _ctx) {
-        HitlRequest req = request;
-        HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
-
-        HitlAgentResponse resp = new HitlAgentResponse();
-        resp.setMessageList(request.getMessageList());
-        resp.setContext(ctx);
-        resp.setToolList(new ArrayList<>());
-        resp.setRunStatus(HitlAgentResponse.RunStatus.finish);
-
-        return resp;
-    }
-
-    public HitlAgentResponse next(HitlAgentResponse resp, HitlRequest appendable) {
-        HitlRequest req = new HitlRequest();
-        req.setMessageList(new ArrayList<>(resp.getMessageList()));
-        if (appendable != null) {
-            List<HitlMessage> appendList = appendable.getMessageList();
-            if (appendList != null) {
-                req.getMessageList().addAll(appendList);
+                updateRunStatus(session, HitlAgentResponse.RunStatus.finish);
+                return;
             }
         }
-        HitlAgentContext ctx = resp.getContext();
-
-        return generate(req, ctx);
     }
 
-    public boolean handleStructureResult(HitlRequest request, HitlAgentContext ctx) {
+    /**
+     * 单轮推理流水线（不承担审批门与循环；对外统一经 append / resume 驱动）
+     * <p>
+     * 顺序：上下文注入（技能/工具/RAG）→ 执行历史末条工具调用 → 安全边界投递插话 → 回收 → system 合并 →
+     * 工具快照 → 模型推理 → 发射事件 → 清空单轮审批表/预执行表。
+     */
+    protected void inferRound(HitlAgentResponse session) {
+        HitlAgentContext ctx = session.getContext();
+        ensureRuntime(session);
+
+        AiRequest modelReq = new AiRequest();
+        modelReq.setMessageList(new CopyOnWriteArrayList<>());
+        modelReq.setToolList(new CopyOnWriteArrayList<>());
+
+        // 注入工具调用线程上下文
+        prefillToolCallContextHolder(session, modelReq);
+
+        // 轮首安全边界：投递待处理消息（早于技能/工具/RAG 推荐与消息转换）
+        HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "准备上下文...");
+        drainPendingMessages(session, null);
+
+        // 消息转换（跳过无法转换的项）
+        for (HitlMessage item : session.getMessageList()) {
+            if (item == null) {
+                continue;
+            }
+            AiMessage msg = item.toAiMessage();
+            if (msg == null) {
+                continue;
+            }
+            modelReq.getMessageList().add(msg);
+        }
+
+        // 技能 / 工具 / 主动 RAG 上下文注入
+        new HitlContextInjector(this).inject(session, modelReq);
+
+        // 执行历史末条 assistant(tool_calls) 对应的工具调用
+        new HitlToolCallExecutor(this).execute(session, modelReq);
+
+        // 回收工具调用相关上下文（发射 echo_recycle_map）
+        new HitlHistoryCompactor(this).recycleToolMessage(session, modelReq);
+
+        // 工具执行后安全边界：投递待处理消息（回收之后、system 合并/模型调用之前）
+        drainPendingMessages(session, modelReq);
+
+        // system 消息合并置顶
+        HitlHistoryCompactor.mergeTopSystemMessage(modelReq.getMessageList(), ctx);
+
+        // 暴露给模型的工具快照（不含结构化临时工具）
+        session.setToolList(new CopyOnWriteArrayList<>(modelReq.getToolList()));
+
+        // 结构化输出时，额外注入结果工具
+        ToolRawDefinition structureResultTool = session.getStructureResultTool();
+        if (structureResultTool != null) {
+            modelReq.getToolList().add(structureResultTool);
+        }
+
+        // 可选回显模型请求载荷
+        if (ctx.isEnableEchoRequestPayload()) {
+            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_REQUEST_PAYLOAD, modelReq);
+        }
+
+        HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "模型推理中...");
+        AssistantMessage resp = model.generate(modelReq);
+        if (resp == null) {
+            throw new IllegalStateException("model generate result is null!");
+        }
+
+        // 转换结果并写入历史
+        modelReq.getMessageList().add(resp);
+        HitlMessage hitlAssistant = HitlMessage.fromAiMessage(resp);
+        session.getMessageList().add(hitlAssistant);
+        HitlEventEmitter.emit(session, HitlAgentEventType.ASSISTANT, hitlAssistant);
+        List<ToolCallRequest> toolCalls = resp.getToolCallRequestList();
+        if (toolCalls != null) {
+            for (ToolCallRequest call : toolCalls) {
+                if (call == null) {
+                    continue;
+                }
+                HitlEventEmitter.emit(session, HitlAgentEventType.REQUEST_TOOL, call);
+            }
+        }
+        HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "推理完成");
+
+        // 单轮状态重置：审批表与预执行表只活一轮
+        session.setToolCallApprovalList(null);
+        session.setToolPreCalledResultList(null);
+    }
+
+    // ///////////////////////////////////////////////
+    // 待投递队列与安全边界
+
+    /**
+     * 判断历史是否处于插话安全边界：
+     * 最后一条标准消息不能是带 tool_calls 的 assistant（保证 assistant(tool_calls) 后紧跟同序 tool 消息）
+     */
+    protected boolean isInterjectSafeBoundary(List<HitlMessage> messageList) {
+        HitlMessage lastStd = HitlContextInjector.findLastStdMessage(messageList);
+        if (lastStd == null) {
+            return true;
+        }
+        if (!HitlMessage.Type.assistant.equals(lastStd.getType())) {
+            return true;
+        }
+        AiMessage aiMsg = lastStd.toAiMessage();
+        if (aiMsg instanceof AssistantMessage) {
+            List<ToolCallRequest> calls = ((AssistantMessage) aiMsg).getToolCallRequestList();
+            return calls == null || calls.isEmpty();
+        }
+        return true;
+    }
+
+    /**
+     * 判断当前是否处于总结独占轮：总结轮期间不投递插话
+     */
+    protected boolean isSummaryExclusive(HitlAgentResponse session) {
+        if (HitlRequest.Action.summary.equals(session.getActiveAction())) {
+            return true;
+        }
+        List<HitlMessage> messageList = session.getMessageList();
+        if (messageList == null) {
+            return false;
+        }
+        for (HitlMessage item : messageList) {
+            if (item != null && HitlMessage.Type.summary.equals(item.getType())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 在安全边界按 FIFO 一次性投递全部待处理消息
+     * <p>
+     * 每条消息先发射 echo_interject 回显，再写入 session.messageList 与当前模型请求消息列表；
+     * 若该消息关联了 action，则写入 session.activeAction。
+     */
+    protected void drainPendingMessages(HitlAgentResponse session, AiRequest modelReq) {
+        List<HitlMessage> pending = session.getPendingMessageList();
+        if (pending == null || pending.isEmpty()) {
+            return;
+        }
+        if (isSummaryExclusive(session)) {
+            return;
+        }
+        if (!isInterjectSafeBoundary(session.getMessageList())) {
+            return;
+        }
+
+        List<HitlMessage> deliverList;
+        synchronized (session.mutex()) {
+            pending = session.getPendingMessageList();
+            if (pending == null || pending.isEmpty()) {
+                return;
+            }
+            deliverList = new ArrayList<>(pending);
+            pending.clear();
+        }
+
+        Map<HitlMessage, String> actionMap = session.pendingMessageActionMap();
+        for (HitlMessage msg : deliverList) {
+            if (msg == null) {
+                continue;
+            }
+            // 先回显后写入历史
+            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_INTERJECT, msg);
+            session.getMessageList().add(msg);
+            if (modelReq != null && modelReq.getMessageList() != null) {
+                AiMessage aiMsg = msg.toAiMessage();
+                if (aiMsg != null) {
+                    modelReq.getMessageList().add(aiMsg);
+                }
+            }
+            String action;
+            synchronized (session.mutex()) {
+                action = actionMap.remove(msg);
+            }
+            if (action != null && !action.isEmpty()) {
+                session.setActiveAction(action);
+            }
+        }
+    }
+
+    // ///////////////////////////////////////////////
+    // 审批与结构化输出
+
+    private static final HitlToolCallApprovalStrategy DEFAULT_APPROVAL_STRATEGY =
+            new AnyTagAllowHitlToolCallApprovalStrategy(Collections.singletonList(AiTags.AUTO_VALUE));
+
+    protected HitlToolCallApprovalStrategy getToolCallApprovalStrategy(HitlAgentContext ctx) {
+        HitlToolCallApprovalStrategy approvalStrategy = ctx.getToolCallApprovalStrategy();
+        if (approvalStrategy == null) {
+            approvalStrategy = DEFAULT_APPROVAL_STRATEGY;
+        }
+        return approvalStrategy;
+    }
+
+    /**
+     * 工具调用审批判定：预置全量审批表（需审批 reject=true，无需审批 reject=false），返回本轮是否暂停等待审批
+     */
+    protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentResponse session) {
+        HitlAgentContext ctx = session.getContext();
+        session.setToolCallApprovalList(new ArrayList<>());
+
+        HitlToolCallApprovalStrategy approvalStrategy = getToolCallApprovalStrategy(ctx);
+
+        Map<String, ToolDefinition> tools = new HashMap<>();
+        if (toolManager != null) {
+            List<ToolDefinition> list = toolManager.listTools();
+            if (list != null) {
+                for (ToolDefinition def : list) {
+                    if (def != null) {
+                        tools.put(def.getName(), def);
+                    }
+                }
+            }
+        }
+        // 请求级附加工具同名覆盖
+        if (ctx.getExtraToolList() != null) {
+            for (ToolDefinition def : ctx.getExtraToolList()) {
+                if (def != null) {
+                    tools.put(def.getName(), def);
+                }
+            }
+        }
+
+        boolean requireApproval = false;
+        for (ToolCallRequest toolCall : toolCalls) {
+            if (toolCall == null) {
+                continue;
+            }
+            ToolDefinition def = tools.get(toolCall.getName());
+            boolean needApproval = approvalStrategy.needApproval(toolCall, def, ctx);
+            if (needApproval) {
+                requireApproval = true;
+            }
+            HitlToolCallApproval approval = new HitlToolCallApproval();
+            approval.setId(toolCall.getId());
+            approval.setReject(needApproval); // 需要审批，默认就拒绝
+            approval.setRejectReason(null);
+            session.getToolCallApprovalList().add(approval);
+        }
+        return requireApproval;
+    }
+
+    /**
+     * 检查是否需要结构化输出：若已启用且尚未得到结果，注入结果存储指令与临时工具
+     *
+     * @return true 表示已注入指令，需要继续循环让模型调用结果工具
+     */
+    protected boolean handleStructureResult(HitlAgentResponse session) {
+        HitlAgentContext ctx = session.getContext();
         if (!ctx.isEnableStructureResult()) {
             return false;
         }
-        HitlStructureResult result = ctx.getStructureResult();
-        if (result != null) {
+        if (session.getStructureResult() != null) {
             return false;
         }
         Class<?> resultType = ctx.getStructureResultType();
         if (resultType == null) {
             return false;
         }
-        ToolRawDefinition resultTool = ctx.getStructureResultTool();
+        ToolRawDefinition resultTool = session.getStructureResultTool();
         if (resultTool != null) {
             // 判断类型是否正确，不正确则需要重建工具
             IMethod bindMethod = resultTool.getBindMethod();
-            if (!resultType.equals(bindMethod.getParameterTypes()[0])) {
+            Class<?>[] parameterTypes = bindMethod == null ? null : bindMethod.getParameterTypes();
+            if (parameterTypes == null || parameterTypes.length < 1 || !resultType.equals(parameterTypes[0])) {
                 resultTool = null;
             }
         }
@@ -386,18 +726,19 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 res.setData(args[0]);
                 res.setSuccess(args[1] == null ? false : (Boolean) args[1]);
                 res.setMessage((String) args[2]);
-                ctx.setStructureResult(res);
+                session.setStructureResult(res);
             });
         }
-
-        ctx.setStructureResultTool(resultTool);
+        session.setStructureResultTool(resultTool);
 
         String content = "please call tool `" + resultTool.getName() + "` to store final result.";
-        request.getMessageList().add(HitlMessage.fromAiMessage(new UserMessage(content)));
-
+        session.getMessageList().add(HitlMessage.fromAiMessage(new UserMessage(content)));
         return true;
     }
 
+    /**
+     * 构造结构化结果存储用的临时工具定义
+     */
     public static ToolRawDefinition makeStructureResultTool(String _name, String _description, Class<?> resultType, Consumer<Object[]> resultConsumer) {
         String name = ((_name == null || _name.isEmpty()) ? "result_store" : _name) + "_" + UUID.randomUUID().toString().replace("-", "").toLowerCase();
         String description = (_description == null || _description.isEmpty()) ? "store result" : _description;
@@ -488,956 +829,99 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         return def;
     }
 
-    protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentContext ctx) {
-        // 授权，这里根据实际情况，选择拒绝授权
-        // 或者，直接通过tag配置权限，存在需要授权的情况，直接退出返回
-        // 授权之后，下次再次调用继续
-        ctx.setToolCallApprovalList(new ArrayList<>());
-
-        HitlToolCallApprovalStrategy approvalStrategy = getToolCallApprovalStrategy(ctx);
-
-        Map<String, ToolDefinition> tools = new HashMap<>();
-        if (toolManager != null) {
-            List<ToolDefinition> list = toolManager.listTools();
-            for (ToolDefinition def : list) {
-                tools.put(def.getName(), def);
-            }
-        }
-
-        boolean requireApproval = false;
-        for (ToolCallRequest toolCall : toolCalls) {
-            ToolDefinition def = tools.get(toolCall.getName());
-            boolean needApproval = approvalStrategy.needApproval(toolCall, def, ctx);
-
-            if (needApproval) {
-                requireApproval = true;
-            }
-
-            HitlToolCallApproval approval = new HitlToolCallApproval();
-            approval.setId(toolCall.getId());
-            approval.setReject(needApproval); // 需要审批，默认就拒绝
-            approval.setRejectReason(null);
-            ctx.getToolCallApprovalList().add(approval);
-        }
-
-        return requireApproval;
-    }
-
-    private static HitlToolCallApprovalStrategy DEFAULT_APPROVAL_STRATEGY = new AnyTagAllowHitlToolCallApprovalStrategy(Collections.singletonList(AiTags.AUTO_VALUE));
-
-    protected HitlToolCallApprovalStrategy getToolCallApprovalStrategy(HitlAgentContext ctx) {
-        HitlToolCallApprovalStrategy approvalStrategy = ctx.getToolCallApprovalStrategy();
-        if (approvalStrategy == null) {
-            approvalStrategy = DEFAULT_APPROVAL_STRATEGY;
-        }
-        return approvalStrategy;
-    }
-
-    protected List<String> recommendSkills(AiRequest modelReq, HitlRequest request, HitlAgentContext ctx) {
-        List<String> recommendNames = new ArrayList<>();
-        if (!ctx.isEnableSkills()) {
-            return recommendNames;
-        }
-        if (skillsTools == null) {
-            return recommendNames;
-        }
-        if (!ctx.isEnableSkillRecommend()) {
-            return recommendNames;
-        }
-        if (ragWorker == null) {
-            return recommendNames;
-        }
-        if (ragWorker.getModel() == null) {
-            return recommendNames;
-        }
-
-        HitlMessage lastUserMsg = null;
-        // 获取最后一条消息
-        int size = request.getMessageList().size();
-        for (int i = size - 1; i > 0; i--) {
-            HitlMessage item = request.getMessageList().get(i);
-            if (HitlMessage.Type.user.equals(item.getType())) {
-                lastUserMsg = item;
-            }
-            break;
-        }
-
-        if (lastUserMsg == null) {
-            return recommendNames;
-        }
-
-        List<SkillDefinition> skills = skillsTools.getSkillDefinitions();
-        InMemoryRagEmbeddingStore store = new InMemoryRagEmbeddingStore();
-
-        Map<String, SkillDefinition> skillMap = new HashMap<>();
-        for (SkillDefinition tool : skills) {
-            List<String> tags = new ArrayList<>();
-            if (tool.getTags() != null) {
-                tags.addAll(tool.getTags());
-            }
-            String text = tool.getName() + " (" + tags + ") " + " | " + tool.getDescription();
-            RagEmbedding embedding = embeddingCache.embed(ragWorker.getModel(), text);
-            store.store(embedding);
-            skillMap.put(embedding.getId(), tool);
-        }
-
-        StringBuilder builder = new StringBuilder();
-        builder.append("# 技能推荐\n");
-        builder.append("\n");
-
-        RagEmbedding embedding = ragWorker.getModel().embed(lastUserMsg.toAiMessage().text());
-        List<RagEmbedding> list = store.similar(embedding, ctx.getSkillRecommendCount());
-        for (RagEmbedding item : list) {
-            SkillDefinition def = skillMap.get(item.getId());
-
-            builder.append("- 技能名称：").append(def.getName()).append("\n");
-            builder.append("\t- 技能描述：").append(def.getDescription()).append("\n");
-
-            if (!recommendNames.contains(def.getName())) {
-                recommendNames.add(def.getName());
-            }
-        }
-
-        modelReq.getMessageList().add(0, new SystemMessage(builder.toString()));
-
-        return recommendNames;
-    }
-
-
-    protected void filterTools(List<ToolDefinition> tools, HitlRequest request, HitlAgentContext ctx) {
-        if (!ctx.isEnableLruTools()) {
-            return;
-        }
-        if (ctx.getLruToolNames() == null) {
-            ctx.setLruToolNames(new ArrayList<>());
-        }
-
-        LinkedList<String> keepNames = new LinkedList<>();
-
-        // 工具推荐
-        List<String> recommendNames = recommendTools(tools, request, ctx);
-
-        // 先添加固定的前几个LRU高频工具
-        int keepHeadCount = (int) Math.max(3, ctx.getMaxLruToolsCount() * 0.25);
-        int count = 0;
-        for (String name : ctx.getLruToolNames()) {
-            if (!keepNames.contains(name)) {
-                keepNames.add(name);
-                count++;
-            }
-            if (count >= keepHeadCount) {
-                break;
-            }
-        }
-
-        // 再添加推荐的工具
-        for (String name : recommendNames) {
-            if (!keepNames.contains(name)) {
-                keepNames.add(name);
-            }
-        }
-
-        // 最后添加剩下的LRU低频工具
-        for (String name : ctx.getLruToolNames()) {
-            if (!keepNames.contains(name)) {
-                keepNames.add(name);
-            }
-        }
-
-
-        // 移除淘汰工具
-        while (keepNames.size() > ctx.getMaxLruToolsCount()) {
-            keepNames.removeLast();
-        }
-
-        // 回填工具
-        List<ToolDefinition> restoreTools = tools.stream().filter(tool -> {
-            // 保留的LRU工具
-            if (keepNames.contains(tool.getName())) {
-                return true;
-            }
-
-            // 核心框架工具固定追加
-            if (ctx.isEnableLruTools()) {
-                Set<String> toolsNames = DynamicToolLoaderTools.toolNames();
-                for (String item : toolsNames) {
-                    if (tool.getName().endsWith(item)) {
-                        return true;
-                    }
-                }
-            }
-
-            if (ctx.isEnableSkills()) {
-                List<String> toolsNames = Arrays.asList(SkillsTools.SKILL_SEARCH,
-                        SkillsTools.GET_SKILL_DOCUMENT,
-                        SkillsTools.GET_SKILL_RESOURCE,
-                        SkillsTools.RUN_SKILL_SCRIPT);
-                for (String item : toolsNames) {
-                    if (tool.getName().endsWith(item)) {
-                        return true;
-                    }
-                }
-            }
-
-            if (ctx.isEnableRags()) {
-                List<String> toolsNames = Arrays.asList(RagTools.RAG_SEARCH,
-                        RagTools.RAG_NEARBY);
-                for (String item : toolsNames) {
-                    if (tool.getName().endsWith(item)) {
-                        return true;
-                    }
-                }
-            }
-
-            if (ctx.isEnableRecycleToolArgument()
-                    || ctx.isEnableRecycleToolMessage()) {
-                Set<String> toolsNames = RecycleTools.toolNames();
-                for (String item : toolsNames) {
-                    if (tool.getName().endsWith(item)) {
-                        return true;
-                    }
-                }
-            }
-
-            return false;
-        }).collect(Collectors.toList());
-
-
-        ctx.getLruToolNames().clear();
-        ctx.getLruToolNames().addAll(keepNames);
-        tools.clear();
-        tools.addAll(restoreTools);
-
-    }
-
-    private List<String> recommendTools(List<ToolDefinition> tools, HitlRequest request, HitlAgentContext ctx) {
-        List<String> recommendNames = new ArrayList<>();
-        if (!ctx.isEnableLruToolRecommend()) {
-            return recommendNames;
-        }
-        if (ragWorker == null) {
-            return recommendNames;
-        }
-        if (ragWorker.getModel() == null) {
-            return recommendNames;
-        }
-
-        HitlMessage lastUserMsg = null;
-        // 获取最后一条消息
-        int size = request.getMessageList().size();
-        for (int i = size - 1; i > 0; i--) {
-            HitlMessage item = request.getMessageList().get(i);
-            if (HitlMessage.Type.user.equals(item.getType())) {
-                lastUserMsg = item;
-            }
-            break;
-        }
-
-        // 只有最后一条消息是用户消息，才进行工具推荐
-        if (lastUserMsg == null) {
-            return recommendNames;
-        }
-
-
-        InMemoryRagEmbeddingStore store = new InMemoryRagEmbeddingStore();
-
-        Map<String, ToolDefinition> toolMap = new HashMap<>();
-        for (ToolDefinition tool : tools) {
-            List<String> tags = new ArrayList<>();
-            if (tool.getTags() != null) {
-                tags.addAll(tool.getTags());
-            }
-            String text = tool.getName() + " (" + tags + ") " + " | " + tool.getDescription();
-            RagEmbedding embedding = embeddingCache.embed(ragWorker.getModel(), text);
-            store.store(embedding);
-            toolMap.put(embedding.getId(), tool);
-        }
-
-        RagEmbedding embedding = ragWorker.getModel().embed(lastUserMsg.toAiMessage().text());
-        List<RagEmbedding> list = store.similar(embedding, ctx.getLruToolRecommendCount());
-        for (RagEmbedding item : list) {
-            ToolDefinition def = toolMap.get(item.getId());
-            if (!recommendNames.contains(def.getName())) {
-                recommendNames.add(def.getName());
-            }
-        }
-
-
-        return recommendNames;
-    }
-
-
-    protected boolean truncateOrCompressMessageList(HitlRequest req, HitlAgentContext ctx) {
-        if (!ctx.isEnableTruncateHistory()) {
-            return false;
-        }
-        // 获取标准类型的数量
-        int lastEffectIdx = -1;
-        List<HitlMessage> effectList = new ArrayList<>();
-        int effectCount = 0;
-        int size = req.getMessageList().size();
-        for (int i = size - 1; i > 0; i--) {
-            HitlMessage item = req.getMessageList().get(i);
-            lastEffectIdx = i;
-
-            effectList.add(0, item);
-            if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
-                effectCount++;
-            }
-            if (effectCount >= ctx.getMaxHistoryCount()) {
-                break;
-            }
-        }
-
-        if (effectCount < ctx.getMaxHistoryCount()) {
-            // 未达到上限，不做任何处理
-            return false;
-        }
-
-        // 第一条用户消息
-        int firstUserMsgIdx = -1;
-        int firstSystemMsgIdx = -1;
-        for (int i = 0; i < size; i++) {
-            HitlMessage item = req.getMessageList().get(i);
-            if (firstUserMsgIdx < 0) {
-                if (HitlMessage.Type.user.equals(item.getType())) {
-                    firstUserMsgIdx = i;
-                }
-            }
-            if (firstSystemMsgIdx < 0) {
-                if (HitlMessage.Type.system.equals(item.getType())) {
-                    firstSystemMsgIdx = i;
-                }
-            }
-        }
-
-        // 最后一条用户消息
-        int lastUserMsgIdx = -1;
-        for (int i = size - 1; i > 0; i--) {
-            HitlMessage item = req.getMessageList().get(i);
-            if (HitlMessage.Type.user.equals(item.getType())) {
-                lastUserMsgIdx = i;
-                break;
-            }
-        }
-
-        // 为了保持tool_calls/tool的配对，这里截断得到的 effectList
-        // 如果一开头就是 tool 消息，那就是没用的，直接移除掉
-        int trimHeadCount = trimHeadUnpairedToolCalls(effectList);
-
-        // 上下文长度处理
-        if (ctx.isEnableSummaryHistory()) {
-            // 会话总结模式
-
-            // 需要额外移除一个位置来使用
-            if (trimHeadCount < 1) {
-                removeEffectHeadMessage(effectList, 1);
-            }
-
-            // 如果最后一条有效消息是工具调用，则需要移除工具调用，保证配对
-            int summSize = effectList.size();
-            for (int i = summSize - 1; i > 0; i--) {
-                HitlMessage item = effectList.get(i);
-                if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
-                    if (HitlMessage.Type.assistant.equals(item.getType())) {
-                        AssistantMessage callMsg = (AssistantMessage) item.toAiMessage();
-                        callMsg.setToolCallRequestList(null);
-                    }
-                    break;
-                }
-            }
-
-            // 添加一条会话总结的消息
-            HitlMessage summaryMsg = HitlMessage.fromSummary(true);
-            effectList.add(summaryMsg);
-        } else {
-            // 截断模式
-            // 保留第一条用户消息(任务总目标)、系统消息（角色设定），最后一条用户消息（最后指令）
-            List<HitlMessage> replaceMsgList = new ArrayList<>();
-            if (firstSystemMsgIdx >= 0
-                    && firstSystemMsgIdx < lastEffectIdx) {
-                replaceMsgList.add(req.getMessageList().get(firstSystemMsgIdx));
-            }
-            if (firstUserMsgIdx >= 0
-                    && firstUserMsgIdx < lastEffectIdx) {
-                replaceMsgList.add(req.getMessageList().get(firstUserMsgIdx));
-            }
-            if (lastUserMsgIdx >= 0
-                    && lastUserMsgIdx != firstUserMsgIdx
-                    && lastUserMsgIdx < lastEffectIdx) {
-                replaceMsgList.add(req.getMessageList().get(lastUserMsgIdx));
-            }
-
-            // 需要额外移除替换个数位置来使用
-            if (trimHeadCount < replaceMsgList.size()) {
-                removeEffectHeadMessage(effectList, replaceMsgList.size() - trimHeadCount);
-            }
-
-            for (int i = replaceMsgList.size() - 1; i > 0; i--) {
-                effectList.add(0, replaceMsgList.get(i));
-            }
-        }
-
-        // 替换为截断的消息列表
-        req.setMessageList(effectList);
-
-        return true;
-    }
-
-    protected boolean resolvedSummaryResult(HitlRequest req) {
-        // 上下文总结下的下一轮次消息组装
-        boolean isSummary = false;
-        for (HitlMessage item : req.getMessageList()) {
-            if (HitlMessage.Type.summary.equals(item.getType())) {
-                isSummary = true;
-                break;
-            }
-        }
-
-        if (isSummary) {
-            int size = req.getMessageList().size();
-
-            // 最后一条助手消息
-            int lastAssitantMsgIdx = -1;
-            for (int i = size - 1; i > 0; i--) {
-                HitlMessage item = req.getMessageList().get(i);
-                if (HitlMessage.Type.assistant.equals(item.getType())) {
-                    lastAssitantMsgIdx = i;
-                    break;
-                }
-            }
-
-            if (lastAssitantMsgIdx >= 0) {
-
-                HitlMessage lastMsg = req.getMessageList().get(lastAssitantMsgIdx);
-                AssistantMessage assistMsg = (AssistantMessage) lastMsg.toAiMessage();
-
-                List<ToolCallRequest> calls = assistMsg.getToolCallRequestList();
-                if (calls != null && !calls.isEmpty()) {
-                    isSummary = false;
-                }
-            }
-        }
-
-        if (isSummary) {
-            int size = req.getMessageList().size();
-
-            // 第一条用户消息
-            int firstUserMsgIdx = -1;
-            int firstSystemMsgIdx = -1;
-            for (int i = 0; i < size; i++) {
-                HitlMessage item = req.getMessageList().get(i);
-                if (firstUserMsgIdx < 0) {
-                    if (HitlMessage.Type.user.equals(item.getType())) {
-                        firstUserMsgIdx = i;
-                    }
-                }
-                if (firstSystemMsgIdx < 0) {
-                    if (HitlMessage.Type.system.equals(item.getType())) {
-                        firstSystemMsgIdx = i;
-                    }
-                }
-            }
-
-            // 最后一条用户消息
-            int lastUserMsgIdx = -1;
-            for (int i = size - 1; i > 0; i--) {
-                HitlMessage item = req.getMessageList().get(i);
-                if (HitlMessage.Type.user.equals(item.getType())) {
-                    lastUserMsgIdx = i;
-                    break;
-                }
-
-            }
-
-            // 最后一条助手消息
-            int lastAssitantMsgIdx = -1;
-            for (int i = size - 1; i > 0; i--) {
-                HitlMessage item = req.getMessageList().get(i);
-                if (HitlMessage.Type.assistant.equals(item.getType())) {
-                    lastAssitantMsgIdx = i;
-                    break;
-                }
-            }
-
-            List<HitlMessage> replaceMsgList = new ArrayList<>();
-            if (firstSystemMsgIdx >= 0) {
-                replaceMsgList.add(req.getMessageList().get(firstSystemMsgIdx));
-            }
-            if (firstUserMsgIdx >= 0) {
-                replaceMsgList.add(req.getMessageList().get(firstUserMsgIdx));
-            }
-            if (lastUserMsgIdx >= 0
-                    && lastUserMsgIdx != firstUserMsgIdx) {
-                replaceMsgList.add(req.getMessageList().get(lastUserMsgIdx));
-            }
-
-            replaceMsgList.add(HitlMessage.fromAiMessage(new UserMessage("summary all.")));
-
-            if (lastAssitantMsgIdx >= 0) {
-                replaceMsgList.add(req.getMessageList().get(lastAssitantMsgIdx));
-            }
-
-            replaceMsgList.add(HitlMessage.fromAiMessage(new UserMessage("continue")));
-
-            // 替换消息列表
-            req.setMessageList(replaceMsgList);
-            return true;
-        }
-        return false;
-    }
-
-    protected int trimHeadUnpairedToolCalls(List<HitlMessage> effectList) {
-        int trimHeadCount = 0;
-        int trimHeadIdx = -1;
-        for (int i = 0; i < effectList.size(); i++) {
-            HitlMessage item = effectList.get(i);
-            if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
-                if (HitlMessage.Type.tool.equals(item.getType())) {
-                    trimHeadCount++;
-                } else {
-                    break;
-                }
-            }
-            trimHeadIdx = i;
-        }
-        for (int i = 0; i < trimHeadIdx; i++) {
-            effectList.remove(0);
-        }
-        return trimHeadCount;
-    }
-
-    protected void removeEffectHeadMessage(List<HitlMessage> effectList, int removeCount) {
-        int index = -1;
-        int count = 0;
-        for (int i = 0; i < effectList.size(); i++) {
-            HitlMessage item = effectList.get(i);
-            if (Arrays.asList(HitlMessage.Type.stdTypes).contains(item.getType())) {
-                count++;
-                if (count >= removeCount) {
-                    break;
-                }
-            }
-            index = i;
-        }
-        for (int i = 0; i < index; i++) {
-            effectList.remove(0);
-        }
-        trimHeadUnpairedToolCalls(effectList);
-    }
-
-    protected boolean mergeTopSystemMessage(List<AiMessage> messageList, HitlAgentContext ctx) {
-        if (!ctx.isEnableMergeTopSystemMessage()) {
-            return false;
-        }
-        List<AiMessage> replaceList = new ArrayList<>();
-        List<AiMessage> systemList = new ArrayList<>();
-
-        for (AiMessage item : messageList) {
-            if (item instanceof SystemMessage) {
-                systemList.add(item);
-            } else {
-                replaceList.add(item);
-            }
-        }
-
-        if (systemList.isEmpty()) {
-            return false;
-        }
-
-        StringBuilder builder = new StringBuilder();
-        for (AiMessage item : systemList) {
-            builder.append("<system_scope>\n")
-                    .append(item.text()).append("\n")
-                    .append("</system_scope>\n");
-        }
-        replaceList.add(0, new SystemMessage(builder.toString()));
-
-        messageList.clear();
-        messageList.addAll(replaceList);
-
-        return true;
-    }
+    // ///////////////////////////////////////////////
+    // 运行时支撑
 
     public static final String HOLDER_KEY_REQUEST = "request";
     public static final String HOLDER_KEY_CTX = "ctx";
     public static final String HOLDER_KEY_MODEL_REQ = "modelReq";
-    public static final String HOLDER_KEY_RESP = "resp";
+    public static final String HOLDER_KEY_SESSION = "session";
 
-    protected void prefillToolCallContextHolder(HitlRequest request, HitlAgentContext ctx, AiRequest modelReq, HitlAgentResponse resp) {
-        ToolCallContextHolder.put(HOLDER_KEY_REQUEST, request);
-        ToolCallContextHolder.put(HOLDER_KEY_CTX, ctx);
+    /**
+     * 注入工具调用线程上下文（工具执行线程通过 copyOf 获取副本）
+     */
+    protected void prefillToolCallContextHolder(HitlAgentResponse session, AiRequest modelReq) {
+        HitlRequest requestView = new HitlRequest();
+        requestView.setMessageList(new ArrayList<>(session.getMessageList()));
+        ToolCallContextHolder.put(HOLDER_KEY_REQUEST, requestView);
+        ToolCallContextHolder.put(HOLDER_KEY_CTX, session.getContext());
         ToolCallContextHolder.put(HOLDER_KEY_MODEL_REQ, modelReq);
-        ToolCallContextHolder.put(HOLDER_KEY_RESP, resp);
+        ToolCallContextHolder.put(HOLDER_KEY_SESSION, session);
     }
 
-    protected void prefillContextRecycleMap(HitlAgentContext ctx) {
-        if (ctx.getRecycleMap() == null) {
-            ctx.setRecycleMap(new ConcurrentHashMap<>());
-        } else {
-            Map<String, String> map = ctx.getRecycleMap();
-            ctx.setRecycleMap(new ConcurrentHashMap<>());
-
-            for (Map.Entry<String, String> entry : map.entrySet()) {
-                if (entry.getKey() == null) {
-                    continue;
-                }
-                if (entry.getValue() == null) {
-                    continue;
-                }
-                ctx.getRecycleMap().put(entry.getKey(), entry.getValue());
-            }
-
-        }
+    /**
+     * 统一状态迁移：设置 runStatus 并发射 action_run_status
+     */
+    protected void updateRunStatus(HitlAgentResponse session, String status) {
+        session.setRunStatus(status);
+        HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS, status);
     }
 
-    protected void callTools(HitlRequest request, HitlAgentContext ctx, HitlAgentResponse ret,
-                             AiRequest modelReq) {
-        Map<String, ToolMessage> passedToolCallIdMap = new ConcurrentHashMap<>();
-        AssistantMessage lastAssistantMsg = null;
-        for (int i = modelReq.getMessageList().size() - 1; i >= 0; i--) {
-            AiMessage msg = modelReq.getMessageList().get(i);
-            if (msg instanceof AssistantMessage) {
-                lastAssistantMsg = (AssistantMessage) msg;
-                break;
-            } else if (msg instanceof ToolMessage) {
-                ToolMessage toolMsg = (ToolMessage) msg;
-                passedToolCallIdMap.put(toolMsg.getId(), toolMsg);
-            } else {
-                // 其他任意类型消息，直接跳过
-                break;
-            }
+    /**
+     * 懒初始化会话运行时容器，保证驱动期间容器类型与空值安全
+     */
+    protected void ensureRuntime(HitlAgentResponse session) {
+        if (session == null) {
+            throw new IllegalArgumentException("session must not be null!");
         }
+        if (session.getContext() == null) {
+            session.setContext(new HitlAgentContext());
+        }
+        if (!(session.getMessageList() instanceof CopyOnWriteArrayList)) {
+            List<HitlMessage> messages = new ArrayList<>();
+            if (session.getMessageList() != null) {
+                for (HitlMessage item : session.getMessageList()) {
+                    if (item != null) {
+                        messages.add(item);
+                    }
+                }
+            }
+            session.setMessageList(new CopyOnWriteArrayList<>(messages));
+        }
+        if (!(session.getToolList() instanceof CopyOnWriteArrayList)) {
+            List<ToolDefinition> tools = session.getToolList();
+            session.setToolList(new CopyOnWriteArrayList<>(tools == null ? new ArrayList<>() : tools));
+        }
+        if (!(session.getPendingMessageList() instanceof CopyOnWriteArrayList)) {
+            List<HitlMessage> pending = session.getPendingMessageList();
+            session.setPendingMessageList(new CopyOnWriteArrayList<>(pending == null ? new ArrayList<>() : pending));
+        }
+        if (session.getLruToolNames() == null) {
+            session.setLruToolNames(new ArrayList<>());
+        }
+        if (session.getToolCallCountMap() == null) {
+            session.setToolCallCountMap(new ConcurrentHashMap<>());
+        }
+        if (session.getToolFailureCountMap() == null) {
+            session.setToolFailureCountMap(new ConcurrentHashMap<>());
+        }
+        normalizeRecycleMap(session);
+        // 触碰懒创建运行时接线
+        session.mutex();
+        session.eventConsumers();
+        session.pendingMessageActionMap();
+    }
 
-        if (lastAssistantMsg == null) {
+    /**
+     * 归一化回收映射：保证为 ConcurrentHashMap 且不含 null key/value
+     */
+    protected void normalizeRecycleMap(HitlAgentResponse session) {
+        Map<String, String> map = session.getRecycleMap();
+        if (map == null) {
+            session.setRecycleMap(new ConcurrentHashMap<>());
             return;
         }
-
-        // 设置动态工具加载容器
-        List<ToolDefinition> loadedToolList = new CopyOnWriteArrayList<>();
-        DynamicToolLoaderTools.setLoadedTools(loadedToolList);
-
-        Set<String> prePassedCallIds = new HashSet<>(passedToolCallIdMap.keySet());
-
-        AssistantMessage msg = lastAssistantMsg;
-        List<ToolCallRequest> callList = msg.getToolCallRequestList();
-        if (callList == null || callList.isEmpty()) {
+        if (map instanceof ConcurrentHashMap) {
             return;
         }
-        CountDownLatch latch = new CountDownLatch(callList.size());
-        for (ToolCallRequest callRequest : callList) {
-
-            // 配合LRU工具
-            if (ctx.isEnableLruTools()) {
-                if (ctx.getLruToolNames() == null) {
-                    ctx.setLruToolNames(new ArrayList<>());
-                }
-
-                // 处理结构化输出调用
-                boolean isJumpLru = false;
-                ToolRawDefinition structureResultTool = ctx.getStructureResultTool();
-                if (structureResultTool != null) {
-                    if (callRequest.getName().equals(structureResultTool.getName())) {
-                        isJumpLru = true;
-                    }
-                }
-
-                if (!isJumpLru) {
-                    List<String> lruToolNames = ctx.getLruToolNames();
-                    lruToolNames.remove(callRequest.getName());
-                    lruToolNames.add(0, callRequest.getName());
-                }
+        Map<String, String> normalized = new ConcurrentHashMap<>();
+        for (Map.Entry<String, String> entry : map.entrySet()) {
+            if (entry.getKey() == null || entry.getValue() == null) {
+                continue;
             }
-
-            ctx.setCurrentToolCallCount(ctx.getCurrentToolCallCount() + 1);
-            if (ctx.getMaxToolCallCount() >= 0
-                    && ctx.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
-                // 超过工具最大调用次数限制，直接拒绝
-                if (ctx.getToolCallApprovalList() == null) {
-                    ctx.setToolCallApprovalList(new ArrayList<>());
-                }
-
-                HitlToolCallApproval approval = new HitlToolCallApproval();
-                approval.setId(callRequest.getId());
-                approval.setReject(true);
-                approval.setRejectReason("tool call count limited, please stop call, unless user un-limited");
-                ctx.getToolCallApprovalList().add(approval);
-            }
-
-            Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
-            Runnable toolTask = () -> {
-                try {
-                    // 注入工具调用上下文
-                    ToolCallContextHolder.replaceAs(contextMap);
-
-                    String callId = callRequest.getId();
-
-                    // 处理已经完成调用的工具调用，进行跳过
-                    if (passedToolCallIdMap.containsKey(callId)) {
-                        return;
-                    }
-
-                    // 工具调用结果
-                    Object callRet = null;
-                    try {
-                        // 判断工具调用授权
-                        List<HitlToolCallApproval> callApprovalList = ctx.getToolCallApprovalList();
-                        if (callApprovalList != null && !callApprovalList.isEmpty()) {
-                            for (HitlToolCallApproval approval : callApprovalList) {
-                                if (callId.equals(approval.getId())) {
-                                    if (approval.isReject()) {
-                                        String rejectReason = approval.getRejectReason();
-                                        if (rejectReason == null || rejectReason.isEmpty()) {
-                                            rejectReason = "";
-                                        } else {
-                                            rejectReason = ", reason is : " + rejectReason;
-                                        }
-                                        throw new IllegalStateException("user reject tool execute" + rejectReason);
-                                    }
-                                }
-                            }
-                        }
-
-                        // 前置处理外部完成工具调用
-                        boolean resolved = false;
-                        List<HitlToolPreCalledResult> preCalledResultList = ctx.getToolPreCalledResultList();
-                        if (preCalledResultList != null && !preCalledResultList.isEmpty()) {
-                            for (HitlToolPreCalledResult preResult : preCalledResultList) {
-                                if (callId.equals(preResult.getId())) {
-                                    callRet = preResult.getContent();
-                                    resolved = true;
-                                }
-                            }
-                        }
-
-                        // 处理结构化输出调用
-                        ToolRawDefinition structureResultTool = ctx.getStructureResultTool();
-                        if (structureResultTool != null) {
-                            if (callRequest.getName().equals(structureResultTool.getName())) {
-                                Map<String, Object> callParams = jsonSerializer.deserializeAsMap(callRequest.getArguments());
-                                callRet = ToolRawHelper.invokeTool(structureResultTool, callParams);
-                                resolved = true;
-                            }
-                        }
-
-                        // 内部代理进行工具调用
-                        if (!resolved) {
-                            if (!ctx.isEnableTools() || toolManager == null) {
-                                throw new IllegalStateException("current not enabled tool execute environment!");
-                            }
-                            if (!toolManager.support(callRequest)) {
-                                throw new IllegalArgumentException("cannot found tool definition: " + callRequest.getName());
-                            }
-                            callRet = toolManager.callTool(callRequest);
-                        }
-
-                    } catch (Throwable e) {
-                        callRet = "call tool error! " + e.getClass() + ": " + e.getMessage();
-                        // logging
-                    }
-
-                    // 转换结果为字符串
-                    if (callRet instanceof CharSequence) {
-                        callRet = String.valueOf(callRet);
-                    } else {
-                        callRet = jsonSerializer.serialize(callRet);
-                    }
-
-                    // 添加工具调用结果
-                    ToolMessage toolMsg = new ToolMessage().toMutator()
-                            .set(u -> u::setId, callId)
-                            .set(u -> u::setText, String.valueOf(callRet))
-                            .set(u -> u::setRequest, callRequest)
-                            .set(u -> u::setRawMessage, null)
-                            .done();
-
-                    passedToolCallIdMap.put(toolMsg.getId(), toolMsg);
-                } catch (Throwable e) {
-                    // logging
-                } finally {
-                    ToolCallContextHolder.clear();
-                    latch.countDown();
-                }
-            };
-
-            if (ctx.isEnableParallelToolCalls()) {
-                toolPool.submit(toolTask);
-            } else {
-                toolTask.run();
-            }
+            normalized.put(entry.getKey(), entry.getValue());
         }
-
-        try {
-            latch.await(ctx.getToolCallMaxWaitTimeoutSeconds(), TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("thread interrupted!");
-        }
-
-        // 回填调用加载的工具，维护LRU列表
-        if (ctx.isEnableLruTools()) {
-            if (ctx.getLruToolNames() == null) {
-                ctx.setLruToolNames(new ArrayList<>());
-            }
-            List<String> names = ctx.getLruToolNames();
-            for (ToolDefinition tool : loadedToolList) {
-                names.remove(tool.getName());
-                names.add(0, tool.getName());
-            }
-        }
-
-        // 处理工具调用超时的结果
-        for (ToolCallRequest call : callList) {
-            String callId = call.getId();
-            ToolMessage toolMsg = passedToolCallIdMap.get(callId);
-            // 没有就是超时了
-            if (toolMsg == null) {
-                String callRet = "[warn] tool execute timeout!";
-                toolMsg = new ToolMessage().toMutator()
-                        .set(u -> u::setId, callId)
-                        .set(u -> u::setText, callRet)
-                        .set(u -> u::setRequest, call)
-                        .set(u -> u::setRawMessage, null)
-                        .done();
-
-                passedToolCallIdMap.put(toolMsg.getId(), toolMsg);
-            }
-        }
-
-        if (ctx.isEnableAlignToolCallResultOrder()) {
-            // 如果需要对齐工具调用顺序，则需要额外的处理
-
-            // 移除可能存在的预先进入的工具结果
-            if (true) {
-                Iterator<AiMessage> iterator = modelReq.getMessageList().iterator();
-                while (iterator.hasNext()) {
-                    AiMessage item = iterator.next();
-                    if (item instanceof ToolMessage) {
-                        ToolMessage toolMsg = (ToolMessage) item;
-                        if (prePassedCallIds.contains(toolMsg.getId())) {
-                            iterator.remove();
-                        }
-                    }
-                }
-            }
-
-            if (true) {
-                Iterator<HitlMessage> iterator = ret.getMessageList().iterator();
-                while (iterator.hasNext()) {
-                    HitlMessage next = iterator.next();
-                    AiMessage item = next.toAiMessage();
-                    if (item instanceof ToolMessage) {
-                        ToolMessage toolMsg = (ToolMessage) item;
-                        if (prePassedCallIds.contains(toolMsg.getId())) {
-                            iterator.remove();
-                        }
-                    }
-                }
-            }
-
-            // 按照 tool_calls 请求的顺序进行回填
-            for (ToolCallRequest call : callList) {
-                ToolMessage toolMsg = passedToolCallIdMap.get(call.getId());
-                if (toolMsg != null) {
-                    modelReq.getMessageList().add(toolMsg);
-                    ret.getMessageList().add(HitlMessage.fromAiMessage(toolMsg));
-                }
-            }
-
-        } else {
-            // 不需要对齐调用顺序，直接添加就行
-            for (Map.Entry<String, ToolMessage> entry : passedToolCallIdMap.entrySet()) {
-                ToolMessage toolMsg = entry.getValue();
-                if (!prePassedCallIds.contains(toolMsg.getId())) {
-                    modelReq.getMessageList().add(toolMsg);
-                    ret.getMessageList().add(HitlMessage.fromAiMessage(toolMsg));
-                }
-            }
-        }
-
+        session.setRecycleMap(normalized);
     }
-
-    protected void recycleToolMessage(AiRequest modelReq, HitlAgentContext ctx) {
-        // 处理上下文压缩
-        // 回收较久之前的Tool消息内容，减少输入Token量，因为早起的工具调用结果，对接下来的推理影响已经不大了
-        // 仅保留已被回收，提示如有需要，重新执行工具即可
-        if (!ctx.isEnableRecycleToolMessage() && !ctx.isEnableRecycleToolArgument()) {
-            return;
-        }
-        int toolCount = 0;
-
-        int recycleToolMessageLastKeepCount = ctx.getRecycleToolMessageLastKeepCount() == null ? 20 : ctx.getRecycleToolMessageLastKeepCount();
-        if (recycleToolMessageLastKeepCount <= 0) {
-            recycleToolMessageLastKeepCount = 20;
-        }
-        int recycleToolMessageMinLength = ctx.getRecycleToolMessageMinLength() == null ? 512 : ctx.getRecycleToolMessageMinLength();
-        if (recycleToolMessageMinLength <= 0) {
-            recycleToolMessageMinLength = 512;
-        }
-
-        int recycleToolArgumentLastKeepCount = ctx.getRecycleToolArgumentLastKeepCount() == null ? 20 : ctx.getRecycleToolArgumentLastKeepCount();
-        if (recycleToolArgumentLastKeepCount <= 0) {
-            recycleToolArgumentLastKeepCount = 20;
-        }
-        int recycleToolArgumentMinLength = ctx.getRecycleToolArgumentMinLength() == null ? 512 : ctx.getRecycleToolArgumentMinLength();
-        if (recycleToolArgumentMinLength <= 0) {
-            recycleToolArgumentMinLength = 512;
-        }
-
-        int size = modelReq.getMessageList().size();
-
-        for (int i = size - 1; i >= 0; i--) {
-            AiMessage msg = modelReq.getMessageList().get(i);
-            if (msg instanceof ToolMessage) {
-                toolCount++;
-            }
-
-            if (ctx.isEnableRecycleToolMessage()) {
-                if (toolCount > recycleToolMessageLastKeepCount) {
-                    if (msg instanceof ToolMessage) {
-                        ToolMessage toolMsg = (ToolMessage) msg;
-                        String content = toolMsg.getText();
-                        if (content.length() > recycleToolMessageMinLength) {
-                            String rep = (String) RecycleTools.recycleArguments(content, recycleToolMessageMinLength, ctx.getRecycleMap());
-                            toolMsg.setText(rep);
-                            toolMsg.setRawMessage(null);
-                            //String rep = "[recycled] tool result recycled; re-call if needed.";
-                            //if(rep.length()<content.length()) {
-                            //
-                            //    toolMsg.setText(rep);
-                            //}
-                        }
-                    }
-                }
-            }
-
-            if (ctx.isEnableRecycleToolArgument()) {
-                if (toolCount > recycleToolArgumentLastKeepCount) {
-                    if (msg instanceof AssistantMessage) {
-                        AssistantMessage assMsg = (AssistantMessage) msg;
-                        List<ToolCallRequest> calls = assMsg.getToolCallRequestList();
-                        if (calls != null && !calls.isEmpty()) {
-                            for (ToolCallRequest func : calls) {
-                                String arguments = func.getArguments();
-                                if (arguments != null && arguments.length() > recycleToolArgumentMinLength) {
-                                    try {
-                                        Map<String, Object> argsMap = jsonSerializer.deserializeAsMap(arguments);
-                                        RecycleTools.recycleArguments(argsMap, recycleToolArgumentMinLength, ctx.getRecycleMap());
-                                        arguments = jsonSerializer.serialize(argsMap);
-                                        func.setArguments(arguments);
-                                    } catch (Exception e) {
-                                        // log.warn("recycle tool call arguments error: " + e.getMessage(), e);
-                                    }
-                                }
-
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-    }
-
 
 }

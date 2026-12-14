@@ -1,47 +1,339 @@
 package i2f.ai.std.agent.hitl;
 
+import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
+import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
+import lombok.ToString;
 
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
+ * HitlAgent 单 Session 数据面（职责即 AgentSession，类名暂保持）
+ * <p>
+ * 承载单次会话的全量历史消息、工具快照、控制面引用、运行状态、
+ * 运行态计数/审批/预执行/回收/结构化结果、待投递队列、单飞控制与事件消费者接线。
+ * <p>
+ * 除运行时接线字段（running / mutex / eventConsumers / pendingMessageActionMap）外，
+ * 其余状态均为 POJO、List、Map 通用结构，便于后续序列化实现状态外置持久化。
+ *
  * @author Ice2Faith
  * @date 2026/12/7 10:01
- * @desc
+ * @desc 单 Session 数据面
  */
 @Data
 @NoArgsConstructor
 public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
+
+    // ///////////////////////////////////////////////
+    // 基础数据
+
+    /**
+     * 会话全量历史消息（含 user / system / assistant / tool / summary 及插话）
+     */
     protected List<HitlMessage> messageList;
+
+    /**
+     * 最近一轮暴露给模型的工具快照（不含结构化临时工具）
+     */
     protected List<ToolDefinition> toolList;
+
+    /**
+     * 控制面配置引用
+     */
     protected HitlAgentContext context;
+
+    /**
+     * 当前运行状态，见 {@link RunStatus}
+     */
     protected String runStatus;
 
+    /**
+     * runStatus=error 时的异常摘要
+     */
+    protected String errorMessage;
+
+    // ///////////////////////////////////////////////
+    // 待投递队列（统一追加 / 插话，FIFO）
+
+    /**
+     * 待投递消息队列：所有外部输入经 append 入队，由驱动在安全边界按 FIFO 消费
+     */
+    protected List<HitlMessage> pendingMessageList;
+
+    // ///////////////////////////////////////////////
+    // 运行态（原 HitlAgentContext 迁入）
+
+    /**
+     * 当前推理次数
+     */
+    protected int currentInferCount = 0;
+
+    /**
+     * 当前工具调用次数
+     */
+    protected int currentToolCallCount = 0;
+
+    /**
+     * LRU 工具名列表（近使用优先）
+     */
+    protected List<String> lruToolNames;
+
+    /**
+     * 历史回收引用映射（ref:// -> 原始内容）
+     */
+    protected Map<String, String> recycleMap;
+
+    /**
+     * 本轮工具调用审批表（只活一轮，inferRound 末尾清空）
+     */
+    protected List<HitlToolCallApproval> toolCallApprovalList;
+
+    /**
+     * 外部预执行工具结果表（只活一轮，inferRound 末尾清空）
+     */
+    protected List<HitlToolPreCalledResult> toolPreCalledResultList;
+
+    /**
+     * 结构化输出临时工具定义
+     */
+    protected ToolRawDefinition structureResultTool;
+
+    /**
+     * 结构化输出结果
+     */
+    protected HitlStructureResult structureResult;
+
+    /**
+     * 单工具调用次数统计（工具名 -> 次数）
+     */
+    protected Map<String, Integer> toolCallCountMap;
+
+    /**
+     * 单工具同参数失败次数统计（key = name##arguments -> 次数）
+     */
+    protected Map<String, Integer> toolFailureCountMap;
+
+    /**
+     * 当前运行序列的 action（如 summary），控制总结轮独占插话
+     */
+    protected String activeAction;
+
+    /**
+     * 事件序号（随快照保留，从 1 开始单调递增）
+     */
+    protected long eventSeq;
+
+    // ///////////////////////////////////////////////
+    // 运行时接线（不参与快照）
+
+    /**
+     * 单飞运行标记（受 mutex 保护）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient boolean running;
+
+    /**
+     * 单飞监视器锁（懒创建）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient Object mutex;
+
+    /**
+     * 事件消费者列表（懒创建 CopyOnWriteArrayList）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient List<Consumer<HitlAgentEvent>> eventConsumers;
+
+    /**
+     * 待投递消息与追加时携带的 action 关联（投递时写入 activeAction，按对象身份匹配）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient Map<HitlMessage, String> pendingMessageActionMap;
+
     public static interface RunStatus {
+        /**
+         * 驱动运行中
+         */
+        String running = "running";
+        /**
+         * 本轮正常结束，等待外部新输入
+         */
         String finish = "finish";
+        /**
+         * 线程中断退出
+         */
         String interrupted = "interrupted";
+        /**
+         * 异常退出，详情见 errorMessage
+         */
         String error = "error";
-
+        /**
+         * 等待工具审批，经 resolveApproval / resume 恢复
+         */
         String approval = "approval";
+        /**
+         * 达到推理次数或工具调用次数上限
+         */
         String limited = "limited";
-
+        /**
+         * 会话总结完成，经 resume 恢复
+         */
         String summary_done = "summary_done";
     }
 
+    /**
+     * 获取最后一条历史消息（跳过 null）
+     */
     public HitlMessage last() {
         if (messageList == null || messageList.isEmpty()) {
             return null;
         }
-        return messageList.get(messageList.size() - 1);
+        for (int i = messageList.size() - 1; i >= 0; i--) {
+            HitlMessage item = messageList.get(i);
+            if (item != null) {
+                return item;
+            }
+        }
+        return null;
     }
 
+    /**
+     * 获取结构化输出结果
+     */
     public HitlStructureResult structureResult() {
-        if (context == null) {
-            return null;
-        }
-        return context.getStructureResult();
+        return structureResult;
     }
+
+    /**
+     * 获取待投递消息队列（只读用途，修改请经 append）
+     */
+    public List<HitlMessage> pendingMessages() {
+        if (pendingMessageList == null) {
+            return new ArrayList<>();
+        }
+        return pendingMessageList;
+    }
+
+    /**
+     * 注册事件消费者（返回当前会话便于链式）
+     */
+    public HitlAgentResponse onEvent(Consumer<HitlAgentEvent> consumer) {
+        if (consumer == null) {
+            return this;
+        }
+        eventConsumers().add(consumer);
+        return this;
+    }
+
+    /**
+     * 移除事件消费者（返回当前会话便于链式）
+     */
+    public HitlAgentResponse offEvent(Consumer<HitlAgentEvent> consumer) {
+        if (consumer == null) {
+            return this;
+        }
+        List<Consumer<HitlAgentEvent>> list = this.eventConsumers;
+        if (list != null) {
+            list.remove(consumer);
+        }
+        return this;
+    }
+
+    /**
+     * 发射事件：分配会话内递增 seq，同步同线程按注册顺序分发；单个消费者异常被隔离，不影响其他消费者与推理流程
+     */
+    public void fireEvent(HitlAgentEvent event) {
+        if (event == null) {
+            return;
+        }
+        long seq;
+        synchronized (this) {
+            seq = ++eventSeq;
+        }
+        event.setSeq(seq);
+        if (event.getTimestamp() <= 0) {
+            event.setTimestamp(System.currentTimeMillis());
+        }
+        List<Consumer<HitlAgentEvent>> consumers = this.eventConsumers;
+        if (consumers == null || consumers.isEmpty()) {
+            return;
+        }
+        for (Consumer<HitlAgentEvent> consumer : consumers) {
+            if (consumer == null) {
+                continue;
+            }
+            try {
+                consumer.accept(event);
+            } catch (Throwable ignored) {
+                // 消费者异常隔离，避免单个消费者影响其他消费者与推理流程
+            }
+        }
+    }
+
+    /**
+     * 获取事件消费者列表（懒创建 CopyOnWriteArrayList）
+     */
+    public List<Consumer<HitlAgentEvent>> eventConsumers() {
+        List<Consumer<HitlAgentEvent>> list = this.eventConsumers;
+        if (list == null) {
+            synchronized (this) {
+                list = this.eventConsumers;
+                if (list == null) {
+                    list = new CopyOnWriteArrayList<>();
+                    this.eventConsumers = list;
+                }
+            }
+        }
+        return list;
+    }
+
+    /**
+     * 获取单飞监视器锁（懒创建）
+     */
+    public Object mutex() {
+        Object lock = this.mutex;
+        if (lock == null) {
+            synchronized (this) {
+                lock = this.mutex;
+                if (lock == null) {
+                    lock = new Object();
+                    this.mutex = lock;
+                }
+            }
+        }
+        return lock;
+    }
+
+    /**
+     * 获取待投递消息 action 关联表（懒创建，按对象身份匹配）
+     */
+    public Map<HitlMessage, String> pendingMessageActionMap() {
+        Map<HitlMessage, String> map = this.pendingMessageActionMap;
+        if (map == null) {
+            synchronized (this) {
+                map = this.pendingMessageActionMap;
+                if (map == null) {
+                    map = new IdentityHashMap<>();
+                    this.pendingMessageActionMap = map;
+                }
+            }
+        }
+        return map;
+    }
+
 }

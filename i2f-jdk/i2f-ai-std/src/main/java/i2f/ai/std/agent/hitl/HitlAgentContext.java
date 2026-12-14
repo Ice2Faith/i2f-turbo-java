@@ -1,20 +1,21 @@
 package i2f.ai.std.agent.hitl;
 
-import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
-import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
-import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.List;
-import java.util.Map;
 
 /**
+ * HitlAgent 控制面（配置 / 开关 / 策略 / 限额阈值）
+ * <p>
+ * 仅承载会话创建时注入的配置项，运行时可变状态全部在 {@link HitlAgentResponse} 数据面中。
+ *
  * @author Ice2Faith
  * @date 2026/12/7 10:02
- * @desc
+ * @desc 控制面配置
  */
 @Data
 @NoArgsConstructor
@@ -30,20 +31,26 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // 并行工具调用
     protected boolean enableParallelToolCalls = true;
 
-    // 工具调用最大等待超时分钟数
+    // 工具调用最大等待超时秒数
     protected long toolCallMaxWaitTimeoutSeconds = 5 * 60;
 
-    // 工具结果是否需要对应顺序
-    protected boolean enableAlignToolCallResultOrder = false;
-
-    // 外部执行工具的结果保存
-    protected List<HitlToolPreCalledResult> toolPreCalledResultList;
-
-    // 工具调用的审批
-    protected List<HitlToolCallApproval> toolCallApprovalList;
+    // 工具结果是否需要对齐调用顺序（默认对齐，保证事件顺序与消息顺序一致）
+    protected boolean enableAlignToolCallResultOrder = true;
 
     // 工具审批判断策略
     protected HitlToolCallApprovalStrategy toolCallApprovalStrategy;
+
+    // 请求级/服务级附加工具定义（与 toolManager.listTools() 合并，同名以 extra 覆盖）
+    protected List<ToolDefinition> extraToolList;
+
+    // 单工具调用次数上限（<=0 不限制）
+    protected int maxSingleToolCallCount = 20;
+
+    // 单工具同参数失败次数上限（<=0 不限制）
+    protected int maxSingleToolSameArgumentFailureCount = 3;
+
+    // 是否回显模型请求载荷（调试用）
+    protected boolean enableEchoRequestPayload = false;
 
     // 回收工具结果
     protected boolean enableRecycleToolMessage = true;
@@ -55,9 +62,6 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     protected Integer recycleToolArgumentLastKeepCount = 20;
     protected Integer recycleToolArgumentMinLength = 512;
 
-    // 回收内容引用
-    protected Map<String, String> recycleMap;
-
     // 动态LRU工具加载与淘汰
     protected boolean enableLruTools = true;
     // LRU的工具个数，这个个数加上框架固定的个数（大概10个）就是总共暴露的工具个数
@@ -66,7 +70,6 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     protected boolean enableLruToolRecommend = true;
     // 语义相似度推荐的工具个数
     protected int lruToolRecommendCount = 5;
-    protected List<String> lruToolNames;
 
     // ///////////////////////////////////////////////
 
@@ -96,18 +99,13 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // 是否开启会话总结
     protected boolean enableSummaryHistory = true;
 
-
     // ////////////////////////////////////////////
 
     // 最大上限对话轮次
     protected int maxInferCount = 300;
-    // 当前对话轮次
-    protected int currentInferCount = 0;
 
     // 最大工具调用次数
     protected int maxToolCallCount = 300;
-    // 当前工具调用次数
-    protected int currentToolCallCount = 0;
 
     // ///////////////////////////////////////////
     // 是否开启结构化输出
@@ -115,12 +113,6 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
 
     // 结构化输出的类型，用于提取 JsonSchema 生成临时工具
     protected Class<?> structureResultType;
-
-    // 结构化输出生成的临时工具
-    protected ToolRawDefinition structureResultTool;
-
-    // 结构化输出的临时工具拦截结果
-    protected HitlStructureResult structureResult;
 
     // ////////////////////////////////////////////
     // 用户自定义变量

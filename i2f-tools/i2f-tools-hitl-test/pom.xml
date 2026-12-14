@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>i2f.turbo</groupId>
+        <artifactId>i2f-tools</artifactId>
+        <version>1.0-jdk8</version>
+    </parent>
+
+    <artifactId>i2f-tools-hitl-test</artifactId>
+
+    <!--
+        独立测试工程：不纳入 i2f-tools 的默认 modules，避免影响根工程常规构建。
+        使用方式：
+          1. 先在根工程安装被依赖模块（含 fat 附件）到本地仓库：
+             mvn -o -pl i2f-jdk/i2f-ai-std,i2f-jdk/i2f-ai-rest-openai,i2f-jdk/i2f-environment-impl,i2f-jdk/i2f-form,i2f-springboot/i2f-springboot-ops-starter -am -DskipTests install
+          2. 在本工程目录编译/运行：
+             mvn -o compile
+    -->
+
+    <properties>
+        <main.class>i2f.ai.std.agent.hitl.test.HitlSmokeTest</main.class>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+
+        <!-- 被测模块：使用 fat 分类器，直接引入 install 到本地仓库的胖包 -->
+        <dependency>
+            <groupId>i2f.turbo</groupId>
+            <artifactId>i2f-ai-std</artifactId>
+            <version>1.0-jdk8</version>
+            <classifier>fat</classifier>
+        </dependency>
+
+        <!-- 测试用模型实现（HttpOpenAiAiModel / HttpOpenAiRagEmbeddingModel） -->
+        <dependency>
+            <groupId>i2f.turbo</groupId>
+            <artifactId>i2f-ai-rest-openai</artifactId>
+            <version>1.0-jdk8</version>
+            <classifier>fat</classifier>
+        </dependency>
+
+        <!-- 测试用系统环境变量（SystemAdditionalEnvironment） -->
+        <dependency>
+            <groupId>i2f.turbo</groupId>
+            <artifactId>i2f-environment-impl</artifactId>
+            <version>1.0-jdk8</version>
+            <classifier>fat</classifier>
+        </dependency>
+
+        <!-- 测试用控制台对话框（DialogBoxes，TestAgent 交互演示使用） -->
+        <dependency>
+            <groupId>i2f.turbo</groupId>
+            <artifactId>i2f-form</artifactId>
+            <version>1.0-jdk8</version>
+            <classifier>fat</classifier>
+        </dependency>
+
+        <!-- 测试用工具（CommandTools / DatetimeTools / LocalFileTools） -->
+        <dependency>
+            <groupId>i2f.turbo</groupId>
+            <artifactId>i2f-springboot-ops-starter</artifactId>
+            <version>1.0-jdk8</version>
+            <classifier>fat</classifier>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+
+</project>
