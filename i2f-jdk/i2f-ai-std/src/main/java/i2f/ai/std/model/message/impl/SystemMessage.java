@@ -34,4 +34,9 @@ public class SystemMessage implements AiMessage, BaseMutator<SystemMessage> {
     public Object rawMessage() {
         return rawMessage;
     }
+
+    @Override
+    public SystemMessage copy() {
+        return new SystemMessage(text);
+    }
 }

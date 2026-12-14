@@ -6,6 +6,7 @@ import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -48,5 +49,21 @@ public class AssistantMessage implements AiMessage, BaseMutator<AssistantMessage
     @Override
     public Object rawMessage() {
         return rawMessage;
+    }
+
+    @Override
+    public AssistantMessage copy() {
+        AssistantMessage ret = new AssistantMessage();
+        ret.setText(text);
+        ret.setThinking(thinking);
+        ret.setFinishReason(finishReason);
+        if (toolCallRequestList != null) {
+            List<ToolCallRequest> calls = new ArrayList<>(toolCallRequestList.size());
+            for (ToolCallRequest call : toolCallRequestList) {
+                calls.add(call == null ? null : call.copy());
+            }
+            ret.setToolCallRequestList(calls);
+        }
+        return ret;
     }
 }

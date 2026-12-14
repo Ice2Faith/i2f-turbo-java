@@ -909,6 +909,10 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
             session.setMessageList(new CopyOnWriteArrayList<>(messages));
         }
+        if (!(session.getHistoryList() instanceof CopyOnWriteArrayList)) {
+            List<HitlMessage> history = session.getHistoryList();
+            session.setHistoryList(new CopyOnWriteArrayList<>(history == null ? new ArrayList<>() : history));
+        }
         if (!(session.getToolList() instanceof CopyOnWriteArrayList)) {
             List<ToolDefinition> tools = session.getToolList();
             session.setToolList(new CopyOnWriteArrayList<>(tools == null ? new ArrayList<>() : tools));

@@ -14,10 +14,7 @@ import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -110,10 +107,46 @@ public class HitlHistoryCompactor {
                     firstSystemMsgIdx, firstUserMsgIdx, lastUserMsgIdx, lastEffectIdx);
         }
 
+        // 仅归档被丢弃的消息，保证 historyList + messageList 为完整会话历史且尽量不重复
+        archiveDiscardedHistory(session, messageList, effectList);
+
         // 替换为截断的消息列表
         session.setMessageList(new CopyOnWriteArrayList<>(effectList));
 
         return true;
+    }
+
+    /**
+     * 归档被丢弃的历史消息：将旧列表中未保留在新列表中的消息（按对象身份判定）深拷贝追加到 session.historyList，
+     * 保证 historyList + messageList 组成完整会话历史，且后续仍保留在 messageList 中的消息不会重复归档
+     */
+    protected void archiveDiscardedHistory(HitlAgentResponse session,
+                                           List<HitlMessage> beforeList,
+                                           List<HitlMessage> afterList) {
+        if (session == null || beforeList == null || beforeList.isEmpty()) {
+            return;
+        }
+        Map<HitlMessage, Boolean> keptMap = new IdentityHashMap<>();
+        if (afterList != null) {
+            for (HitlMessage item : afterList) {
+                if (item != null) {
+                    keptMap.put(item, Boolean.TRUE);
+                }
+            }
+        }
+        List<HitlMessage> archive = new ArrayList<>();
+        for (HitlMessage item : beforeList) {
+            if (item == null || keptMap.containsKey(item)) {
+                continue;
+            }
+            HitlMessage copy = item.copy();
+            if (copy != null) {
+                archive.add(copy);
+            }
+        }
+        if (!archive.isEmpty()) {
+            session.historyList().addAll(archive);
+        }
     }
 
     /**
@@ -245,6 +278,9 @@ public class HitlHistoryCompactor {
         }
 
         replaceMsgList.add(HitlMessage.fromAiMessage(new UserMessage("continue")));
+
+        // 仅归档总结重组丢弃的消息，保证 historyList + messageList 为完整会话历史且尽量不重复
+        archiveDiscardedHistory(session, messageList, replaceMsgList);
 
         // 替换消息列表
         session.setMessageList(new CopyOnWriteArrayList<>(replaceMsgList));

@@ -90,4 +90,32 @@ public class HitlMessage implements BaseMutator<HitlMessage> {
                 .set(u -> u::setSummary, new UserMessage(content))
                 .done();
     }
+
+    /**
+     * 创建消息副本：深拷贝委托内部 AiMessage.copy()，rawMessage 等 transient 字段不复制，
+     * 用于历史归档快照，避免后续回收/压缩对活跃消息的修改影响归档内容
+     */
+    public HitlMessage copy() {
+        if (type == null) {
+            return null;
+        }
+        HitlMessage ret = new HitlMessage();
+        ret.setType(type);
+        if (user != null) {
+            ret.setUser(user.copy());
+        }
+        if (assistant != null) {
+            ret.setAssistant(assistant.copy());
+        }
+        if (system != null) {
+            ret.setSystem(system.copy());
+        }
+        if (tool != null) {
+            ret.setTool(tool.copy());
+        }
+        if (summary != null) {
+            ret.setSummary(summary.copy());
+        }
+        return ret;
+    }
 }

@@ -13,4 +13,15 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 public class ToolCallRequest extends ToolBaseCallRequest {
     protected transient Object rawRequest;
+
+    /**
+     * 深拷贝工具调用请求（transient 的 rawRequest 不复制）
+     */
+    public ToolCallRequest copy() {
+        ToolCallRequest ret = new ToolCallRequest();
+        ret.setId(getId());
+        ret.setName(getName());
+        ret.setArguments(getArguments());
+        return ret;
+    }
 }

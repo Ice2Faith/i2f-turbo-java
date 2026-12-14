@@ -34,4 +34,9 @@ public class UserMessage implements AiMessage, BaseMutator<UserMessage> {
     public Object rawMessage() {
         return rawMessage;
     }
+
+    @Override
+    public UserMessage copy() {
+        return new UserMessage(text);
+    }
 }

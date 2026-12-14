@@ -194,39 +194,42 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 
 ### 4.1 字段定义
 
-| 分类 | 字段                        | 类型                                         | 说明                                                                |
-|----|---------------------------|--------------------------------------------|-------------------------------------------------------------------|
-| 既有 | `messageList`             | `List<HitlMessage>`                        | 全量历史消息（含 tool / assistant / 追加插话）                                 |
-| 既有 | `toolList`                | `List<ToolDefinition>`                     | 本轮暴露给模型的工具快照（不含结构化临时工具）                                           |
-| 既有 | `context`                 | `HitlAgentContext`                         | 控制面引用                                                             |
-| 既有 | `runStatus`               | `String`                                   | 运行状态，见 §5                                                         |
-| 新增 | `errorMessage`            | `String`                                   | `runStatus=error` 时的异常摘要                                          |
-| 新增 | `pendingMessageList`      | `List<HitlMessage>`                        | **统一追加/插话待投递队列**（FIFO）                                            |
-| 迁入 | `currentInferCount`       | `int`                                      | 推理次数（原 ctx）                                                       |
-| 迁入 | `currentToolCallCount`    | `int`                                      | 工具调用次数（原 ctx）                                                     |
-| 迁入 | `lruToolNames`            | `List<String>`                             | LRU 工具名（原 ctx）                                                    |
-| 迁入 | `recycleMap`              | `Map<String, String>`                      | `ref://` 回收映射（原 ctx）                                              |
-| 迁入 | `toolCallApprovalList`    | `List<HitlToolCallApproval>`               | 本轮审批/拒绝表（原 ctx，只活一轮）                                              |
-| 迁入 | `toolPreCalledResultList` | `List<HitlToolPreCalledResult>`            | 外部预执行结果（原 ctx，只活一轮）                                               |
-| 迁入 | `structureResultTool`     | `ToolRawDefinition`                        | 结构化临时工具（原 ctx）                                                    |
-| 迁入 | `structureResult`         | `HitlStructureResult`                      | 结构化结果（原 ctx）                                                      |
-| 新增 | `toolCallCountMap`        | `Map<String, Integer>`                     | 单工具调用次数（吸纳旧 AiAgent 限额）                                           |
-| 新增 | `toolFailureCountMap`     | `Map<String, Integer>`                     | 单工具同参数失败计数，key=`name##arguments`                                  |
-| 新增 | `activeAction`            | `String`                                   | 当前运行序列的 action（如 `summary`），控制总结轮独占插话，finish 后清空                  |
-| 新增 | `running`                 | `boolean`                                  | 单飞运行标记（受监视器保护；声明为 transient 不参与快照）                                |
-| 新增 | `eventSeq`                | `long`                                     | 事件序号（随快照保留）                                                       |
-| 新增 | `mutex`                   | `transient Object`                         | 单飞监视器（懒创建，不参与序列化）                                                 |
-| 新增 | `eventConsumers`          | `transient List<Consumer<HitlAgentEvent>>` | 事件消费者列表（懒创建 `CopyOnWriteArrayList`；由 `eventConsumers()` 提供懒初始化访问） |
-| 新增 | `pendingMessageActionMap` | `transient Map<HitlMessage, String>`       | 待投递消息对应的 action（`IdentityHashMap`，按消息实例关联，入列时写入、投递时消费；仅运行时，不参与快照） |
+| 分类 | 字段                        | 类型                                         | 说明                                                                          |
+|----|---------------------------|--------------------------------------------|-----------------------------------------------------------------------------|
+| 既有 | `messageList`             | `List<HitlMessage>`                        | 全量历史消息（含 tool / assistant / 追加插话）                                           |
+| 新增 | `historyList`             | `List<HitlMessage>`                        | 历史归档消息列表：保存截断/压缩总结替换时被丢弃的消息（按对象身份去重），保证 `historyList + messageList` 为完整会话历史 |
+| 既有 | `toolList`                | `List<ToolDefinition>`                     | 本轮暴露给模型的工具快照（不含结构化临时工具）                                                     |
+| 既有 | `context`                 | `HitlAgentContext`                         | 控制面引用                                                                       |
+| 既有 | `runStatus`               | `String`                                   | 运行状态，见 §5                                                                   |
+| 新增 | `errorMessage`            | `String`                                   | `runStatus=error` 时的异常摘要                                                    |
+| 新增 | `pendingMessageList`      | `List<HitlMessage>`                        | **统一追加/插话待投递队列**（FIFO）                                                      |
+| 迁入 | `currentInferCount`       | `int`                                      | 推理次数（原 ctx）                                                                 |
+| 迁入 | `currentToolCallCount`    | `int`                                      | 工具调用次数（原 ctx）                                                               |
+| 迁入 | `lruToolNames`            | `List<String>`                             | LRU 工具名（原 ctx）                                                              |
+| 迁入 | `recycleMap`              | `Map<String, String>`                      | `ref://` 回收映射（原 ctx）                                                        |
+| 迁入 | `toolCallApprovalList`    | `List<HitlToolCallApproval>`               | 本轮审批/拒绝表（原 ctx，只活一轮）                                                        |
+| 迁入 | `toolPreCalledResultList` | `List<HitlToolPreCalledResult>`            | 外部预执行结果（原 ctx，只活一轮）                                                         |
+| 迁入 | `structureResultTool`     | `ToolRawDefinition`                        | 结构化临时工具（原 ctx）                                                              |
+| 迁入 | `structureResult`         | `HitlStructureResult`                      | 结构化结果（原 ctx）                                                                |
+| 新增 | `toolCallCountMap`        | `Map<String, Integer>`                     | 单工具调用次数（吸纳旧 AiAgent 限额）                                                     |
+| 新增 | `toolFailureCountMap`     | `Map<String, Integer>`                     | 单工具同参数失败计数，key=`name##arguments`                                            |
+| 新增 | `activeAction`            | `String`                                   | 当前运行序列的 action（如 `summary`），控制总结轮独占插话，finish 后清空                            |
+| 新增 | `running`                 | `boolean`                                  | 单飞运行标记（受监视器保护；声明为 transient 不参与快照）                                          |
+| 新增 | `eventSeq`                | `long`                                     | 事件序号（随快照保留）                                                                 |
+| 新增 | `mutex`                   | `transient Object`                         | 单飞监视器（懒创建，不参与序列化）                                                           |
+| 新增 | `eventConsumers`          | `transient List<Consumer<HitlAgentEvent>>` | 事件消费者列表（懒创建 `CopyOnWriteArrayList`；由 `eventConsumers()` 提供懒初始化访问）           |
+| 新增 | `pendingMessageActionMap` | `transient Map<HitlMessage, String>`       | 待投递消息对应的 action（`IdentityHashMap`，按消息实例关联，入列时写入、投递时消费；仅运行时，不参与快照）           |
 
 约定：
 
 - 所有持久化候选状态均为 POJO / `List` / `Map`，不引入自定义状态图对象；`transient` 字段仅限运行时接线（锁、消费者、running
   标记）。
 - 懒初始化：`ensureRuntime(session)` 在 `createSession`
-  与每次驱动入口调用，补齐 `pendingMessageList`、`lruToolNames`、`recycleMap`（重建为 `ConcurrentHashMap` 并过滤 null
+  与每次驱动入口调用，补齐 `pendingMessageList`、`historyList`
+  （归一化为 `CopyOnWriteArrayList`）、`lruToolNames`、`recycleMap`（重建为 `ConcurrentHashMap` 并过滤 null
   key/value）、`toolCallCountMap`、`toolFailureCountMap`、`eventConsumers`、`mutex`。
-- `last()` / `structureResult()` 快捷方法保留；新增 `onEvent/offEvent/fireEvent`、`pendingMessages()` 便捷方法。
+- `last()` / `structureResult()`
+  快捷方法保留；新增 `onEvent/offEvent/fireEvent`、`pendingMessages()`、`historyMessages()`/`historyList()` 便捷方法。
 - Lombok `@Data` 对 `mutex` / `eventConsumers` 需加 `@EqualsAndHashCode.Exclude @ToString.Exclude`，避免比较/打印问题。
 
 ### 4.2 控制面（HitlAgentContext）收敛后字段
@@ -600,6 +603,10 @@ drive(session):
 - [x] 边界修复：`complete` 无有效消息时不触发推理并保留 `action`
   ；审批拒绝返回拒绝占位且不计入同参数失败熔断；工具任务异常生成错误占位（不再被误判为超时）；`drive`
   异常出口状态迁移与 `running` 复位同锁完成；单轮审批表/预执行表改为 `clear()` 清空
+- [x] 历史归档：`HitlAgentResponse.historyList` 在截断/压缩总结及总结重组替换 `messageList` 时，通过 `HitlMessage.copy()`
+  （委托内部 `AiMessage.copy()`
+  ，各消息实现类各自深拷贝）仅归档被丢弃的消息（按对象身份判定保留项避免重复），保证 `historyList + messageList`
+  为完整会话历史；`ensureRuntime` 归一化 `historyList` 为 `CopyOnWriteArrayList`
 - [ ] 单元测试（按 D10 暂缓，见 §11，编码收尾后补充）
 
 ---

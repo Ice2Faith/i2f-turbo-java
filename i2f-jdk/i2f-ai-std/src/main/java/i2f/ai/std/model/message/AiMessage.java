@@ -15,4 +15,9 @@ public interface AiMessage {
     String text();
 
     Object rawMessage();
+
+    /**
+     * 深拷贝消息：实现类复制自身持久化字段；transient 的 rawMessage 不复制
+     */
+    AiMessage copy();
 }

@@ -192,6 +192,12 @@
   ；审批拒绝直接返回拒绝占位且不计入同参数失败熔断；工具任务内部异常生成错误占位（不再被误判为超时）；`drive`
   异常出口状态迁移与 `running` 复位同锁完成；单轮审批表/预执行表改为 `clear()` 清空；同步修正 plan/todo
   行数与措辞漂移并重新编译校验；配置模型环境变量后完成 `install` + `package` 回归，`chat` / `structure` 冒烟均通过
+- [x] 2026-12-14 历史归档（ops openai summaryHistory 语义）：`HitlAgentResponse` 新增 `historyList`
+  及 `historyMessages()`/`historyList()`；`AiMessage` 新增 `copy()`
+  接口方法，`UserMessage`/`SystemMessage`/`AssistantMessage`/`ToolMessage` 各自深拷贝，`ToolCallRequest`
+  新增 `copy()`；`HitlMessage` 新增 `copy()` 委托内部 `AiMessage.copy()`；`HitlHistoryCompactor`
+  在截断/压缩总结及总结重组替换 `messageList` 时仅归档被丢弃的消息（按对象身份去重），保证 `historyList + messageList`
+  为完整会话历史；`ensureRuntime` 归一化 `historyList`
 
 ---
 

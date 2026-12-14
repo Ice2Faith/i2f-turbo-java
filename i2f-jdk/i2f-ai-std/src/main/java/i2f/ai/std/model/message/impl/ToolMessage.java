@@ -2,8 +2,6 @@ package i2f.ai.std.model.message.impl;
 
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
-import i2f.ai.std.tool.ToolRawDefinition;
-import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -43,5 +41,12 @@ public class ToolMessage implements AiMessage, BaseMutator<ToolMessage> {
     @Override
     public Object rawMessage() {
         return rawMessage;
+    }
+
+    @Override
+    public ToolMessage copy() {
+        ToolMessage ret = new ToolMessage(id, text);
+        ret.setRequest(request == null ? null : request.copy());
+        return ret;
     }
 }

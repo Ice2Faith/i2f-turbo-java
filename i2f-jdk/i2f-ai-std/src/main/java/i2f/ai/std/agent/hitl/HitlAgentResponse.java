@@ -44,6 +44,12 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
     protected List<HitlMessage> messageList;
 
     /**
+     * 历史归档消息列表：保存历史截断 / 压缩总结替换时被丢弃的消息（按对象身份去重，深拷贝、追加不覆盖），
+     * 保证 historyList + messageList 为完整的全会话消息历史，可追溯、可审计
+     */
+    protected List<HitlMessage> historyList;
+
+    /**
      * 最近一轮暴露给模型的工具快照（不含结构化临时工具）
      */
     protected List<ToolDefinition> toolList;
@@ -227,6 +233,33 @@ public class HitlAgentResponse implements BaseMutator<HitlAgentResponse> {
             return new ArrayList<>();
         }
         return pendingMessageList;
+    }
+
+    /**
+     * 获取历史归档消息（只读用途；为 null 时返回空列表）
+     */
+    public List<HitlMessage> historyMessages() {
+        if (historyList == null) {
+            return new ArrayList<>();
+        }
+        return historyList;
+    }
+
+    /**
+     * 获取历史归档消息列表（懒创建 CopyOnWriteArrayList，供归档写入与只读遍历）
+     */
+    public List<HitlMessage> historyList() {
+        List<HitlMessage> list = this.historyList;
+        if (list == null) {
+            synchronized (this) {
+                list = this.historyList;
+                if (list == null) {
+                    list = new CopyOnWriteArrayList<>();
+                    this.historyList = list;
+                }
+            }
+        }
+        return list;
     }
 
     /**
