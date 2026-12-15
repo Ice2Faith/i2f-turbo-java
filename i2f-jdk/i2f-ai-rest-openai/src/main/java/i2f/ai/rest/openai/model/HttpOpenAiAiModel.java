@@ -68,7 +68,8 @@ public class HttpOpenAiAiModel implements AiModel, BaseMutator<HttpOpenAiAiModel
         OpenAiCompletionChoice choice = choiceList.get(0);
 
         OpenAiAssistantMessageRespDto message = choice.getMessage();
-        AssistantMessage ret = OpenAiMessageHelper.fromOpenAiAssistantMessage(message);
+        OpenAiCompletionUsage usage = resp.getUsage();
+        AssistantMessage ret = OpenAiMessageHelper.fromOpenAiAssistantMessage(message, usage);
         return ret;
     }
 

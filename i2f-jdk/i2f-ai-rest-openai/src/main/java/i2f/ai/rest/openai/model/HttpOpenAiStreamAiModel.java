@@ -5,6 +5,7 @@ import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChoiceChunk;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
 import i2f.ai.std.model.AiRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.model.stream.StreamAiModel;
 import i2f.ai.std.model.stream.data.AssistantMessageChunk;
 import i2f.ai.std.model.stream.data.ToolCallRequestChunk;
@@ -77,6 +78,13 @@ public class HttpOpenAiStreamAiModel implements StreamAiModel {
             chunk.setThinking(delta.getReasoning_content());
             chunk.setFinishReason(choice.getFinish_reason());
             chunk.setToolCallRequestList(null);
+            chunk.setUsage(new AiUsage());
+
+            if (dto.getUsage() != null) {
+                chunk.getUsage().setInputTokens(dto.getUsage().getPrompt_tokens());
+                chunk.getUsage().setOutputTokens(dto.getUsage().getCompletion_tokens());
+                chunk.getUsage().setTotalTokens(dto.getUsage().getTotal_tokens());
+            }
 
             List<OpenAiToolCall> toolCalls = delta.getTool_calls();
             if (toolCalls != null && !toolCalls.isEmpty()) {

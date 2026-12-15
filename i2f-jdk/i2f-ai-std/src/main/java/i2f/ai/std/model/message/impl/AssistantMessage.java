@@ -2,6 +2,7 @@ package i2f.ai.std.model.message.impl;
 
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -21,6 +22,7 @@ public class AssistantMessage implements AiMessage, BaseMutator<AssistantMessage
     protected String thinking;
     protected FinishReason finishReason;
     protected List<ToolCallRequest> toolCallRequestList;
+    protected AiUsage usage;
     protected transient Object rawMessage;
 
     public static enum FinishReason {

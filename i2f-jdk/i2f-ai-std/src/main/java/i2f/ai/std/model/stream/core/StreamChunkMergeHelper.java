@@ -2,6 +2,7 @@ package i2f.ai.std.model.stream.core;
 
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.model.stream.data.AssistantMessageChunk;
 import i2f.ai.std.model.stream.data.ToolCallRequestChunk;
 import i2f.reference.Reference;
@@ -20,6 +21,13 @@ public class StreamChunkMergeHelper {
         ret.setThinking(chunk.getThinking());
         ret.setFinishReason(AssistantMessage.FinishReason.STOP);
         ret.setToolCallRequestList(null);
+        ret.setUsage(new AiUsage());
+
+        if (chunk.getUsage() != null) {
+            ret.getUsage().setInputTokens(chunk.getUsage().getInputTokens());
+            ret.getUsage().setOutputTokens(chunk.getUsage().getOutputTokens());
+            ret.getUsage().setTotalTokens(chunk.getUsage().getTotalTokens());
+        }
 
         List<ToolCallRequestChunk> callList = chunk.getToolCallRequestList();
         if (callList != null && !callList.isEmpty()) {
@@ -76,12 +84,19 @@ public class StreamChunkMergeHelper {
             }
         }
         ret.setToolCallRequestList(null);
+        ret.setUsage(new AiUsage());
 
         if (next != null) {
             ret.setText(merge(ret.getText(), next.getText()));
             ret.setThinking(merge(ret.getThinking(), next.getThinking()));
             finishReason = merge(finishReason, next.getFinishReason());
 
+            if (next.getUsage() != null) {
+                ret.getUsage().setInputTokens(merge(ret.getUsage().getInputTokens(), next.getUsage().getInputTokens()));
+                ret.getUsage().setOutputTokens(merge(ret.getUsage().getOutputTokens(), next.getUsage().getOutputTokens()));
+                ret.getUsage().setTotalTokens(merge(ret.getUsage().getTotalTokens(), next.getUsage().getTotalTokens()));
+
+            }
             List<ToolCallRequestChunk> callList = next.getToolCallRequestList();
             if (callList != null) {
                 for (ToolCallRequestChunk chunk : callList) {
@@ -104,6 +119,23 @@ public class StreamChunkMergeHelper {
             ret.getToolCallRequestList().add(entry.getValue());
         }
         return ret;
+    }
+
+    public static <T> T nvl(T val, T def) {
+        return val == null ? def : val;
+    }
+
+    public static Long merge(Long left, Long right) {
+        if (left == null && right == null) {
+            return null;
+        }
+        if (left == null) {
+            return right;
+        }
+        if (right == null) {
+            return left;
+        }
+        return left + right;
     }
 
     public static String merge(String left, String right) {

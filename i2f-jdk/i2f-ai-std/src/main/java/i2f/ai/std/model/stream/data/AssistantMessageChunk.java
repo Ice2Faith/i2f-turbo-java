@@ -1,5 +1,6 @@
 package i2f.ai.std.model.stream.data;
 
+import i2f.ai.std.model.message.usage.AiUsage;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -17,4 +18,5 @@ public class AssistantMessageChunk {
     protected String thinking;
     protected String finishReason;
     protected List<ToolCallRequestChunk> toolCallRequestList;
+    protected AiUsage usage;
 }

@@ -7,6 +7,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -117,7 +118,7 @@ public class OpenAiMessageHelper {
                 ret.add(fromOpenAiToolMessage(msg));
             } else if (item instanceof OpenAiAssistantMessageRespDto) {
                 OpenAiAssistantMessageRespDto msg = (OpenAiAssistantMessageRespDto) item;
-                ret.add(fromOpenAiAssistantMessage(msg));
+                ret.add(fromOpenAiAssistantMessage(msg, null));
             }
         }
 
@@ -162,6 +163,7 @@ public class OpenAiMessageHelper {
         dto.setRawMessage(msg);
         dto.setFinishReason(AssistantMessage.FinishReason.STOP);
         dto.setToolCallRequestList(new ArrayList<>());
+        dto.setUsage(null);
 
         List<OpenAiToolCall> toolCallRequestList = msg.getTool_calls();
         if (toolCallRequestList != null && !toolCallRequestList.isEmpty()) {
@@ -179,12 +181,19 @@ public class OpenAiMessageHelper {
         return dto;
     }
 
-    public static AssistantMessage fromOpenAiAssistantMessage(OpenAiAssistantMessageRespDto msg) {
+    public static AssistantMessage fromOpenAiAssistantMessage(OpenAiAssistantMessageRespDto msg, OpenAiCompletionUsage usage) {
         AssistantMessage dto = new AssistantMessage(msg.getContent());
         dto.setThinking(msg.getReasoning_content());
         dto.setRawMessage(msg);
         dto.setFinishReason(AssistantMessage.FinishReason.STOP);
         dto.setToolCallRequestList(new ArrayList<>());
+        dto.setUsage(new AiUsage());
+
+        if (usage != null) {
+            dto.getUsage().setInputTokens(usage.getPrompt_tokens());
+            dto.getUsage().setOutputTokens(usage.getCompletion_tokens());
+            dto.getUsage().setTotalTokens(usage.getTotal_tokens());
+        }
 
         List<OpenAiToolCall> toolCallRequestList = msg.getTool_calls();
         if (toolCallRequestList != null && !toolCallRequestList.isEmpty()) {
