@@ -3420,12 +3420,22 @@
                 }
             },
             onViewTableCsv() {
-                let text = CsvUtils.objectToCsv(this.metas.resultList);
+                let text = CsvUtils.objectToCsv(this.metas.resultList, this.metas.resultColumns.map(e => {
+                    return {
+                        label: e.label,
+                        prop: e.prop
+                    }
+                }));
                 this.onViewText(text, '表格CSV', 'text')
             },
             onExportTableCsv() {
                 let date = new Date().getTime()
-                CsvUtils.downloadCsv(this.metas.resultList, 'data-${date}.csv')
+                CsvUtils.downloadCsv(this.metas.resultList, 'data-${date}.csv', this.metas.resultColumns.map(e => {
+                    return {
+                        label: e.label,
+                        prop: e.prop
+                    }
+                }))
             }
         }
     })

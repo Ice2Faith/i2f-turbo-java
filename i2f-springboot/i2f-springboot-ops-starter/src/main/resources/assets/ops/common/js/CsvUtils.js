@@ -49,7 +49,13 @@ CsvUtils.hasValue = function (val) {
     return val !== undefined && val !== null;
 }
 
-CsvUtils.objectToCsv = function (obj) {
+/**
+ *
+ * @param obj {any}
+ * @param headList { [{prop:string,label: string|null|undefined}] }
+ * @returns {string}
+ */
+CsvUtils.objectToCsv = function (obj, headList) {
     if (CsvUtils.hasValue(obj)
         && !Array.isArray(obj)) {
         if (Object.keys(obj).length == 0) {
@@ -58,15 +64,18 @@ CsvUtils.objectToCsv = function (obj) {
                     obj = {
                         obj: CsvUtils.formatDate(obj)
                     };
+                    headList = null;
                 } else {
                     obj = {
                         obj: JSON.stringify(obj)
                     };
+                    headList = null;
                 }
             } else {
                 obj = {
                     obj: obj
                 };
+                headList = null;
             }
         }
     }
@@ -80,19 +89,45 @@ CsvUtils.objectToCsv = function (obj) {
     }
 
     // 从第一个元素获取所有 property 作为列名
-    const headers = Object.keys(obj[0]);
+    let headers = Object.keys(obj[0]).map(e => {
+        return {
+            label: e,
+            prop: e,
+        }
+    });
+    if (headList && headList.length > 0) {
+        headers = headList.map(e => {
+            if (typeof e === 'string') {
+                return {
+                    label: e,
+                    prop: e
+                }
+            } else {
+                return {
+                    label: e.label || e.prop,
+                    prop: e.prop,
+                }
+            }
+        })
+    }
 
     const rows = [
-        headers.map(e => CsvUtils.escapeCsv(e)).join(","),
+        headers.map(e => CsvUtils.escapeCsv(e.label)).join(","),
         ...obj.map(item =>
-            headers.map(key => CsvUtils.escapeCsv(item[key])).join(",")
+            headers.map(e => CsvUtils.escapeCsv(item[e.prop])).join(",")
         )
     ];
 
     return rows.join("\n");
 }
 
-CsvUtils.downloadCsv = function (obj, fileName = "data.csv") {
+/**
+ *
+ * @param obj {any}
+ * @param fileName {string}
+ * @param headList { [{prop:string,label: string|null|undefined}] }
+ */
+CsvUtils.downloadCsv = function (obj, fileName = "data.csv", headList) {
     const csv = CsvUtils.jsonArrayToCsv(obj);
     if (!csv) {
         return;
