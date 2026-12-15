@@ -35,4 +35,24 @@ public class Xml {
     protected transient int locationLineNumber = -1;
     protected transient int locationColumnNumber = -1;
 
+
+    public Xml getAttribute(String name) {
+        if (name == null || attributes == null) {
+            return null;
+        }
+        for (Xml attribute : attributes) {
+            if (name.equals(attribute.getName())) {
+                return attribute;
+            }
+        }
+        return null;
+    }
+
+    public String getAttributeValue(String name) {
+        Xml attribute = getAttribute(name);
+        if (attribute == null) {
+            return null;
+        }
+        return attribute.getValue();
+    }
 }

@@ -28,8 +28,46 @@ import java.util.function.Consumer;
  * @desc
  */
 public class XmlUtil {
+    public static String[][] transMap = {
+            {"&", "&amp;"},
+            {"<", "&lt;"},
+            {">", "&gt;"},
+            {"\\'", "&apos;"},
+            {"\\\"", "&quot;"},
+    };
+
     public static final String ATTR_FILE = "__file";
     public static final String ATTR_LINE_NUMBER = "__line";
+
+    public static String unescapeXml(String str) {
+        if (str == null) {
+            return null;
+        }
+        if (str.isEmpty()) {
+            return str;
+        }
+        if (!str.contains("&")) {
+            return str;
+        }
+        for (int i = transMap.length - 1; i > 0; i--) {
+            String[] item = transMap[i];
+            str = str.replaceAll(item[0], item[1]);
+        }
+        return str;
+    }
+
+    public static String escapeXml(String str) {
+        if (str == null) {
+            return null;
+        }
+        if (str.isEmpty()) {
+            return str;
+        }
+        for (String[] item : transMap) {
+            str = str.replaceAll(item[0], item[1]);
+        }
+        return str;
+    }
 
     public static DocumentBuilderFactory getFactory() {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
