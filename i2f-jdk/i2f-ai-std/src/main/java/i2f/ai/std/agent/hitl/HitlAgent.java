@@ -103,6 +103,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 } catch (Exception e) {
                     // 加载本地缓存失败不影响推理流程
                 }
+                cache.run();
                 SHARED_EMBEDDING_CACHE = cache;
             }
             return cache;
