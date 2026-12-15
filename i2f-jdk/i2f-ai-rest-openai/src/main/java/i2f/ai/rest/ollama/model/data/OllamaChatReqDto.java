@@ -18,7 +18,7 @@ public class OllamaChatReqDto implements BaseMutator<OllamaChatReqDto> {
     protected List<OllamaMessage> messages;
     protected List<OllamaToolsDefinition> tools;
     /**
-     * Ollama 的 /api/chat 默认 stream=true，这里只需要非流式响应，必须显式设置为 false
+     * Ollama 的 /api/chat 默认 stream=true，非流式响应必须显式设置为 false，流式响应设置为 true
      */
     protected Boolean stream = Boolean.FALSE;
 }

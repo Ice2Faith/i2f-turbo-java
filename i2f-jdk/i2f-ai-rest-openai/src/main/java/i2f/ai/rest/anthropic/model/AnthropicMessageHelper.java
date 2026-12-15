@@ -135,11 +135,7 @@ public class AnthropicMessageHelper {
                     }
                 } else if (AnthropicConsts.CONTENT_TYPE_TOOL_USE.equals(type)) {
                     ToolCallRequest toolCall = new ToolCallRequest();
-                    String id = block.getId();
-                    if (id == null || id.trim().isEmpty()) {
-                        id = TOOL_USE_ID_PREFIX + index;
-                    }
-                    toolCall.setId(id);
+                    toolCall.setId(resolveToolUseId(block.getId(), index));
                     toolCall.setName(block.getName());
                     toolCall.setArguments(toArgumentsJson(block.getInput()));
                     toolCall.setRawRequest(block);
@@ -156,6 +152,16 @@ public class AnthropicMessageHelper {
             dto.setFinishReason(AssistantMessage.FinishReason.TOOL_CALL);
         }
         return dto;
+    }
+
+    /**
+     * Anthropic 通常会返回 tool_use id，缺失时生成一个稳定的占位 id，保证后续消息关联不出现空值
+     */
+    protected static String resolveToolUseId(String id, int toolIndex) {
+        if (id == null || id.trim().isEmpty()) {
+            return TOOL_USE_ID_PREFIX + toolIndex;
+        }
+        return id;
     }
 
     protected static List<Map<String, Object>> toAnthropicAssistantBlocks(AssistantMessage msg, int assistantIndex, Deque<String> pendingToolUseIds) {

@@ -8,6 +8,8 @@ import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.model.message.usage.AiUsage;
+import i2f.ai.std.model.stream.data.AssistantMessageChunk;
+import i2f.ai.std.model.stream.data.ToolCallRequestChunk;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
 
@@ -142,12 +144,7 @@ public class OllamaMessageHelper {
                 }
                 OllamaToolCallFunction function = toolCallItem.getFunction();
                 ToolCallRequest toolCall = new ToolCallRequest();
-                // Ollama 原生协议不返回 id，这里生成一个稳定的占位 id，保证后续消息关联不出现空值
-                String id = toolCallItem.getId();
-                if (id == null || id.trim().isEmpty()) {
-                    id = TOOL_CALL_ID_PREFIX + index;
-                }
-                toolCall.setId(id);
+                toolCall.setId(resolveToolCallId(toolCallItem, index));
                 toolCall.setName(function.getName());
                 toolCall.setArguments(toArgumentsJson(function.getArguments()));
                 toolCall.setRawRequest(toolCallItem);
@@ -159,6 +156,75 @@ public class OllamaMessageHelper {
             }
         }
         return dto;
+    }
+
+    /**
+     * 将 Ollama 流式 NDJSON 的单个分片转换为统一的 AssistantMessageChunk
+     * 注意：Ollama 的每个分片 message.content 是增量文本，直接作为打字机分片下发
+     */
+    public static AssistantMessageChunk fromOllamaChatChunk(OllamaChatRespDto resp) {
+        AssistantMessageChunk chunk = new AssistantMessageChunk();
+        chunk.setUsage(new AiUsage());
+        if (resp == null) {
+            return chunk;
+        }
+
+        OllamaAssistantMessageRespDto message = resp.getMessage();
+        if (message != null) {
+            chunk.setText(message.getContent());
+            chunk.setThinking(message.getThinking());
+
+            List<OllamaToolCall> toolCallList = message.getTool_calls();
+            if (toolCallList != null && !toolCallList.isEmpty()) {
+                int index = 0;
+                for (OllamaToolCall toolCallItem : toolCallList) {
+                    if (toolCallItem == null || toolCallItem.getFunction() == null) {
+                        continue;
+                    }
+                    OllamaToolCallFunction function = toolCallItem.getFunction();
+                    ToolCallRequestChunk toolCall = new ToolCallRequestChunk();
+                    toolCall.setIndex(index);
+                    toolCall.setId(resolveToolCallId(toolCallItem, index));
+                    toolCall.setName(function.getName());
+                    toolCall.setArguments(toArgumentsJson(function.getArguments()));
+                    if (chunk.getToolCallRequestList() == null) {
+                        chunk.setToolCallRequestList(new ArrayList<>());
+                    }
+                    chunk.getToolCallRequestList().add(toolCall);
+                    index++;
+                }
+            }
+        }
+
+        // done_reason 仅在最后一个分片返回，例如 stop / length
+        if (Boolean.TRUE.equals(resp.getDone())) {
+            String doneReason = resp.getDone_reason();
+            if (doneReason == null || doneReason.trim().isEmpty()) {
+                doneReason = "stop";
+            }
+            chunk.setFinishReason(doneReason);
+        }
+
+        // Ollama 原生协议将用量放在顶层字段：prompt_eval_count 为输入 token，eval_count 为输出 token
+        Long inputTokens = resp.getPrompt_eval_count();
+        Long outputTokens = resp.getEval_count();
+        chunk.getUsage().setInputTokens(inputTokens);
+        chunk.getUsage().setOutputTokens(outputTokens);
+        if (inputTokens != null && outputTokens != null) {
+            chunk.getUsage().setTotalTokens(inputTokens + outputTokens);
+        }
+        return chunk;
+    }
+
+    /**
+     * Ollama 原生协议不返回 id，这里生成一个稳定的占位 id，保证后续消息关联不出现空值
+     */
+    protected static String resolveToolCallId(OllamaToolCall toolCallItem, int index) {
+        String id = toolCallItem.getId();
+        if (id == null || id.trim().isEmpty()) {
+            id = TOOL_CALL_ID_PREFIX + index;
+        }
+        return id;
     }
 
     public static AiMessage fromOllamaMessage(OllamaMessage item) {

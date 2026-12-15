@@ -50,6 +50,10 @@ public class AnthropicAiModel implements AiModel, BaseMutator<AnthropicAiModel> 
     protected long maxTokens = DEFAULT_MAX_TOKENS;
 
     public String getMessagesUrl() {
+        return buildMessagesUrl(baseUrl);
+    }
+
+    public static String buildMessagesUrl(String baseUrl) {
         if (baseUrl == null || baseUrl.trim().isEmpty()) {
             throw new IllegalStateException("anthropic baseUrl is empty, please set baseUrl such as: https://api.anthropic.com");
         }
@@ -64,8 +68,10 @@ public class AnthropicAiModel implements AiModel, BaseMutator<AnthropicAiModel> 
         return ret + MESSAGES_PATH;
     }
 
-    @Override
-    public AssistantMessage generate(AiRequest req) {
+    /**
+     * 根据标准请求构造 Anthropic /v1/messages 请求体，供非流式与流式实现共用
+     */
+    public static AnthropicMessageReqDto buildMessageReq(AiRequest req, String model, long maxTokens, boolean stream) {
         if (req == null) {
             throw new IllegalArgumentException("ai request cannot be null");
         }
@@ -83,6 +89,8 @@ public class AnthropicAiModel implements AiModel, BaseMutator<AnthropicAiModel> 
         AnthropicMessageReqDto reqDto = new AnthropicMessageReqDto();
         reqDto.setModel(model);
         reqDto.setMax_tokens(maxTokens);
+        // 注意：非流式场景不设置 stream，避免向 Anthropic 提交无意义的 false 字段
+        reqDto.setStream(stream ? Boolean.TRUE : null);
 
         String system = AnthropicMessageHelper.toAnthropicSystem(messageList);
         if (system != null && !system.isEmpty()) {
@@ -132,6 +140,12 @@ public class AnthropicAiModel implements AiModel, BaseMutator<AnthropicAiModel> 
                 reqDto.setTools(tools);
             }
         }
+        return reqDto;
+    }
+
+    @Override
+    public AssistantMessage generate(AiRequest req) {
+        AnthropicMessageReqDto reqDto = buildMessageReq(req, model, maxTokens, false);
 
         AnthropicMessageRespDto resp = message(reqDto);
         if (resp == null) {

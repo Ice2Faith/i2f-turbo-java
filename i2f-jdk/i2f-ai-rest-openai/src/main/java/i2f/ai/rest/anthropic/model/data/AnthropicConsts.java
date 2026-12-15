@@ -15,4 +15,24 @@ public interface AnthropicConsts {
     String CONTENT_TYPE_TOOL_RESULT = "tool_result";
 
     String STOP_REASON_TOOL_USE = "tool_use";
+
+    /**
+     * 流式 SSE 事件类型
+     */
+    String STREAM_EVENT_MESSAGE_START = "message_start";
+    String STREAM_EVENT_CONTENT_BLOCK_START = "content_block_start";
+    String STREAM_EVENT_CONTENT_BLOCK_DELTA = "content_block_delta";
+    String STREAM_EVENT_CONTENT_BLOCK_STOP = "content_block_stop";
+    String STREAM_EVENT_MESSAGE_DELTA = "message_delta";
+    String STREAM_EVENT_MESSAGE_STOP = "message_stop";
+    String STREAM_EVENT_PING = "ping";
+    String STREAM_EVENT_ERROR = "error";
+
+    /**
+     * content_block_delta 的增量类型
+     */
+    String DELTA_TYPE_TEXT = "text_delta";
+    String DELTA_TYPE_THINKING = "thinking_delta";
+    String DELTA_TYPE_SIGNATURE = "signature_delta";
+    String DELTA_TYPE_INPUT_JSON = "input_json_delta";
 }

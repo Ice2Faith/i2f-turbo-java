@@ -55,8 +55,10 @@ public class HttpOllamaAiModel implements AiModel, BaseMutator<HttpOllamaAiModel
         return ret + CHAT_PATH;
     }
 
-    @Override
-    public AssistantMessage generate(AiRequest req) {
+    /**
+     * 根据标准请求构造 Ollama 原生 /api/chat 请求体，供非流式与流式实现共用
+     */
+    public static OllamaChatReqDto buildChatReq(AiRequest req, String model, boolean stream) {
         if (req == null) {
             throw new IllegalArgumentException("ai request cannot be null");
         }
@@ -65,8 +67,8 @@ public class HttpOllamaAiModel implements AiModel, BaseMutator<HttpOllamaAiModel
         }
 
         OllamaChatReqDto reqDto = new OllamaChatReqDto();
-        // 注意：Ollama 的 /api/chat 默认 stream=true，这里只需要非流式结果，必须显式关闭
-        reqDto.setStream(Boolean.FALSE);
+        // 注意：Ollama 的 /api/chat 默认 stream=true，非流式场景必须显式关闭
+        reqDto.setStream(stream ? Boolean.TRUE : Boolean.FALSE);
         reqDto.setModel(model);
         reqDto.setMessages(new ArrayList<>());
 
@@ -89,6 +91,13 @@ public class HttpOllamaAiModel implements AiModel, BaseMutator<HttpOllamaAiModel
         }
 
         reqDto.getMessages().addAll(OllamaMessageHelper.toOllamaMessages(req.getMessageList()));
+        return reqDto;
+    }
+
+    @Override
+    public AssistantMessage generate(AiRequest req) {
+        // 注意：Ollama 的 /api/chat 默认 stream=true，这里只需要非流式结果，必须显式关闭
+        OllamaChatReqDto reqDto = buildChatReq(req, model, false);
 
         OllamaChatRespDto resp = chat(reqDto);
         if (resp == null) {

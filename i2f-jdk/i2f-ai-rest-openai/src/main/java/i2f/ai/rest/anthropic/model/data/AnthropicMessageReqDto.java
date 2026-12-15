@@ -25,4 +25,8 @@ public class AnthropicMessageReqDto implements BaseMutator<AnthropicMessageReqDt
     protected String system;
     protected List<AnthropicMessage> messages;
     protected List<AnthropicToolsDefinition> tools;
+    /**
+     * 是否开启流式响应，非流式场景不设置该字段
+     */
+    protected Boolean stream;
 }
