@@ -59,6 +59,12 @@ public class AssistantMessage implements AiMessage, BaseMutator<AssistantMessage
         ret.setText(text);
         ret.setThinking(thinking);
         ret.setFinishReason(finishReason);
+        ret.setUsage(new AiUsage());
+        if (usage != null) {
+            ret.getUsage().setInputTokens(usage.getInputTokens());
+            ret.getUsage().setOutputTokens(usage.getOutputTokens());
+            ret.getUsage().setTotalTokens(usage.getTotalTokens());
+        }
         if (toolCallRequestList != null) {
             List<ToolCallRequest> calls = new ArrayList<>(toolCallRequestList.size());
             for (ToolCallRequest call : toolCallRequestList) {

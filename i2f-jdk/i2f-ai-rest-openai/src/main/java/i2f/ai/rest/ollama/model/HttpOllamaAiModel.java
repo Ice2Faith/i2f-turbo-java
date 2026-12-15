@@ -102,7 +102,7 @@ public class HttpOllamaAiModel implements AiModel, BaseMutator<HttpOllamaAiModel
             }
             throw new IllegalStateException("ollama chat failed: " + error);
         }
-        return OllamaMessageHelper.fromOllamaAssistantMessage(message);
+        return OllamaMessageHelper.fromOllamaAssistantMessage(message, resp);
     }
 
     public OllamaChatRespDto chat(OllamaChatReqDto req) {

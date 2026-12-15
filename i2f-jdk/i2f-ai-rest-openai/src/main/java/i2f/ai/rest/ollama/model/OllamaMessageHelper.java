@@ -7,6 +7,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
 
@@ -110,11 +111,27 @@ public class OllamaMessageHelper {
     }
 
     public static AssistantMessage fromOllamaAssistantMessage(OllamaAssistantMessageRespDto msg) {
+        return fromOllamaAssistantMessage(msg, null);
+    }
+
+    public static AssistantMessage fromOllamaAssistantMessage(OllamaAssistantMessageRespDto msg, OllamaChatRespDto resp) {
         AssistantMessage dto = new AssistantMessage(msg.getContent());
         dto.setThinking(msg.getThinking());
         dto.setRawMessage(msg);
         dto.setFinishReason(AssistantMessage.FinishReason.STOP);
         dto.setToolCallRequestList(new ArrayList<>());
+        dto.setUsage(new AiUsage());
+
+        if (resp != null) {
+            // Ollama 原生协议将用量放在顶层字段：prompt_eval_count 为输入 token，eval_count 为输出 token
+            Long inputTokens = resp.getPrompt_eval_count();
+            Long outputTokens = resp.getEval_count();
+            dto.getUsage().setInputTokens(inputTokens);
+            dto.getUsage().setOutputTokens(outputTokens);
+            if (inputTokens != null && outputTokens != null) {
+                dto.getUsage().setTotalTokens(inputTokens + outputTokens);
+            }
+        }
 
         List<OllamaToolCall> toolCallList = msg.getTool_calls();
         if (toolCallList != null && !toolCallList.isEmpty()) {

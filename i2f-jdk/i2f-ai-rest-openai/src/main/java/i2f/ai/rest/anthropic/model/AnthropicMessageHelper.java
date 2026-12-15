@@ -1,15 +1,13 @@
 package i2f.ai.rest.anthropic.model;
 
-import i2f.ai.rest.anthropic.model.data.AnthropicConsts;
-import i2f.ai.rest.anthropic.model.data.AnthropicContentBlock;
-import i2f.ai.rest.anthropic.model.data.AnthropicMessage;
-import i2f.ai.rest.anthropic.model.data.AnthropicMessageRespDto;
+import i2f.ai.rest.anthropic.model.data.*;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
 
@@ -103,6 +101,19 @@ public class AnthropicMessageHelper {
         dto.setRawMessage(resp);
         dto.setFinishReason(AssistantMessage.FinishReason.STOP);
         dto.setToolCallRequestList(new ArrayList<>());
+        dto.setUsage(new AiUsage());
+
+        AnthropicUsage usage = resp.getUsage();
+        if (usage != null) {
+            // Anthropic 的 input_tokens 不含缓存部分，这里将缓存读写 token 一并计入输入 token，与 OpenAI 口径保持一致
+            Long inputTokens = sumNullable(usage.getInput_tokens(), usage.getCache_creation_input_tokens(), usage.getCache_read_input_tokens());
+            Long outputTokens = usage.getOutput_tokens();
+            dto.getUsage().setInputTokens(inputTokens);
+            dto.getUsage().setOutputTokens(outputTokens);
+            if (inputTokens != null && outputTokens != null) {
+                dto.getUsage().setTotalTokens(inputTokens + outputTokens);
+            }
+        }
 
         StringBuilder textBuilder = new StringBuilder();
         StringBuilder thinkingBuilder = new StringBuilder();
@@ -307,5 +318,22 @@ public class AnthropicMessageHelper {
             return "{}";
         }
         return JSON_SERIALIZER.serialize(input);
+    }
+
+    /**
+     * 对可能为空的 token 数求和，全部为空时返回 null
+     */
+    protected static Long sumNullable(Long... values) {
+        Long ret = null;
+        if (values == null) {
+            return null;
+        }
+        for (Long value : values) {
+            if (value == null) {
+                continue;
+            }
+            ret = (ret == null ? 0L : ret) + value;
+        }
+        return ret;
     }
 }
