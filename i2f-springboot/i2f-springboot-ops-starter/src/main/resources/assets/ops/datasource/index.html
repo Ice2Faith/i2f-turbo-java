@@ -30,6 +30,7 @@
     <script src="../common/OpsSecureTransfer.js"></script>
     <script src="../lib/echarts-5/echarts.min.js"></script>
     <script src="../lib/vue-contextmenujs-1.4.11/contextmenu.umd.js"></script>
+    <script src="../common/js/CsvUtils.js"></script>
     <!-- 从这里查找 CDN 资源： https://cdnjs.com/libraries/codemirror -->
     <script src="../lib/codemirror-6.65.7/codemirror.min.js" ></script>
     <link rel="stylesheet" href="../lib/codemirror-6.65.7/codemirror.min.css" />
@@ -249,6 +250,14 @@
         <el-button type="warning" size="medium"
                    @click="onViewText(metas.resultColumns,'表头信息','json')">
             表头JSON
+        </el-button>
+        <el-button type="success" size="medium"
+                   @click="onViewTableCsv">
+            表格CSV
+        </el-button>
+        <el-button type="warning" size="medium"
+                   @click="onExportTableCsv">
+            导出表格
         </el-button>
         <el-button type="primary" size="medium"
                    @click="onVisualCharts">
@@ -3409,6 +3418,14 @@
                     this.messageError(err.errorMessage || err.message || '操作失败',300)
                     this.metas.resultLoading = false;
                 }
+            },
+            onViewTableCsv() {
+                let text = CsvUtils.objectToCsv(this.metas.resultList);
+                this.onViewText(text, '表格CSV', 'text')
+            },
+            onExportTableCsv() {
+                let date = new Date().getTime()
+                CsvUtils.downloadCsv(this.metas.resultList, 'data-${date}.csv')
             }
         }
     })
