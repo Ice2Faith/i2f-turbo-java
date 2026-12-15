@@ -3,6 +3,7 @@ package i2f.ai.rest.openai.model;
 import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChoiceChunk;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
+import i2f.ai.std.model.stream.core.StreamQueuedReferenceIterator;
 import i2f.mutator.BaseMutator;
 import i2f.net.http.consts.CharsetConstants;
 import i2f.net.http.consts.HttpHeaderConstants;
@@ -22,9 +23,6 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.LinkedBlockingDeque;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 
 /**
@@ -57,10 +55,10 @@ public class HttpOpenAiModelStreamApi implements BaseMutator<HttpOpenAiModelStre
         return ret;
     }
 
-    public static OpenAiCompletionRespDto mergeStream(Iterator<Reference<OpenAiCompletionChunkRespDto>> iterator) {
+    public static OpenAiCompletionRespDto mergeStream(Iterator<OpenAiCompletionChunkRespDto> iterator) {
         OpenAiCompletionRespDto ret = new OpenAiCompletionRespDto();
         while (iterator.hasNext()) {
-            Reference<OpenAiCompletionChunkRespDto> ref = iterator.next();
+            OpenAiCompletionChunkRespDto ref = iterator.next();
             mergeChunk(ret, ref);
         }
         return ret;
@@ -221,6 +219,9 @@ public class HttpOpenAiModelStreamApi implements BaseMutator<HttpOpenAiModelStre
                             while ((line = reader.readLine()) != null) {
                                 if (line.startsWith("data:")) {
                                     String data = line.substring(5).trim();
+                                    if ("[DONE]".equals(data)) {
+                                        break;
+                                    }
                                     OpenAiCompletionChunkRespDto resp = (OpenAiCompletionChunkRespDto) jsonSerializer.deserialize(data, OpenAiCompletionChunkRespDto.class);
                                     chunkConsumer.accept(Reference.of(resp));
                                 } else if ("[DONE]".equals(line.trim())) {
@@ -243,80 +244,26 @@ public class HttpOpenAiModelStreamApi implements BaseMutator<HttpOpenAiModelStre
     public OpenAiCompletionChunkIterator completionStream(OpenAiCompletionReqDto req, ExecutorService pool) {
         OpenAiCompletionChunkIterator ret = new OpenAiCompletionChunkIterator();
         Runnable task = () -> {
-            completionSse(req, ret::enqueue);
+            try {
+                completionSse(req, ret::enqueue);
+            } catch (Throwable e) {
+                ret.error(e);
+            } finally {
+                ret.finish();
+            }
         };
         if (pool != null) {
             pool.submit(task);
         } else {
             Thread thread = new Thread(task);
+            thread.setDaemon(true);
             thread.start();
         }
 
         return ret;
     }
 
-    public static class OpenAiCompletionChunkIterator implements Iterator<Reference<OpenAiCompletionChunkRespDto>> {
-        protected LinkedBlockingDeque<Reference<OpenAiCompletionChunkRespDto>> deque = new LinkedBlockingDeque<>();
-        protected AtomicBoolean finished = new AtomicBoolean(false);
-        protected Reference<OpenAiCompletionChunkRespDto> curr;
-        protected ReentrantLock lock = new ReentrantLock();
-
-        public void enqueue(Reference<OpenAiCompletionChunkRespDto> chunk) {
-            lock.lock();
-            try {
-                deque.offer(chunk);
-                if (chunk.isFinish()) {
-                    finished.set(true);
-                }
-            } finally {
-                lock.unlock();
-            }
-        }
-
-        @Override
-        public boolean hasNext() {
-            lock.lock();
-            try {
-                if (curr != null) {
-                    return true;
-                }
-                if (!deque.isEmpty()) {
-                    curr = deque.take();
-                    if (curr.isFinish()) {
-                        curr = null;
-                        return false;
-                    }
-                    return true;
-                }
-                if (finished.get()) {
-                    return false;
-                }
-                return true;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e.getMessage(), e);
-            } finally {
-                lock.unlock();
-            }
-        }
-
-        @Override
-        public Reference<OpenAiCompletionChunkRespDto> next() {
-            lock.lock();
-            try {
-                if (curr != null) {
-                    Reference<OpenAiCompletionChunkRespDto> ret = curr;
-                    curr = null;
-                    return ret;
-                }
-                return deque.take();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(e.getMessage(), e);
-            } finally {
-                lock.unlock();
-            }
-        }
+    public static class OpenAiCompletionChunkIterator extends StreamQueuedReferenceIterator<OpenAiCompletionChunkRespDto> {
 
         public OpenAiCompletionRespDto merge() {
             return mergeStream(this);
