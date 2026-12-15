@@ -3,7 +3,8 @@
 > 关联方案：[plan.md](./plan.md)（v2，已确认决策 D1~D10）；框架设计见 [framework.md](./framework.md)
 > ，上手示例见 [quickstart.md](./quickstart.md)。
 > 状态图例：`[ ]` 待办 / `[~]` 进行中 / `[x]` 已完成 / `[-]` 本轮不做（记录备查）
-> **当前进度**：阶段 A~E 编码、编译与真实模型回归（`chat` / `structure` / `persist`）均已完成；单元测试按 D10 暂缓待补。
+> **当前进度**：阶段 A~E 编码、编译与真实模型回归（`chat` / `structure` / `persist` / `stream`）均已完成；单元测试按 D10
+> 暂缓待补。
 
 ---
 
@@ -199,6 +200,12 @@
   ，DateVo 结构化完成后保存→加载→状态等价校验→续跑「回复：收到」→再次保存/加载）；`persist` / `chat` / `structure` 三个模式退出码
   0，`persist regression PASS`，日志无明文密钥（详见 plan §13.4）
 - [x] 逐条核对 plan §12 验收检查项并勾选；回写 plan/todo 进度
+- [x] 流式打字机测试与文档同步：`HitlModelInvoker` 探测 `StreamAiModel` 并逐分片发射 `echo_assistant_delta`
+  ；独立测试工程新增 `StreamStepPrinter`（`step` / `currStep` 初始 `start`，含 `thinking` → `think`，含 `text` →
+  `content`，步骤变化时输出 `============` + `currStep ...` 分割行）与 `HitlSmokeTest` 的 `stream` 模式
+  （`TestAgent.createAgent(boolean)` 可切换 `HttpOpenAiStreamAiModel`）；真实模型回归 `runStatus=finish`、
+  `deltaCount=40`、`stepHistory=[think, content]`、最终 assistant 文本与 delta 累加一致；同步更新 `docs/`
+  （plan/framework/quickstart/todo）与测试工程 `readme.md`
 
 ---
 
@@ -206,7 +213,7 @@
 
 单元测试清单见 [plan.md](./plan.md) §11（无网络依赖，使用假 `AiModel` + 假 `ToolManager`）：
 
-- [ ] 按 plan §11 第 1~12 项补齐单元测试并接入构建
+- [ ] 按 plan §11 第 1~13 项补齐单元测试并接入构建
 
 ---
 

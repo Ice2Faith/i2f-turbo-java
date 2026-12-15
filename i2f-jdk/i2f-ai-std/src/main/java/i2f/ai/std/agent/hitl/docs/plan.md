@@ -8,7 +8,9 @@
 > 服务前端交互式（SSE 适配层后续接入）、后端自动化（`complete` / `append`）、HITL 人工审批（`approval` 暂停-恢复）。
 > 状态以通用数据结构（List/Map）承载，已提供 `HitlAgentSessionStore` 抽象与默认文件系统实现
 > `DefaultHitlAgentSessionStore`（详见 [framework.md](./framework.md) §12 与 [quickstart.md](./quickstart.md) §12）。
-> 本轮**暂不纳入**：流式输出（打字机）、多模态、工具的多模态返回（特殊返回类型）、工具的异步任务。
+> 流式输出（打字机）已支持：模型实现 `StreamAiModel` 时由 `HitlModelInvoker` 走流式回调，逐分片发射 `echo_assistant_delta`
+> （data = `AssistantMessageChunk`），流结束后合并为完整 `AssistantMessage`。
+> 本轮**暂不纳入**：多模态、工具的多模态返回（特殊返回类型）、工具的异步任务。
 > 本轮**不要求**兼容旧 `AiAgent` / `AiService` 实现；旧实现后续按新基座迁移重写，基座侧只做必要预埋。
 >
 > 依赖边界：`i2f-jdk/*` 只依赖 JDK 能力与 jdk 模块内既有模块，不引入三方依赖；本次实施未改动 `i2f-ai-std/pom.xml`，`hitl`
@@ -100,6 +102,7 @@ i2f.ai.std.agent.hitl
 │   ├─ HitlToolCallExecutor    工具执行：审批/预执行/结构化/并行/超时/顺序对齐/单工具限额/工具事件
 │   ├─ HitlContextInjector     技能推荐与清单/工具合并过滤与 LRU 裁剪/主动 RAG 注入及对应系统消息事件
 │   ├─ HitlHistoryCompactor    截断/总结/总结结果重组/历史回收/头部未配对 tool 裁剪/置顶 system 合并
+│   ├─ HitlModelInvoker        单轮模型推理调用：普通 AiModel 走 generate；StreamAiModel 走流式并逐分片发射 echo_assistant_delta，结束后合并完整消息
 │   └─ HitlEventEmitter        事件构造（填充 timestamp）并调用 session.fireEvent（seq/分发/隔离由会话实现）
 ├─ store/
 │   ├─ HitlAgentSessionStore            会话持久化存储契约（store / load）
@@ -160,6 +163,7 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 | `ECHO_INTERJECT`           | `echo_interject`（ops 同值）         | 回显 | 待投递队列中的消息在安全边界写入历史**之前**（先回显后入列）                                                          | `HitlMessage`（追加的原始消息）                                                                             |
 | `ECHO_RECYCLE_MAP`         | `echo_recycle_map`（ops 同值）       | 回显 | 历史回收阶段结束后 `recycleMap` 非空或发生变化                                                            | `Map<String, String>`                                                                              |
 | `ECHO_REQUEST_PAYLOAD`     | `echo_request_payload`（ops 同值）   | 回显 | `ctx.enableEchoRequestPayload=true` 时模型调用前                                                | `AiRequest`                                                                                        |
+| `ECHO_ASSISTANT_DELTA`     | `echo_assistant_delta`（基座新增）     | 回显 | 模型为 `StreamAiModel` 时，流式推理每个携带增量内容的分片（仅含 finishReason / usage 的空分片不发射）                    | `AssistantMessageChunk`（text / thinking / toolCallRequestList）                                     |
 | `ECHO_ERROR`               | `echo_error`（基座新增）               | 回显 | 驱动 / 推理异常                                                                                 | `String`（异常类 + 消息）                                                                                 |
 | `ECHO_USAGE`               | `echo_usage`（ops 同值，预留）          | 回显 | 预留：当前 `AiModel`/`AssistantMessage` 无 usage 字段，暂不发射                                        | —                                                                                                  |
 | `ACTION_RUN_STATUS`        | `action_run_status`（基座新增）        | 控制 | `runStatus` 变更：running / approval / summary_done / finish / limited / interrupted / error | `String`（新状态值）                                                                                     |
@@ -451,7 +455,12 @@ drive(session):
 12) session.toolList ← modelReq.toolList 快照（不含结构化临时工具）
 13) 结构化：session.structureResultTool != null 时追加到 modelReq.toolList
 14) ctx.enableEchoRequestPayload 时                              ★ ECHO_REQUEST_PAYLOAD
-15) ★ ECHO_PROGRESS("模型推理中...") → model.generate(modelReq)
+15) ★ ECHO_PROGRESS("模型推理中...") → HitlModelInvoker.invoke(session, modelReq)
+      - model instanceof StreamAiModel：
+          stream(modelReq, consumer) 流式回调
+          → 每个携带增量内容的分片                              ★ ECHO_ASSISTANT_DELTA × N
+          → StreamChunkMergeHelper.merge + fromChunk 合并为完整 AssistantMessage
+      - 普通 AiModel：model.generate(modelReq)
       → assistant 追加进 modelReq 与 session.messageList        ★ ASSISTANT
       → 含 tool_calls 时逐个发射                               ★ REQUEST_TOOL × N
       →                                                         ★ ECHO_PROGRESS("推理完成")
@@ -469,7 +478,8 @@ drive(session):
   （如有）→ `action_run_status`。
 
 事件顺序约定：同一轮内，先 `ECHO_PROGRESS("准备上下文...")` / `ECHO_INTERJECT`（注入前），再注入类事件与工具事件，再模型请求相关（
-`ECHO_REQUEST_PAYLOAD`），再 `ASSISTANT` / `REQUEST_TOOL`；下一轮工具执行回填时再发 `ECHO_TOOL` / `TOOL`；状态事件在退出暂停点/结束时发。
+`ECHO_REQUEST_PAYLOAD`），再流式增量 `ECHO_ASSISTANT_DELTA`（仅 `StreamAiModel`，多个）与 `ASSISTANT` / `REQUEST_TOOL`
+；下一轮工具执行回填时再发 `ECHO_TOOL` / `TOOL`；状态事件在退出暂停点/结束时发。
 
 ---
 
@@ -495,21 +505,22 @@ drive(session):
 
 ## 10. 影响文件清单
 
-| 动作    | 文件                                                                                                                           |
-|-------|------------------------------------------------------------------------------------------------------------------------------|
-| 修改    | `i2f-jdk/i2f-ai-std/src/main/java/i2f/ai/std/agent/hitl/HitlAgent.java`                                                      |
-| 修改    | `.../hitl/HitlAgentContext.java`                                                                                             |
-| 重命名   | `.../hitl/HitlAgentSession.java`（原 `HitlAgentResponse.java`）                                                                 |
-| 修改    | `.../hitl/HitlRequest.java`、`.../hitl/HitlMessage.java`                                                                      |
-| 新增    | `.../hitl/event/HitlAgentEvent.java`、`.../hitl/event/HitlAgentEventType.java`                                                |
-| 新增    | `.../hitl/internal/HitlEventEmitter.java`、`HitlToolCallExecutor.java`、`HitlContextInjector.java`、`HitlHistoryCompactor.java` |
-| 新增    | `.../hitl/store/HitlAgentSessionStore.java`、`DefaultHitlAgentSessionStore.java`                                              |
-| 修改    | `.../hitl/tools/RecycleTools.java`（回收映射改从 `ToolCallContextHolder` 的 `HOLDER_KEY_SESSION` 读取会话 `recycleMap`）                  |
-| 修改    | `.../hitl/tools/RagEmbeddingCache.java`（配合可注入共享缓存与移除后台刷盘线程调整）                                                                |
-| 修改    | `.../std/model/message/AiMessage.java` 及各消息实现类、`.../std/model/message/tool/ToolCallRequest.java`（新增深拷贝 `copy()`）             |
-| 修改    | `.../hitl/test/TestAgent.java.demo`                                                                                          |
-| 新增    | `i2f-tools/i2f-tools-hitl-test/`（独立测试工程，fat 依赖本地 install 包，非默认 module；用法与回归入口见 §13）                                          |
-| 新增/移动 | `.../hitl/docs/`：`plan.md`、`framework.md`、`quickstart.md`、`todo.md`（原 `hitl/` 根目录同名文档已移除）                                    |
+| 动作    | 文件                                                                                                                                                   |
+|-------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 修改    | `i2f-jdk/i2f-ai-std/src/main/java/i2f/ai/std/agent/hitl/HitlAgent.java`                                                                              |
+| 修改    | `.../hitl/HitlAgentContext.java`                                                                                                                     |
+| 重命名   | `.../hitl/HitlAgentSession.java`（原 `HitlAgentResponse.java`）                                                                                         |
+| 修改    | `.../hitl/HitlRequest.java`、`.../hitl/HitlMessage.java`                                                                                              |
+| 新增    | `.../hitl/event/HitlAgentEvent.java`、`.../hitl/event/HitlAgentEventType.java`                                                                        |
+| 新增    | `.../hitl/internal/HitlEventEmitter.java`、`HitlToolCallExecutor.java`、`HitlContextInjector.java`、`HitlHistoryCompactor.java`、`HitlModelInvoker.java` |
+| 新增    | `.../std/model/stream/StreamAiModel.java`、`core/StreamChunkMergeHelper.java` 等（流式模型契约、分片合并与打字机载荷）                                                    |
+| 新增    | `.../hitl/store/HitlAgentSessionStore.java`、`DefaultHitlAgentSessionStore.java`                                                                      |
+| 修改    | `.../hitl/tools/RecycleTools.java`（回收映射改从 `ToolCallContextHolder` 的 `HOLDER_KEY_SESSION` 读取会话 `recycleMap`）                                          |
+| 修改    | `.../hitl/tools/RagEmbeddingCache.java`（配合可注入共享缓存与移除后台刷盘线程调整）                                                                                        |
+| 修改    | `.../std/model/message/AiMessage.java` 及各消息实现类、`.../std/model/message/tool/ToolCallRequest.java`（新增深拷贝 `copy()`）                                     |
+| 修改    | `.../hitl/test/TestAgent.java.demo`                                                                                                                  |
+| 新增    | `i2f-tools/i2f-tools-hitl-test/`（独立测试工程，fat 依赖本地 install 包，非默认 module；含 `StreamStepPrinter` 与 `stream` 模式；用法与回归入口见 §13）                              |
+| 新增/移动 | `.../hitl/docs/`：`plan.md`、`framework.md`、`quickstart.md`、`todo.md`（原 `hitl/` 根目录同名文档已移除）                                                            |
 
 不改动：`tool/*`、`i2f-springboot-ops-starter` 任何文件、`i2f-ai-std/pom.xml`。
 
@@ -535,7 +546,9 @@ drive(session):
 10. `RunStatus.error`：模型抛异常 → `echo_error` + `action_run_status(error)` + `errorMessage`；
 11. `extraToolList` 合并与同名覆盖；
 12. 历史：`trimHeadUnpairedToolCalls` 边界（P1-9）、主动 RAG 前置 SystemMessage（P1-11）、`recommendSkills` 无 ragWorker 不
-    NPE（P1-14）、`ref://` 回收映射与 `ECHO_RECYCLE_MAP`、`historyList` 归档完整性。
+    NPE（P1-14）、`ref://` 回收映射与 `ECHO_RECYCLE_MAP`、`historyList` 归档完整性；
+13. 流式模型：`StreamAiModel` 走 `stream` 回调发射 `ECHO_ASSISTANT_DELTA`（仅含 finishReason / usage 的空分片不发射），合并结果与
+    `generate` 一致；普通 `AiModel` 不发射。
 
 ---
 
@@ -553,7 +566,8 @@ drive(session):
   边界；可编译版本由独立测试工程 `i2f-tools/i2f-tools-hitl-test` 的 `TestAgent.java` 承载并已编译通过）
 - [x] 无 ops 依赖（`i2f-ai-std` 不引入 `i2f-springboot-ops-starter`）
 - [x] 依赖边界：jdk 模块仅依赖 JDK 与现有 jdk 模块，不引入三方依赖；未改动 `pom.xml`
-- [x] 独立测试工程 `i2f-tools/i2f-tools-hitl-test` 编译打包通过，并基于真实模型完成 `chat` / `structure` / `persist`
+- [x] 独立测试工程 `i2f-tools/i2f-tools-hitl-test`
+  编译打包通过，并基于真实模型完成 `chat` / `structure` / `persist` / `stream`
   冒烟/回归验证（见 §13.4）
 - [x] 附加修复：`HitlHistoryCompactor.truncateHistory` 替换消息回插循环 off-by-one（`i > 0` → `i >= 0`）
 - [x] 边界修复：`complete` 无有效消息时不触发推理并保留 `action`
@@ -572,6 +586,10 @@ drive(session):
 - [x] 正式化调整：`HitlAgentResponse` 已重命名为 `HitlAgentSession`
   ，文档统一迁至 `.../hitl/docs/`（根目录重复旧文档已删除）；`DefaultHitlAgentSessionStore` 使用 Lombok `@Getter` 移除手写
   getter
+- [x] 流式打字机：`HitlModelInvoker` 探测 `StreamAiModel`，流式回调逐分片发射 `echo_assistant_delta`
+  （data = `AssistantMessageChunk`），
+  流结束后合并为完整 `AssistantMessage`；普通 `AiModel` 行为不变；独立测试工程新增 `stream` 模式（`StreamStepPrinter` 按
+  step/currStep：start → think → content 切换输出分割行）并通过真实模型验证
 - [ ] 单元测试（按 D10 暂缓，见 §11，编码收尾后补充）
 
 ---
@@ -585,14 +603,20 @@ drive(session):
 - 依赖方式：通过 `<classifier>fat</classifier>` 依赖根工程已 `install` 到本地 Maven 仓库的胖包，避免与 jdk
   模块的依赖边界冲突：
     - `i2f-ai-std`（被测模块）
-    - `i2f-ai-rest-openai`（`HttpOpenAiAiModel` / `HttpOpenAiRagEmbeddingModel`）
+  - `i2f-ai-rest-openai`（`HttpOpenAiAiModel` / `HttpOpenAiStreamAiModel` / `HttpOpenAiModelStreamApi` / `HttpOpenAiRagEmbeddingModel`）
     - `i2f-environment-impl`（`SystemAdditionalEnvironment`）
     - `i2f-form`（`DialogBoxes`，交互版 `TestAgent` 使用）
     - `i2f-springboot-ops-starter`（`CommandTools` / `DatetimeTools` / `LocalFileTools`）
 - 源码说明：
-  - `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure` / `persist`），逐条打印事件与最终结果；`persist` 固定
-    `sessionId=fixed-session-structure-001`，结构化完成后写入默认存储并加载校验；
-    - `TestAgent`：自 `i2f-ai-std` 的 `TestAgent.java.demo` 迁移的交互演示；
+    - `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure` / `persist` / `stream`），逐条打印事件与最终结果；`persist` 固定
+      `sessionId=fixed-session-structure-001`，结构化完成后写入默认存储并加载校验；`stream` 使用 `HttpOpenAiStreamAiModel`
+      驱动模型流式推理，事件监听把 `echo_assistant_delta` 交给 `StreamStepPrinter` 实现打字机分步输出，其余事件前先
+      `finishLine()` 再走 `HitlTestLog.event(event)`，避免打字机内容与事件日志粘连；
+        - `StreamStepPrinter`：流式增量分步打印机，`step` / `currStep` 初始 `start`，分片含 `thinking` 时
+          `currStep=think`、含 `text` 时 `currStep=content`，`currStep != step` 时输出分割行
+          `============` + `currStep ...`（如 `think ...` / `content ...`）并推进 `step`，同时累加 thinking/text 用于断言；
+        - `TestAgent`：自 `i2f-ai-std` 的 `TestAgent.java.demo` 迁移的交互演示；`createAgent(boolean useStreamModel)`
+          可选择流式模型（`true` 时使用 `HttpOpenAiStreamAiModel`），默认 `createAgent()` 为非流式；
     - `HitlTestLog`：标准输出/标准错误双写、按日分片日志文件、事件标准输出统一格式与敏感字段脱敏；
     - `DateVo`：结构化输出示例模型。
 
@@ -629,6 +653,9 @@ java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools
 
 # 非交互回归：固定 sessionId 的结构化完成后序列化/加载（DefaultHitlAgentSessionStore）
 java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
+
+# 非交互冒烟：流式模型（HttpOpenAiStreamAiModel）+ 打字机 step 分步输出（start → think → content）
+java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar stream
 ```
 
 交互式演示 `i2f.ai.std.agent.hitl.test.TestAgent` 依赖图形弹窗（`DialogBoxes`）与完整依赖类路径，建议在 IDE
@@ -659,9 +686,25 @@ java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools
   ；加载后 `sessionId` / `runStatus` / `messageList` / `historyList` /
   `structureResult` / 末条消息内容与保存前一致；恢复后重新注入审批策略并追加「回复：收到」可继续运行至 `finish`，
   再次保存/加载一致，输出 `persist regression PASS`（接口/Class 类型控制面字段无法由 JSON 还原，由使用方重新注入）；
+- `stream`：`runStatus=finish`，`deltaCount > 0`，`stepHistory` 包含 `content`（通常为 `[think, content]`），
+  日志中可见 `============` / `think ...` 与 `============` / `content ...` 分割行以区分思考内容与正文内容，最终
+  `assistant` 文本与 `StreamStepPrinter` 累加的 delta 文本完全一致；
 - 日志中不应出现明文密钥（如 `sk-` 前缀），仅保留脱敏后的 `***`。
 
-### 13.4 验证记录（2026-12-14 最新正式回归）
+### 13.4 验证记录（2026-12-15 最新：流式打字机 `stream` 验证）
+
+流式打字机特性（`HitlModelInvoker` + `echo_assistant_delta` + `StreamStepPrinter`）完成后补充的正式验证：
+
+- 重新执行 §13.2 的 `install`（因仓库既有无关模块 `i2f-extension-velocity` 编译错误，Reactor 在安装 `i2f-ai-std` /
+  `i2f-ai-rest-openai` 等目标模块成功后中断，目标模块及其 fat 包已更新到本地仓库），测试工程 `package` BUILD SUCCESS；
+- `stream`（真实模型 `deepseek-v4.1-flash-1017`）：退出码 0，`runStatus=finish`，`deltaCount=40`，
+  `stepHistory=[think, content]`；日志输出先出现 `============` / `think ...` 与思考内容，再出现 `============` /
+  `content ...` 与正文内容，事件 `echo_progress` / `assistant` / `action_run_status(finish)` 正常；最终 `assistant`
+  文本 `因为阳光穿过大气时，波长较短的蓝光被空气分子散射得最强烈，更多蓝光进入我们的眼睛，所以天空看起来是蓝色的。`
+  与 delta 拼接结果一致；
+- 日志文件 `runtime/tmp/hitl-test/hitl-test-2026-12-15.log` 新增 `mode=stream` 段，UTF-8 中文正常，日志无明文密钥。
+
+### 历史验证记录（2026-12-14 正式回归）
 
 正式化调整（`HitlAgentResponse → HitlAgentSession`、文档迁至 `docs/`）后，按 §13.2 重新执行 `install`（22:49:22 BUILD
 SUCCESS）与测试工程 `package`（22:49:52 BUILD SUCCESS），三个模式均通过：

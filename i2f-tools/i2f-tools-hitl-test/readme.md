@@ -8,7 +8,7 @@
 - 本测试工程位于 `i2f-tools/` 下，**不纳入** `i2f-tools/pom.xml` 的默认 `modules`，不影响根工程常规构建。
 - 通过 `<classifier>fat</classifier>` 直接依赖根工程 `install` 到本地仓库（`C:\home\maven\mvn`）的胖包：
     - `i2f-ai-std`（被测模块）
-    - `i2f-ai-rest-openai`（`HttpOpenAiAiModel` / `HttpOpenAiRagEmbeddingModel`）
+  - `i2f-ai-rest-openai`（`HttpOpenAiAiModel` / `HttpOpenAiStreamAiModel` / `HttpOpenAiModelStreamApi` / `HttpOpenAiRagEmbeddingModel`）
     - `i2f-environment-impl`（`SystemAdditionalEnvironment`）
     - `i2f-form`（`DialogBoxes`，交互版 `TestAgent` 使用）
     - `i2f-springboot-ops-starter`（`CommandTools` / `DatetimeTools` / `LocalFileTools`）
@@ -40,6 +40,9 @@ java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar structure
 # 非交互回归：固定 sessionId 的结构化完成后序列化/加载（DefaultHitlAgentSessionStore）
 java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
 
+# 非交互冒烟：流式模型（HttpOpenAiStreamAiModel）+ 打字机 step 分步输出（start → think → content）
+java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar stream
+
 # 图形化交互验证（Swing GUI 验证台，事件流/工具审批/总结恢复/结构化输出/会话保存加载）
 java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar gui
 
@@ -68,10 +71,17 @@ java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
 
 ## 源码说明
 
-- `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure` / `persist`），逐条打印事件与最终结果；
+- `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure` / `persist` / `stream`），逐条打印事件与最终结果；
   `persist` 固定 `sessionId=fixed-session-structure-001`，结构化完成后写入 `DefaultHitlAgentSessionStore`
-  （`runtime/persist/agent-sessions/{sessionId}/data.json`），再按同一 `sessionId` 加载并校验状态等价与续跑。
-- `TestAgent`：自 `i2f-ai-std` 的 `TestAgent.java.demo` 迁移的交互演示。
+  （`runtime/persist/agent-sessions/{sessionId}/data.json`），再按同一 `sessionId` 加载并校验状态等价与续跑；
+  `stream` 使用 `HttpOpenAiStreamAiModel` 驱动模型流式推理，事件监听将 `echo_assistant_delta` 交给
+  `StreamStepPrinter` 实现打字机分步输出，其余事件前先 `finishLine()` 再走 `HitlTestLog.event(event)`，
+  避免打字机内容与事件日志粘连。
+- `StreamStepPrinter`：流式增量分步打印机，`step` / `currStep` 初始 `start`，分片含 `thinking` 时 `currStep=think`、
+  含 `text` 时 `currStep=content`，每次 `currStep != step` 时输出分割行 `============` 换行 `currStep ...`
+  （如 `think ...` / `content ...`）并推进 `step`，同时累加 thinking / text 用于断言与一致性校验。
+- `TestAgent`：自 `i2f-ai-std` 的 `TestAgent.java.demo` 迁移的交互演示；`createAgent(boolean useStreamModel)`
+  可选择流式模型（`true` 时使用 `HttpOpenAiStreamAiModel`），默认 `createAgent()` 为非流式。
 - `HitlTestLog`：标准输出双写、按日分片日志文件与事件标准输出统一格式实现。
 - `DateVo`：结构化输出示例模型。
 - `gui` 包（Swing GUI 验证台）：
@@ -82,6 +92,15 @@ java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
   - `ApprovalPanel`：工具调用逐项批准/拒绝与拒绝原因回填。
   - `EventStreamPanel` / `ChatTranscriptPanel` / `GuiRenderUtil`：事件流、对话记录与格式化展示组件。
   - `GuiHitlAgentFactory`：复用 `TestAgent#createAgent()` 完成模型/工具/RAG/技能装配。
+
+## 已执行验证（2026-12-15 流式打字机）
+
+- `stream`（重新 `install` + `package` 后，真实模型 `deepseek-v4.1-flash-1017`）：退出码 0，`runStatus=finish`，
+  `deltaCount=40`，`stepHistory=[think, content]`；输出先出现 `============` / `think ...` 与思考内容，再出现
+  `============` / `content ...` 与正文内容；最终 `assistant` 文本
+  `因为阳光穿过大气时，波长较短的蓝光被空气分子散射得最强烈，更多蓝光进入我们的眼睛，所以天空看起来是蓝色的。`
+  与 delta 累加结果一致；日志文件 `runtime/tmp/hitl-test/hitl-test-2026-12-15.log` 新增 `mode=stream` 段，
+  UTF-8 中文正常，日志无明文密钥。
 
 ## 已执行验证（2026-12-14）
 

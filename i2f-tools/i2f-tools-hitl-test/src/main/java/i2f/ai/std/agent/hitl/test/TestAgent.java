@@ -1,11 +1,14 @@
 package i2f.ai.std.agent.hitl.test;
 
 import i2f.ai.rest.openai.model.HttpOpenAiAiModel;
+import i2f.ai.rest.openai.model.HttpOpenAiModelStreamApi;
+import i2f.ai.rest.openai.model.HttpOpenAiStreamAiModel;
 import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
 import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
+import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.rag.RagTools;
@@ -185,6 +188,15 @@ public class TestAgent {
 
 
     public void createAgent() {
+        createAgent(false);
+    }
+
+    /**
+     * 装配 Agent
+     *
+     * @param useStreamModel 是否使用流式模型（StreamAiModel，用于验证打字机增量事件）
+     */
+    public void createAgent(boolean useStreamModel) {
         ListableNamingContext context = new ListableNamingContext();
         this.context = context;
 
@@ -195,10 +207,7 @@ public class TestAgent {
         agent = new HitlAgent();
         context.addBean("hitlAgent", agent);
 
-        HttpOpenAiAiModel aiModel = new HttpOpenAiAiModel();
-        aiModel.setBaseUrl(environment.getProperty("DASHSCOPE_OPENAI_URL"));
-        aiModel.setApiKey(environment.getProperty("DASHSCOPE_API_KEY"));
-        aiModel.setModel("deepseek-v4.1-flash-1017");
+        AiModel aiModel = createAiModel(environment, useStreamModel);
         context.addBean("aiModel", aiModel);
 
         agent.setModel(aiModel);
@@ -259,6 +268,26 @@ public class TestAgent {
 
         DatetimeTools datetimeTools = new DatetimeTools();
         context.addBean("datetimeTools", datetimeTools);
+    }
+
+    /**
+     * 创建模型：useStreamModel=true 时使用 HttpOpenAiStreamAiModel（StreamAiModel 流式打字机）
+     */
+    protected AiModel createAiModel(IEnvironment environment, boolean useStreamModel) {
+        String baseUrl = environment.getProperty("DASHSCOPE_OPENAI_URL");
+        String apiKey = environment.getProperty("DASHSCOPE_API_KEY");
+        if (useStreamModel) {
+            HttpOpenAiModelStreamApi streamApi = new HttpOpenAiModelStreamApi();
+            streamApi.setBaseUrl(baseUrl);
+            streamApi.setApiKey(apiKey);
+            streamApi.setModel("deepseek-v4.1-flash-1017");
+            return new HttpOpenAiStreamAiModel(streamApi);
+        }
+        HttpOpenAiAiModel aiModel = new HttpOpenAiAiModel();
+        aiModel.setBaseUrl(baseUrl);
+        aiModel.setApiKey(apiKey);
+        aiModel.setModel("deepseek-v4.1-flash-1017");
+        return aiModel;
     }
 
 }

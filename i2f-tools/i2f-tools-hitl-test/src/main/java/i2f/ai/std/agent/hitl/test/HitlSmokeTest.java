@@ -6,6 +6,7 @@ import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.HitlRequest;
 import i2f.ai.std.agent.hitl.HitlStructureResult;
+import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.store.DefaultHitlAgentSessionStore;
 import i2f.ai.std.agent.hitl.test.gui.HitlGuiApp;
 import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
@@ -20,6 +21,7 @@ import java.io.File;
  *     <li>java -jar i2f-tools-hitl-test.jar chat：基础多轮对话 + 自动工具调用（DatetimeTools）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar structure：结构化输出（DateVo）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar persist：固定 sessionId 的结构化完成后序列化/加载回归</li>
+ *     <li>java -jar i2f-tools-hitl-test.jar stream：流式模型（StreamAiModel）打字机增量事件分步输出（think / content 分割行）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar gui：启动 Swing GUI 验证台</li>
  * </ul>
  * 依赖环境变量：DASHSCOPE_OPENAI_URL、DASHSCOPE_API_KEY
@@ -41,13 +43,15 @@ public class HitlSmokeTest {
         HitlTestLog.init(mode);
         try {
             TestAgent bean = new TestAgent();
-            bean.createAgent();
+            bean.createAgent("stream".equals(mode));
             HitlAgent agent = bean.agent;
 
             if ("structure".equals(mode)) {
                 runStructure(agent);
             } else if ("persist".equals(mode)) {
                 runPersist(agent);
+            } else if ("stream".equals(mode)) {
+                runStream(agent);
             } else {
                 runChat(agent);
             }
@@ -84,6 +88,60 @@ public class HitlSmokeTest {
             resolveApprovalAll(agent, resp);
             printResult(agent, resp, "turn-2");
         }
+    }
+
+    /**
+     * 流式打字机冒烟：模型使用 StreamAiModel，基于 echo_assistant_delta 增量事件
+     * 按 step/currStep（start → think → content）输出步骤分割行，便于区分思考内容与正文内容
+     */
+    protected static void runStream(HitlAgent agent) {
+        HitlAgentContext ctx = new HitlAgentContext();
+        // 关闭工具/技能/RAG/历史压缩，聚焦模型流式增量分步输出
+        ctx.setEnableTools(false);
+        ctx.setEnableSkills(false);
+        ctx.setEnableRags(false);
+        ctx.setEnableLruTools(false);
+        ctx.setEnableLruToolRecommend(false);
+        ctx.setEnableSkillRecommend(false);
+        ctx.setEnableTruncateHistory(false);
+        ctx.setEnableSummaryHistory(false);
+        ctx.setEnableRecycleToolMessage(false);
+        ctx.setEnableRecycleToolArgument(false);
+
+        HitlAgentSession resp = agent.createSession(
+                new HitlRequest().system("你是一个简洁的助手，回答尽量简短。"), ctx);
+        StreamStepPrinter printer = new StreamStepPrinter();
+        resp.onEvent(event -> {
+            if (HitlAgentEventType.ECHO_ASSISTANT_DELTA.equals(event.getType())) {
+                printer.accept(event);
+                return;
+            }
+            // 非增量事件前先结束当前打字机行，避免日志粘连
+            printer.finishLine();
+            HitlTestLog.event(event);
+        });
+
+        agent.append(resp, new HitlRequest().user("请先认真思考，再用一两句话回答：为什么天空是蓝色的？"));
+        resolveApprovalAll(agent, resp);
+        printer.finishLine();
+
+        System.out.println("========== stream result ==========");
+        System.out.println("runStatus=" + resp.getRunStatus());
+        System.out.println("deltaCount=" + printer.getDeltaCount());
+        System.out.println("stepHistory=" + printer.getStepHistory());
+        requireTrue(HitlAgentSession.RunStatus.finish.equals(resp.getRunStatus()),
+                "stream runStatus not finish: " + resp.getRunStatus());
+        requireTrue(printer.getDeltaCount() > 0, "no echo_assistant_delta event received");
+        requireTrue(printer.getStepHistory().contains(StreamStepPrinter.STEP_CONTENT),
+                "content step not observed: " + printer.getStepHistory());
+        HitlMessage last = resp.last();
+        requireTrue(last != null && last.toAiMessage() != null, "stream last message is null");
+        String assistantText = last.toAiMessage().text();
+        requireTrue(assistantText != null && assistantText.equals(printer.getText()),
+                "assistant text mismatch delta accumulation: assistant=" + assistantText
+                        + ", delta=" + printer.getText());
+        System.out.println("assistant=" + assistantText);
+        System.out.println("messageCount=" + resp.getMessageList().size());
     }
 
     protected static void runStructure(HitlAgent agent) {

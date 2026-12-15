@@ -9,7 +9,8 @@
 
 - JDK 8 及以上；
 - 依赖模块 `i2f-jdk/i2f-ai-std`（本框架位于其中）；
-- 一个可用的 `AiModel` 实现（例如 `i2f-ai-rest-openai` 的 `HttpOpenAiAiModel`）；
+- 一个可用的 `AiModel` 实现（例如 `i2f-ai-rest-openai` 的 `HttpOpenAiAiModel`；需要打字机输出时使用
+  `HttpOpenAiStreamAiModel`，其实现 `StreamAiModel`）；
 - 一个 `ToolManager` 实现（例如 `ContextAppToolManager`），用于工具发现与执行；
 - 可选：`RagWorker`（embedding 模型，用于技能/工具语义推荐与主动 RAG）、`SkillsTools`（技能清单）。
 
@@ -171,6 +172,43 @@ if (last != null && last.toAiMessage() != null) {
 > 打字机效果：当 `agent.model` 实现 `StreamAiModel` 时，模型推理过程中会逐分片发射 `echo_assistant_delta`
 > （data = `AssistantMessageChunk`，携带本次增量的 `text` / `thinking` / `toolCallRequestList`），上层 UI
 > 按序追加即可实现打字机输出；随后的 `assistant` 事件携带合并后的完整消息，以它为准校对/落库。
+>
+> 可用 `step` / `currStep` 状态机区分思考（think）与正文（content）分步输出：初始 `step=currStep="start"`，
+> 分片包含 `thinking` 时 `currStep="think"`，包含 `text` 时 `currStep="content"`；每次 `currStep != step`
+> 时输出分割行（`============` 换行 `currStep ...`，如 `think ...` / `content ...`）并推进 `step`。
+> 一般模型先输出 think 再输出正文，因此可按分割行区分哪些是思考内容、哪些是正文内容：
+>
+> ```java
+> final String[] step = {"start"};
+> session.onEvent(event -> {
+>     if (!HitlAgentEventType.ECHO_ASSISTANT_DELTA.equals(event.getType())) {
+>         return;
+>     }
+>     AssistantMessageChunk chunk = (AssistantMessageChunk) event.getData();
+>     String thinking = chunk.getThinking();
+>     if (thinking != null && !thinking.isEmpty()) {
+>         printStep(step, "think");
+>         System.out.print(thinking);
+>     }
+>     String content = chunk.getText();
+>     if (content != null && !content.isEmpty()) {
+>         printStep(step, "content");
+>         System.out.print(content);
+>     }
+>     System.out.flush();
+> });
+>
+> // currStep != step 时输出分割行并推进 step
+> static void printStep(String[] step, String currStep) {
+>     if (currStep.equals(step[0])) {
+>         return;
+>     }
+>     step[0] = currStep;
+>     System.out.println();
+>     System.out.println("============");
+>     System.out.println(currStep + " ...");
+> }
+> ```
 
 ---
 
@@ -559,9 +597,13 @@ $env:Path="C:\Java\jdk1.8.0_201\bin;"+$env:Path
 java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar chat
 java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar structure
 java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
+# 流式打字机分步输出（step/currStep：start → think → content，输出 ============ 分割行）
+java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar stream
 ```
 
-`persist` 模式使用固定 `sessionId=fixed-session-structure-001` 验证结构化输出后的序列化 / 加载 / 续跑一致性。更多说明见
+`persist` 模式使用固定 `sessionId=fixed-session-structure-001` 验证结构化输出后的序列化 / 加载 / 续跑一致性；
+`stream` 模式使用 `HttpOpenAiStreamAiModel` 验证 `echo_assistant_delta` 打字机事件与 `StreamStepPrinter` 的
+think / content 分割行（`============` 换行 `currStep ...`）。更多说明见
 `i2f-tools/i2f-tools-hitl-test/readme.md`，交互式演示示例见 `hitl/test/TestAgent.java.demo`。
 
 ---

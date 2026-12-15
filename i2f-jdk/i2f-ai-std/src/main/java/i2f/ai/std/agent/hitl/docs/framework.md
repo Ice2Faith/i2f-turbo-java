@@ -301,6 +301,10 @@ id，命中 assistant 停止）：
 | 状态控制  | `action_run_status`、`action_approval_required`、`action_summary_done`                                                                                                                                   |
 
 - 事件不写入历史、不进入快照字段；ops 适配层可基于这些事件翻译为前端 SSE 协议。
+- **打字机分步消费**：`echo_assistant_delta` 仅携带增量内容，上层可用 `step` / `currStep` 状态机区分思考与正文
+  （初始均 `start`，分片含 `thinking` → `currStep=think`，含 `text` → `currStep=content`；`currStep != step` 时输出
+  `============` 换行 `currStep ...` 分割行并推进 `step`）。模型通常先输出 think 再输出正文，可按分割行区分思考内容与正文内容；独立测试工程
+  `StreamStepPrinter` 即按此消费。
 
 ---
 
