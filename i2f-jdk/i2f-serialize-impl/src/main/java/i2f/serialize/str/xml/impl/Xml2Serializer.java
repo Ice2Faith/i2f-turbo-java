@@ -1,6 +1,5 @@
 package i2f.serialize.str.xml.impl;
 
-import i2f.ai.std.agent.hitl.Xml2;
 import i2f.reflect.RichConverter;
 import i2f.serialize.std.str.xml.IXmlSerializer;
 import i2f.typeof.token.TypeToken;
