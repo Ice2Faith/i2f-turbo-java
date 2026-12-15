@@ -2,15 +2,16 @@ package i2f.ai.rest.openai.model;
 
 import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.std.model.message.AiMessage;
+import i2f.ai.std.model.message.file.AiFile;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.model.message.usage.AiUsage;
+import i2f.serialize.str.json.impl.Json2Serializer;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.*;
 
 /**
  * @author Ice2Faith
@@ -18,7 +19,7 @@ import java.util.List;
  * @desc
  */
 public class OpenAiMessageHelper {
-
+    public static final Json2Serializer json2Serializer = new Json2Serializer();
     public static List<OpenAiMessage> toOpenAiMessages(List<AiMessage> messageList) {
         List<OpenAiMessage> ret = new ArrayList<>();
         if (messageList == null) {
@@ -64,7 +65,50 @@ public class OpenAiMessageHelper {
         }
     }
 
-    public static OpenAiUserMessage toOpenAiUserMessage(UserMessage msg) {
+    public static OpenAiMessage toOpenAiUserMessage(UserMessage msg) {
+        List<AiFile> files = msg.getFiles();
+        if (files != null && !files.isEmpty()) {
+            OpenAiRichUserMessage richUser = new OpenAiRichUserMessage(new ArrayList<>());
+
+            String content = msg.text();
+            OpenAiUserContentText textContent = new OpenAiUserContentText(content);
+            richUser.getContent().add(textContent);
+
+
+            List<Map<String, Object>> fileList = new ArrayList<>();
+
+            for (AiFile file : files) {
+                String fileName = file.getFileName();
+                String suffix = "";
+                int idx = fileName.lastIndexOf(".");
+                if (idx >= 0) {
+                    suffix = fileName.substring(idx).toLowerCase();
+                }
+                if (Arrays.asList(".png", ".jpg", ".jpeg", ".webp", ".bmp").contains(suffix)) {
+                    richUser.getContent().add(new OpenAiUserContentImageUrl(file.getUrl()));
+
+                    Map<String, Object> map = new HashMap<>();
+                    // 将消息的位置添加到附件内容中，为了模型能够对应图片
+                    map.put("imageIndex", richUser.getContent().size());
+                    map.put("fileName", file.getFileName());
+                    map.put("contentType", file.getContentType());
+                    map.put("sizeInBytes", file.getSizeInBytes());
+                    map.put("url", file.getUrl());
+                    fileList.add(map);
+                } else {
+                    // todo 其他非图片类型的文件，归集收集处理
+                }
+            }
+
+            if (!fileList.isEmpty()) {
+                // 如果有上传文件，则动态追加到用户消息中
+                String appendText = "\n\n<upload_files>\n"
+                        + json2Serializer.serialize(fileList)
+                        + "\n</upload_files>";
+                textContent.setText(textContent + "\n\n" + appendText);
+            }
+            return richUser;
+        }
         return new OpenAiUserMessage(msg.getText());
     }
 
@@ -107,6 +151,10 @@ public class OpenAiMessageHelper {
             if (item instanceof OpenAiUserMessage) {
                 OpenAiUserMessage msg = (OpenAiUserMessage) item;
                 ret.add(fromOpenAiUserMessage(msg));
+            }
+            if (item instanceof OpenAiRichUserMessage) {
+                OpenAiRichUserMessage msg = (OpenAiRichUserMessage) item;
+                ret.add(fromOpenAiUserMessage(msg));
             } else if (item instanceof OpenAiSystemMessage) {
                 OpenAiSystemMessage msg = (OpenAiSystemMessage) item;
                 ret.add(fromOpenAiSystemMessage(msg));
@@ -148,6 +196,31 @@ public class OpenAiMessageHelper {
 
     public static UserMessage fromOpenAiUserMessage(OpenAiUserMessage msg) {
         UserMessage dto = new UserMessage(msg.getContent());
+        dto.setRawMessage(msg);
+        return dto;
+    }
+
+    public static UserMessage fromOpenAiUserMessage(OpenAiRichUserMessage msg) {
+        UserMessage dto = new UserMessage();
+        List<OpenAiUserContent> content = msg.getContent();
+        int fileIndex = 0;
+        for (OpenAiUserContent item : content) {
+            if (item instanceof OpenAiUserContentText) {
+                OpenAiUserContentText text = (OpenAiUserContentText) item;
+                dto.setText(text.getText());
+            } else if (item instanceof OpenAiUserContentImageUrl) {
+                OpenAiUserContentImageUrl image = (OpenAiUserContentImageUrl) item;
+                if (dto.getFiles() == null) {
+                    dto.setFiles(new ArrayList<>());
+                }
+                AiFile file = new AiFile();
+                file.setUrl(image.getImage_url().getUrl());
+                file.setFileName("image-" + (fileIndex++) + ".jpg");
+                file.setSizeInBytes(-1);
+                file.setContentType("image/jpeg");
+                dto.getFiles().add(file);
+            }
+        }
         dto.setRawMessage(msg);
         return dto;
     }
