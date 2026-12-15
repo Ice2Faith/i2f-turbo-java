@@ -166,7 +166,11 @@ if (last != null && last.toAiMessage() != null) {
 - `createSession` 会生成会话标识 `session.getSessionId()`（32 位小写无连字符 UUID），可用于持久化存储与恢复（见 §12）。
 - `append` 是阻塞的：空闲时由调用线程完成整个驱动过程，返回时 `runStatus` 为 `finish`、暂停状态或终止状态。
 
-事件里常用的有：`echo_progress`、`echo_interject`、`definition_tool`、`echo_dynamic_tool`、`echo_lru_tools`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
+事件里常用的有：`echo_progress`、`echo_interject`、`definition_tool`、`echo_dynamic_tool`、`echo_lru_tools`、`echo_assistant_delta`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
+
+> 打字机效果：当 `agent.model` 实现 `StreamAiModel` 时，模型推理过程中会逐分片发射 `echo_assistant_delta`
+> （data = `AssistantMessageChunk`，携带本次增量的 `text` / `thinking` / `toolCallRequestList`），上层 UI
+> 按序追加即可实现打字机输出；随后的 `assistant` 事件携带合并后的完整消息，以它为准校对/落库。
 
 ---
 

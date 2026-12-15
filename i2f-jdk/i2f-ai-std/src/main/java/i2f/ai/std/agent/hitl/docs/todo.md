@@ -214,7 +214,8 @@
 
 - [-] ops 适配层（`i2f-springboot-ops-starter`）：事件 → SSE / `ECHO_*` 翻译、`HitlOpenAiAdapter`、前端协议兼容、双轨灰度
 - [-] `AiServiceDynamicProxyHandler` 按新基座重写迁移（本轮仅基座预埋 `complete` / `extraToolList` / 结构化返回）
-- [-] 流式输出（打字机 / `AiStreamModel` 探测）
+- [x] 流式输出（打字机 / `StreamAiModel` 探测）：后续已实现，`HitlModelInvoker` 探测 `StreamAiModel`
+  流式回调并逐分片发射 `echo_assistant_delta`（data = `AssistantMessageChunk`），流结束后合并为完整 `AssistantMessage`
 - [-] 多模态输入与工具多模态/特殊返回类型扩展点
 - [-] 工具异步任务扩展点
 - [-] 前端维持 / 后端维持双通道适配（基座已提供 `HitlAgentSessionStore` 抽象与 `DefaultHitlAgentSessionStore` 文件持久化）

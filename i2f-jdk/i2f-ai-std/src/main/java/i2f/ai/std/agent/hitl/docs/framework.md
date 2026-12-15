@@ -63,6 +63,7 @@ HitlAgentSession（单会话数据面）
 | `internal/HitlToolCallExecutor`      | 工具调用执行：幂等跳过、审批、预执行、结构化临时工具、并行/超时、顺序对齐、单工具限额/熔断、工具事件                                                                                                               |
 | `internal/HitlContextInjector`       | 技能推荐与清单、工具合并/过滤/LRU 裁剪、主动 RAG 注入及系统消息事件                                                                                                                           |
 | `internal/HitlHistoryCompactor`      | 历史截断/总结压缩、总结结果重组、`ref://` 回收、头部未配对 tool 裁剪、置顶 system 合并                                                                                                           |
+| `internal/HitlModelInvoker`          | 单轮模型推理调用：普通 `AiModel` 走 `generate`；`StreamAiModel` 走流式回调并逐分片发射 `echo_assistant_delta` 打字机事件，结束后合并为完整 `AssistantMessage`                                           |
 | `store/HitlAgentSessionStore`        | 会话持久化存储抽象：`store(HitlAgentSession)` / `load(String sessionId)`（JSON 序列化 / 反序列化）                                                                                   |
 | `store/DefaultHitlAgentSessionStore` | 默认文件系统会话存储：`StdConst.RUNTIME_PERSIST_DIR/agent-sessions/{sessionId}/data.json`（UTF-8 JSON，sessionId 白名单校验防路径穿越）                                                   |
 | `tool/*`                             | 审批模型：`HitlToolCallApproval`、`HitlToolPreCalledResult`、策略接口及 `AnyTagAllow…` / `FullAccess…` 实现                                                                     |
@@ -193,7 +194,12 @@ drive(session):
 9. `mergeTopSystemMessage` 合并置顶 system（`<system_scope>` 包裹）；
 10. 记录 `session.toolList` 快照（不含结构化临时工具），若存在 `structureResultTool` 则追加到 `modelReq.toolList`；
 11. `ctx.enableEchoRequestPayload` 时发射 ★ `echo_request_payload`；
-12. ★ `echo_progress("模型推理中...")` → `model.generate(modelReq)`；
+12. ★ `echo_progress("模型推理中...")` → `HitlModelInvoker.invoke`：
+    - `model` 实现 `StreamAiModel` 时走 `stream(modelReq, consumer)`，每个携带增量内容（text / thinking /
+      toolCallRequestList 至少一项非空）的分片发射 ★ `echo_assistant_delta`（data = `AssistantMessageChunk`，仅含
+      finishReason / usage 的空分片不发射），结束后用 `StreamChunkMergeHelper.merge` + `fromChunk`
+      合并为完整 `AssistantMessage`；
+    - 普通 `AiModel` 走 `model.generate(modelReq)`，不发射 `echo_assistant_delta`；
 13. assistant 消息写入 `modelReq` 与 `session.messageList`（★ `assistant`），携带 `tool_calls` 时逐个发射 ★ `request_tool`；
 14. ★ `echo_progress("推理完成")`；
 15. 单轮重置：`clear()` 清空 `toolCallApprovalList` / `toolPreCalledResultList`
@@ -288,11 +294,11 @@ id，命中 assistant 停止）：
   ：与状态和消息写入顺序严格一致。工具并行执行期间不在工作线程发射事件，统一在结果回填阶段按最终消息写入顺序发射 `echo_tool` / `tool`。
 - **事件清单**（完整 data 载荷说明见 `HitlAgentEventType` 与 [plan.md](./plan.md) §3.3）：
 
-| 类别    | 事件                                                                                                                                                                              |
-|-------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 阶段与回显 | `echo_progress`、`echo_interject`、`echo_system_inject`、`echo_skill`、`echo_dynamic_tool`、`echo_lru_tools`、`echo_recycle_map`、`echo_request_payload`、`echo_error`、`echo_usage`（预留） |
-| 消息与工具 | `definition_tool`、`request_tool`、`assistant`、`echo_tool`、`tool`                                                                                                                 |
-| 状态控制  | `action_run_status`、`action_approval_required`、`action_summary_done`                                                                                                            |
+| 类别    | 事件                                                                                                                                                                                                     |
+|-------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 阶段与回显 | `echo_progress`、`echo_interject`、`echo_system_inject`、`echo_skill`、`echo_dynamic_tool`、`echo_lru_tools`、`echo_recycle_map`、`echo_request_payload`、`echo_assistant_delta`、`echo_error`、`echo_usage`（预留） |
+| 消息与工具 | `definition_tool`、`request_tool`、`assistant`、`echo_tool`、`tool`                                                                                                                                        |
+| 状态控制  | `action_run_status`、`action_approval_required`、`action_summary_done`                                                                                                                                   |
 
 - 事件不写入历史、不进入快照字段；ops 适配层可基于这些事件翻译为前端 SSE 协议。
 
@@ -329,18 +335,18 @@ id，命中 assistant 停止）：
 
 ## 11. 可注入组件与扩展点
 
-| 组件                                          | 说明                                                                                     |
-|---------------------------------------------|----------------------------------------------------------------------------------------|
-| `model`（`AiModel`）                          | 必需，执行 `generate(AiRequest)` 返回 `AssistantMessage`；返回 null 会触发异常进入 `error` 状态           |
-| `toolManager`（`ToolManager`）                | 工具清单与执行；支持 `AbstractMcpToolGatewayManager` 或自定义实现（如 `ContextAppToolManager`）           |
-| `ragWorker`（`RagWorker`）                    | 推荐与主动 RAG 的 embedding 能力；未配置时技能/工具推荐自动跳过，不抛异常                                          |
-| `skillsTools`（`SkillsTools`）                | 技能清单提供者；未配置时跳过技能注入                                                                     |
-| `jsonSerializer`                            | 默认 `Json2Serializer`，用于工具参数/结果与结构化结果的序列化                                               |
-| `toolPool`（`ExecutorService`）               | 默认线程池（core = CPU*2+2、max = CPU*4+2、队列 512、`CallerRunsPolicy`）；可替换为自定义线程池               |
-| `embeddingCache`（`RagEmbeddingCache`）       | 语义推荐 embedding 缓存；可注入，为 null 时懒创建进程级共享单例并只加载一次本地缓存（不启动后台刷盘线程）                          |
-| `HitlAgentContext.extraToolList`            | 请求级附加工具定义，同名覆盖 `toolManager` 中的定义                                                      |
-| `HitlAgentContext.toolCallApprovalStrategy` | 自定义审批策略，实现 `needApproval(call, def, ctx)`；`def == null` 或工具无 tag 时默认策略 fail-closed 需审批 |
-| 内置工具                                        | `RecycleTools`、`DynamicToolLoaderTools` 需由使用方注册进 `ToolManager`，基座不主动装载                 |
+| 组件                                          | 说明                                                                                                                                     |
+|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| `model`（`AiModel`）                          | 必需，执行 `generate(AiRequest)` 返回 `AssistantMessage`；实现 `StreamAiModel` 时自动走流式并发射 `echo_assistant_delta` 打字机事件；返回 null 会触发异常进入 `error` 状态 |
+| `toolManager`（`ToolManager`）                | 工具清单与执行；支持 `AbstractMcpToolGatewayManager` 或自定义实现（如 `ContextAppToolManager`）                                                           |
+| `ragWorker`（`RagWorker`）                    | 推荐与主动 RAG 的 embedding 能力；未配置时技能/工具推荐自动跳过，不抛异常                                                                                          |
+| `skillsTools`（`SkillsTools`）                | 技能清单提供者；未配置时跳过技能注入                                                                                                                     |
+| `jsonSerializer`                            | 默认 `Json2Serializer`，用于工具参数/结果与结构化结果的序列化                                                                                               |
+| `toolPool`（`ExecutorService`）               | 默认线程池（core = CPU*2+2、max = CPU*4+2、队列 512、`CallerRunsPolicy`）；可替换为自定义线程池                                                               |
+| `embeddingCache`（`RagEmbeddingCache`）       | 语义推荐 embedding 缓存；可注入，为 null 时懒创建进程级共享单例并只加载一次本地缓存（不启动后台刷盘线程）                                                                          |
+| `HitlAgentContext.extraToolList`            | 请求级附加工具定义，同名覆盖 `toolManager` 中的定义                                                                                                      |
+| `HitlAgentContext.toolCallApprovalStrategy` | 自定义审批策略，实现 `needApproval(call, def, ctx)`；`def == null` 或工具无 tag 时默认策略 fail-closed 需审批                                                 |
+| 内置工具                                        | `RecycleTools`、`DynamicToolLoaderTools` 需由使用方注册进 `ToolManager`，基座不主动装载                                                                 |
 
 工具执行线程可通过 `ToolCallContextHolder` 获取当前上下文：`HitlAgent.HOLDER_KEY_REQUEST`（请求视图）、`HOLDER_KEY_CTX`
 （控制面）、`HOLDER_KEY_MODEL_REQ`（模型请求）、`HOLDER_KEY_SESSION`（会话数据面，例如读取 `recycleMap` 或写入自定义运行态）。

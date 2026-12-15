@@ -1,10 +1,7 @@
 package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
-import i2f.ai.std.agent.hitl.internal.HitlContextInjector;
-import i2f.ai.std.agent.hitl.internal.HitlEventEmitter;
-import i2f.ai.std.agent.hitl.internal.HitlHistoryCompactor;
-import i2f.ai.std.agent.hitl.internal.HitlToolCallExecutor;
+import i2f.ai.std.agent.hitl.internal.*;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tool.impl.AnyTagAllowHitlToolCallApprovalStrategy;
@@ -541,7 +538,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         }
 
         HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "模型推理中...");
-        AssistantMessage resp = model.generate(modelReq);
+        // 模型为 StreamAiModel 时内部走流式并实时发射打字机增量事件，否则走阻塞生成
+        AssistantMessage resp = new HitlModelInvoker(this).invoke(session, modelReq);
         if (resp == null) {
             throw new IllegalStateException("model generate result is null!");
         }

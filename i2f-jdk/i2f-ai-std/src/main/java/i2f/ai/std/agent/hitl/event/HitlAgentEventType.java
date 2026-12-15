@@ -85,6 +85,16 @@ public interface HitlAgentEventType {
     String ECHO_REQUEST_PAYLOAD = "echo_request_payload";
 
     /**
+     * 模型流式推理增量（打字机效果），data = AssistantMessageChunk
+     * <p>
+     * 仅当 model 为 StreamAiModel 时发射：每个携带增量内容的分片发射一次，
+     * 包含本次增量的 text / thinking / toolCallRequestList（至少一项非空），
+     * 上层 UI 按序追加即可实现打字机效果；完整结果仍以随后的 assistant 事件为准。
+     * 注意：仅含 finishReason / usage 的分片不发射该事件。
+     */
+    String ECHO_ASSISTANT_DELTA = "echo_assistant_delta";
+
+    /**
      * 驱动 / 推理异常，data = String（异常类 + 消息）
      */
     String ECHO_ERROR = "echo_error";
