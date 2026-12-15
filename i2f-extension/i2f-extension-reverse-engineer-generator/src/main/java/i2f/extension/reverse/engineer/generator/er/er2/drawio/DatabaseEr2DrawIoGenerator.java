@@ -3,7 +3,7 @@ package i2f.extension.reverse.engineer.generator.er.er2.drawio;
 import i2f.database.metadata.data.TableMeta;
 import i2f.extension.velocity.VelocityGenerator;
 import i2f.resources.ResourceUtil;
-import i2f.serialize.str.xml.impl.Xml2;
+import i2f.xml.XmlUtil;
 
 import java.io.IOException;
 import java.util.*;
@@ -23,7 +23,7 @@ public class DatabaseEr2DrawIoGenerator {
             param.put("table", item);
             String str = VelocityGenerator.render(tpl, param);
             str = str.replaceAll("\\s+", " ");
-            str = Xml2.toXmlString(str);
+            str = XmlUtil.escapeXml(str);
             DatabaseEr2TableContext vo = new DatabaseEr2TableContext();
             vo.setMeta(item);
             vo.setValue(str);

@@ -14,13 +14,13 @@ import i2f.extension.reverse.engineer.generator.er.er1.xmlpainter.ErContext;
 import i2f.extension.reverse.engineer.generator.er.er2.drawio.DatabaseEr2DrawIoGenerator;
 import i2f.extension.velocity.VelocityGenerator;
 import i2f.resources.ResourceUtil;
-import i2f.serialize.str.xml.impl.Xml2;
 import i2f.spring.mvc.metadata.api.ApiLine;
 import i2f.spring.mvc.metadata.api.ApiMethod;
 import i2f.spring.mvc.metadata.api.ApiMethodResolver;
 import i2f.spring.mvc.metadata.module.ModuleController;
 import i2f.spring.mvc.metadata.module.ModuleResolver;
 import i2f.text.StringUtils;
+import i2f.xml.XmlUtil;
 import org.springframework.context.ApplicationContext;
 
 import java.io.IOException;
@@ -181,12 +181,12 @@ public class ReverseEngineerGenerator {
         for (ApiMethod item : apis) {
             item.refresh(false, false);
             for (ApiLine line : item.getArgs()) {
-                line.setTypeName(Xml2.toXmlString(line.getTypeName()));
-                line.setComment(Xml2.toXmlString(line.getComment()));
+                line.setTypeName(XmlUtil.escapeXml(line.getTypeName()));
+                line.setComment(XmlUtil.escapeXml(line.getComment()));
             }
             for (ApiLine line : item.getReturns()) {
-                line.setTypeName(Xml2.toXmlString(line.getTypeName()));
-                line.setComment(Xml2.toXmlString(line.getComment()));
+                line.setTypeName(XmlUtil.escapeXml(line.getTypeName()));
+                line.setComment(XmlUtil.escapeXml(line.getComment()));
             }
         }
         map.put("apis", apis);
@@ -352,14 +352,14 @@ public class ReverseEngineerGenerator {
                 List<ApiLine> args = method.getArgs();
                 for (ApiLine arg : args) {
                     arg.refresh(false, false);
-                    arg.setTypeName(Xml2.toXmlString(arg.getTypeName()));
-                    arg.setComment(Xml2.toXmlString(arg.getComment()));
+                    arg.setTypeName(XmlUtil.escapeXml(arg.getTypeName()));
+                    arg.setComment(XmlUtil.escapeXml(arg.getComment()));
                 }
                 List<ApiLine> returns = method.getReturns();
                 for (ApiLine line : returns) {
                     line.refresh(false, false);
-                    line.setTypeName(Xml2.toXmlString(line.getTypeName()));
-                    line.setComment(Xml2.toXmlString(line.getComment()));
+                    line.setTypeName(XmlUtil.escapeXml(line.getTypeName()));
+                    line.setComment(XmlUtil.escapeXml(line.getComment()));
                 }
             }
         }
