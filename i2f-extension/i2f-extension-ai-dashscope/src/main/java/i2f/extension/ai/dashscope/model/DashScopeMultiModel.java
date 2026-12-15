@@ -1,9 +1,6 @@
 package i2f.extension.ai.dashscope.model;
 
-import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalConversation;
-import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalConversationOutput;
-import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalConversationParam;
-import com.alibaba.dashscope.aigc.multimodalconversation.MultiModalConversationResult;
+import com.alibaba.dashscope.aigc.multimodalconversation.*;
 import com.alibaba.dashscope.common.Message;
 import com.alibaba.dashscope.common.MultiModalMessage;
 import com.alibaba.dashscope.common.Role;
@@ -18,6 +15,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.dashscope.impl.DashScopeAi;
 import i2f.extension.ai.dashscope.tool.DashScopeToolDefinition;
@@ -195,6 +193,14 @@ public class DashScopeMultiModel implements AiModel {
 
         AssistantMessage ret = new AssistantMessage();
         ret.setRawMessage(call);
+        ret.setUsage(new AiUsage());
+
+        MultiModalConversationUsage usage = call.getUsage();
+        if (usage != null) {
+            ret.getUsage().setInputTokens(int2long(usage.getInputTokens()));
+            ret.getUsage().setOutputTokens(int2long(usage.getOutputTokens()));
+            ret.getUsage().setTotalTokens(int2long(usage.getTotalTokens()));
+        }
 
 
         List<MultiModalConversationOutput.Choice> choices = call.getOutput().getChoices();
@@ -240,5 +246,12 @@ public class DashScopeMultiModel implements AiModel {
         }
 
         return ret;
+    }
+
+    public static Long int2long(Integer val) {
+        if (val == null) {
+            return null;
+        }
+        return (long) (int) val;
     }
 }

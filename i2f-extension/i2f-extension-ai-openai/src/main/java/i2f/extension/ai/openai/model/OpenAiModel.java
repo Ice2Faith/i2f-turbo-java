@@ -4,6 +4,7 @@ package i2f.extension.ai.openai.model;
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.models.chat.completions.*;
+import com.openai.models.completions.CompletionUsage;
 import i2f.ai.std.agent.AiAgent;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
@@ -13,6 +14,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.openai.impl.OpenAiAi;
 import i2f.extension.ai.openai.tool.OpenAiToolDefinition;
@@ -22,9 +24,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * @author Ice2Faith
@@ -186,6 +186,13 @@ public class OpenAiModel implements AiModel {
 
         AssistantMessage ret = new AssistantMessage();
         ret.setRawMessage(call);
+        ret.setUsage(new AiUsage());
+        CompletionUsage usage = call.usage().orElse(null);
+        if (usage != null) {
+            ret.getUsage().setInputTokens(usage.promptTokens());
+            ret.getUsage().setOutputTokens(usage.completionTokens());
+            ret.getUsage().setTotalTokens(usage.totalTokens());
+        }
 
         if (choices == null || choices.isEmpty()) {
             ret.setFinishReason(AssistantMessage.FinishReason.STOP);

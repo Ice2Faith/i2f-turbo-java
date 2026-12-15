@@ -1,9 +1,6 @@
 package i2f.extension.ai.dashscope.model;
 
-import com.alibaba.dashscope.aigc.generation.Generation;
-import com.alibaba.dashscope.aigc.generation.GenerationOutput;
-import com.alibaba.dashscope.aigc.generation.GenerationParam;
-import com.alibaba.dashscope.aigc.generation.GenerationResult;
+import com.alibaba.dashscope.aigc.generation.*;
 import com.alibaba.dashscope.common.Message;
 import com.alibaba.dashscope.common.Role;
 import com.alibaba.dashscope.tools.ToolCallBase;
@@ -17,6 +14,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.dashscope.impl.DashScopeAi;
 import i2f.extension.ai.dashscope.tool.DashScopeToolDefinition;
@@ -25,9 +23,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * @author Ice2Faith
@@ -174,6 +170,14 @@ public class DashScopeModel implements AiModel {
 
         AssistantMessage ret = new AssistantMessage();
         ret.setRawMessage(call);
+        ret.setUsage(new AiUsage());
+
+        GenerationUsage usage = call.getUsage();
+        if (usage != null) {
+            ret.getUsage().setInputTokens(int2long(usage.getInputTokens()));
+            ret.getUsage().setOutputTokens(int2long(usage.getOutputTokens()));
+            ret.getUsage().setTotalTokens(int2long(usage.getTotalTokens()));
+        }
 
 
         List<GenerationOutput.Choice> choices = call.getOutput().getChoices();
@@ -213,5 +217,12 @@ public class DashScopeModel implements AiModel {
         }
 
         return ret;
+    }
+
+    public static Long int2long(Integer val) {
+        if (val == null) {
+            return null;
+        }
+        return (long) (int) val;
     }
 }

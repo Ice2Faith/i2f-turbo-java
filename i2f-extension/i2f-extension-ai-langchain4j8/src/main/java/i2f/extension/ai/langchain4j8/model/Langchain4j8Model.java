@@ -6,6 +6,7 @@ import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import i2f.ai.std.agent.AiAgent;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
@@ -14,6 +15,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.langchain4j8.tool.Langchain4j8ToolDefinition;
 import i2f.extension.ai.langchain4j8.tool.Langchain4j8ToolHelper;
@@ -21,9 +23,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * @author Ice2Faith
@@ -142,6 +142,14 @@ public class Langchain4j8Model implements AiModel {
         ret.setRawMessage(message);
         ret.setFinishReason(finishReason == FinishReason.TOOL_EXECUTION ? AssistantMessage.FinishReason.TOOL_CALL : AssistantMessage.FinishReason.STOP);
         ret.setText(message.text());
+        ret.setUsage(new AiUsage());
+
+        TokenUsage usage = resp.tokenUsage();
+        if (usage != null) {
+            ret.getUsage().setInputTokens(int2long(usage.inputTokenCount()));
+            ret.getUsage().setOutputTokens(int2long(usage.outputTokenCount()));
+            ret.getUsage().setTotalTokens(int2long(usage.totalTokenCount()));
+        }
 
         List<ToolExecutionRequest> toolExecutionRequests = message.toolExecutionRequests();
         if (toolExecutionRequests != null && !toolExecutionRequests.isEmpty()) {
@@ -158,5 +166,12 @@ public class Langchain4j8Model implements AiModel {
         }
 
         return ret;
+    }
+
+    public static Long int2long(Integer val) {
+        if (val == null) {
+            return null;
+        }
+        return (long) (int) val;
     }
 }
