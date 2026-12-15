@@ -6,8 +6,8 @@ import i2f.extension.velocity.stringify.impl.ListableStringifier;
 import i2f.mixin.all.AllMixins;
 import i2f.os.OsUtil;
 import i2f.serialize.str.json.impl.Json2;
-import i2f.serialize.str.xml.impl.Xml2;
 import i2f.typeof.TypeOf;
+import i2f.xml.XmlUtil;
 
 import java.io.IOException;
 import java.lang.reflect.Array;
@@ -178,7 +178,7 @@ public class GeneratorTool implements AllMixins {
     }
 
     public String toXmlString(Object obj) {
-        return Xml2.toXmlString(str(obj));
+        return XmlUtil.escapeXml(str(obj));
     }
 
     public String toJsonString(Object obj) {
