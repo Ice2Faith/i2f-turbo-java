@@ -40,6 +40,12 @@ java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar structure
 # 非交互回归：固定 sessionId 的结构化完成后序列化/加载（DefaultHitlAgentSessionStore）
 java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
 
+# 图形化交互验证（Swing GUI 验证台，事件流/工具审批/总结恢复/结构化输出/会话保存加载）
+java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar gui
+
+# 也可直接通过主类启动 GUI
+java -cp i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar i2f.ai.std.agent.hitl.test.gui.HitlGuiApp
+
 # 原始交互演示（控制台/弹窗）
 java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
 ```
@@ -68,6 +74,14 @@ java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
 - `TestAgent`：自 `i2f-ai-std` 的 `TestAgent.java.demo` 迁移的交互演示。
 - `HitlTestLog`：标准输出双写、按日分片日志文件与事件标准输出统一格式实现。
 - `DateVo`：结构化输出示例模型。
+- `gui` 包（Swing GUI 验证台）：
+  - `HitlGuiApp`：GUI 启动入口（`java -jar ... gui` 或直接运行主类）。
+  - `HitlGuiFrame`：主窗口，覆盖新建会话、多轮对话/运行中插话、实时事件流、工具审批面板、
+    summary_done 手动恢复、结构化结果展示、会话保存/加载（统一使用 `DefaultHitlAgentSessionStore`）与诊断信息。
+  - `SessionConfigPanel`：系统提示词、审批策略（默认 / FullAccess / 全部需审批）、结构化输出与请求载荷回显配置。
+  - `ApprovalPanel`：工具调用逐项批准/拒绝与拒绝原因回填。
+  - `EventStreamPanel` / `ChatTranscriptPanel` / `GuiRenderUtil`：事件流、对话记录与格式化展示组件。
+  - `GuiHitlAgentFactory`：复用 `TestAgent#createAgent()` 完成模型/工具/RAG/技能装配。
 
 ## 已执行验证（2026-12-14）
 

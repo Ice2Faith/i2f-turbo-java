@@ -7,6 +7,7 @@ import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.HitlRequest;
 import i2f.ai.std.agent.hitl.HitlStructureResult;
 import i2f.ai.std.agent.hitl.store.DefaultHitlAgentSessionStore;
+import i2f.ai.std.agent.hitl.test.gui.HitlGuiApp;
 import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
 
 import java.io.File;
@@ -19,6 +20,7 @@ import java.io.File;
  *     <li>java -jar i2f-tools-hitl-test.jar chat：基础多轮对话 + 自动工具调用（DatetimeTools）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar structure：结构化输出（DateVo）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar persist：固定 sessionId 的结构化完成后序列化/加载回归</li>
+ *     <li>java -jar i2f-tools-hitl-test.jar gui：启动 Swing GUI 验证台</li>
  * </ul>
  * 依赖环境变量：DASHSCOPE_OPENAI_URL、DASHSCOPE_API_KEY
  */
@@ -31,6 +33,11 @@ public class HitlSmokeTest {
 
     public static void main(String[] args) {
         String mode = (args != null && args.length > 0) ? args[0] : "chat";
+        if ("gui".equals(mode)) {
+            // GUI 模式由 HitlGuiApp 自行初始化日志并保持窗口事件循环
+            HitlGuiApp.main(args);
+            return;
+        }
         HitlTestLog.init(mode);
         try {
             TestAgent bean = new TestAgent();
