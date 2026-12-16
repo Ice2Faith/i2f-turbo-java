@@ -58,53 +58,56 @@ public class HttpOpenAiStreamAiModel implements StreamAiModel {
                 return;
             }
             OpenAiCompletionChunkRespDto dto = ref.get();
+
             AssistantMessageChunk chunk = new AssistantMessageChunk();
 
+            chunk.setToolCallRequestList(null);
+            chunk.setUsage(new AiUsage());
+
             List<OpenAiCompletionChoiceChunk> choices = dto.getChoices();
-            if (choices == null || choices.isEmpty()) {
-                return;
-            }
-            OpenAiCompletionChoiceChunk choice = choices.get(0);
-            for (OpenAiCompletionChoiceChunk item : choices) {
-                if (item.getIndex() == 0) {
-                    choice = item;
-                    break;
+            if (choices != null && !choices.isEmpty()) {
+                OpenAiCompletionChoiceChunk choice = choices.get(0);
+                for (OpenAiCompletionChoiceChunk item : choices) {
+                    if (item.getIndex() == 0) {
+                        choice = item;
+                        break;
+                    }
+                }
+
+                OpenAiAssistantMessageRespDto delta = choice.getDelta();
+
+                chunk.setText(delta.getContent());
+                chunk.setThinking(delta.getReasoning_content());
+                chunk.setFinishReason(choice.getFinish_reason());
+
+                List<OpenAiToolCall> toolCalls = delta.getTool_calls();
+                if (toolCalls != null && !toolCalls.isEmpty()) {
+                    for (OpenAiToolCall call : toolCalls) {
+                        ToolCallRequestChunk item = new ToolCallRequestChunk();
+                        item.setIndex(call.getIndex());
+                        item.setId(call.getId());
+
+                        OpenAiToolCallFunction func = call.getFunction();
+
+                        if (func != null) {
+                            item.setName(func.getName());
+                            item.setArguments(func.getArguments());
+                        }
+
+                        if (chunk.getToolCallRequestList() == null) {
+                            chunk.setToolCallRequestList(new ArrayList<>());
+                        }
+                        chunk.getToolCallRequestList().add(item);
+                    }
                 }
             }
 
-            OpenAiAssistantMessageRespDto delta = choice.getDelta();
 
-            chunk.setText(delta.getContent());
-            chunk.setThinking(delta.getReasoning_content());
-            chunk.setFinishReason(choice.getFinish_reason());
-            chunk.setToolCallRequestList(null);
-            chunk.setUsage(new AiUsage());
 
             if (dto.getUsage() != null) {
                 chunk.getUsage().setInputTokens(dto.getUsage().getPrompt_tokens());
                 chunk.getUsage().setOutputTokens(dto.getUsage().getCompletion_tokens());
                 chunk.getUsage().setTotalTokens(dto.getUsage().getTotal_tokens());
-            }
-
-            List<OpenAiToolCall> toolCalls = delta.getTool_calls();
-            if (toolCalls != null && !toolCalls.isEmpty()) {
-                for (OpenAiToolCall call : toolCalls) {
-                    ToolCallRequestChunk item = new ToolCallRequestChunk();
-                    item.setIndex(call.getIndex());
-                    item.setId(call.getId());
-
-                    OpenAiToolCallFunction func = call.getFunction();
-
-                    if (func != null) {
-                        item.setName(func.getName());
-                        item.setArguments(func.getArguments());
-                    }
-
-                    if (chunk.getToolCallRequestList() == null) {
-                        chunk.setToolCallRequestList(new ArrayList<>());
-                    }
-                    chunk.getToolCallRequestList().add(item);
-                }
             }
 
             consumer.accept(Reference.of(chunk));
