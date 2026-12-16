@@ -128,7 +128,7 @@ CsvUtils.objectToCsv = function (obj, headList) {
  * @param headList { [{prop:string,label: string|null|undefined}] }
  */
 CsvUtils.downloadCsv = function (obj, fileName = "data.csv", headList) {
-    const csv = CsvUtils.jsonArrayToCsv(obj);
+    const csv = CsvUtils.objectToCsv(obj, headList);
     if (!csv) {
         return;
     }
