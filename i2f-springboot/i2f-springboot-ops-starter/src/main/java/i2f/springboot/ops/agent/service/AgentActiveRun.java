@@ -1,0 +1,237 @@
+package i2f.springboot.ops.agent.service;
+
+import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
+import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.springboot.ops.agent.data.AgentOperateDto;
+import i2f.springboot.ops.agent.support.SseSecureWriter;
+import i2f.springboot.ops.openai.async.AsyncTaskMessage;
+import i2f.springboot.ops.openai.data.OpenAiMessageVo;
+import i2f.springboot.ops.openai.data.message.OpsOpenAiConsts;
+import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
+import lombok.Getter;
+
+import javax.servlet.http.HttpServletRequest;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * 单次请求运行期临时上下文
+ * <p>
+ * 每 /stream 请求创建一个实例，持有本次请求的临时 HitlAgent / Session / SSE 写出器，
+ * 以及跨事件/工具线程共享的请求级扩展状态。请求结束即丢弃，不做跨请求持久化。
+ * 仅在该运行驱动期间登记到 {@link AgentActiveRunRegistry}，用于支持 /interject、/cancel。
+ *
+ * @author Ice2Faith
+ * @date 2026/12/16
+ * @desc 单次请求运行期上下文
+ */
+@Getter
+public class AgentActiveRun {
+
+    /**
+     * 前端会话标识（用于运行中插话、取消定位）
+     */
+    private final String sessionId;
+
+    /**
+     * 本次请求参数
+     */
+    private final AgentOperateDto req;
+
+    /**
+     * 本次请求临时构建的 HitlAgent
+     */
+    private final HitlAgent agent;
+
+    /**
+     * 本次请求临时会话
+     */
+    private final HitlAgentSession session;
+
+    /**
+     * SSE 安全写出器
+     */
+    private final SseSecureWriter writer;
+
+    /**
+     * 原始 HTTP 请求（用于工具上下文注入）
+     */
+    private final HttpServletRequest httpRequest;
+
+    /**
+     * 本次请求是否携带（或工具回传）附件
+     */
+    private final AtomicBoolean hasAttachFiles = new AtomicBoolean(false);
+
+    /**
+     * 工具返回的附件消息（原始 FileAttachMessage，便于区分 sendToLlm）
+     */
+    private final CopyOnWriteArrayList<TmpFileTools.FileAttachMessage> toolFileMessages = new CopyOnWriteArrayList<>();
+
+    /**
+     * 工具返回的异步任务消息
+     */
+    private final CopyOnWriteArrayList<AsyncTaskMessage> asyncTaskMessages = new CopyOnWriteArrayList<>();
+
+    /**
+     * 会话记录映射（与工具上下文共享同一实例，工具修改会直接反映）
+     */
+    private final Map<String, String> sessionRecordsMap;
+
+    /**
+     * 回收引用映射（与 session.recycleMap 共享同一实例）
+     */
+    private final Map<String, String> recycleMap;
+
+    /**
+     * 插话消息与原始前端消息 VO 的映射（按对象身份匹配，用于 ECHO_INTERJECT 回显原始内容）
+     */
+    private final Map<HitlMessage, OpenAiMessageVo> interjectMessageMap =
+            Collections.synchronizedMap(new IdentityHashMap<>());
+
+    /**
+     * 本次请求的驱动线程（用于 /cancel 中断）
+     */
+    private volatile Thread driverThread;
+
+    /**
+     * 运行标记
+     */
+    private volatile boolean running = false;
+
+    /**
+     * 请求开始时间（毫秒）
+     */
+    private final long startTime = System.currentTimeMillis();
+
+    public AgentActiveRun(String sessionId,
+                          AgentOperateDto req,
+                          HitlAgent agent,
+                          HitlAgentSession session,
+                          SseSecureWriter writer,
+                          HttpServletRequest httpRequest,
+                          Map<String, String> sessionRecordsMap,
+                          Map<String, String> recycleMap) {
+        this.sessionId = sessionId;
+        this.req = req;
+        this.agent = agent;
+        this.session = session;
+        this.writer = writer;
+        this.httpRequest = httpRequest;
+        this.sessionRecordsMap = sessionRecordsMap;
+        this.recycleMap = recycleMap;
+    }
+
+    public boolean isSummaryHistoryAction() {
+        return req != null && OpsOpenAiConsts.ACTION_SUMMARY_HISTORY.equals(req.getAction());
+    }
+
+    /**
+     * 登记插话消息与前端原始 VO 的映射（对象身份匹配）
+     */
+    public void registerInterjectMessage(HitlMessage msg, OpenAiMessageVo vo) {
+        if (msg == null || vo == null) {
+            return;
+        }
+        interjectMessageMap.put(msg, vo);
+    }
+
+    /**
+     * 根据基座回显的 HitlMessage 找回前端原始 VO
+     */
+    public OpenAiMessageVo findInterjectMessageVo(HitlMessage msg) {
+        if (msg == null) {
+            return null;
+        }
+        return interjectMessageMap.get(msg);
+    }
+
+    public void setDriverThread(Thread driverThread) {
+        this.driverThread = driverThread;
+    }
+
+    /**
+     * 中断驱动线程
+     *
+     * @return true 表示已发起中断
+     */
+    public boolean interruptDriver() {
+        Thread thread = this.driverThread;
+        if (thread == null) {
+            return false;
+        }
+        thread.interrupt();
+        return true;
+    }
+
+    public boolean isRunning() {
+        return running;
+    }
+
+    public void markRunning() {
+        this.running = true;
+    }
+
+    public void markFinished() {
+        this.running = false;
+    }
+
+    /**
+     * 收集工具返回附件中的 LLM 侧附件（sendToLlm=true）
+     */
+    public List<TmpFileTools.UploadTmpFileMetadata> collectSendToLlmAttachFiles() {
+        List<TmpFileTools.UploadTmpFileMetadata> ret = new java.util.ArrayList<>();
+        for (TmpFileTools.FileAttachMessage item : toolFileMessages) {
+            if (item == null || !item.isSendToLlm()) {
+                continue;
+            }
+            if (item.getFiles() != null) {
+                ret.addAll(item.getFiles());
+            }
+        }
+        return ret;
+    }
+
+    /**
+     * 收集工具返回附件中的用户侧附件（sendToLlm=false）
+     */
+    public List<TmpFileTools.UploadTmpFileMetadata> collectSendToUserAttachFiles() {
+        List<TmpFileTools.UploadTmpFileMetadata> ret = new java.util.ArrayList<>();
+        for (TmpFileTools.FileAttachMessage item : toolFileMessages) {
+            if (item == null || item.isSendToLlm()) {
+                continue;
+            }
+            if (item.getFiles() != null) {
+                ret.addAll(item.getFiles());
+            }
+        }
+        return ret;
+    }
+
+    /**
+     * 合并所有异步任务项
+     */
+    public List<i2f.springboot.ops.openai.async.AsyncTaskItem> collectAsyncTasks() {
+        List<i2f.springboot.ops.openai.async.AsyncTaskItem> ret = new java.util.ArrayList<>();
+        for (AsyncTaskMessage item : asyncTaskMessages) {
+            if (item == null || item.getList() == null) {
+                continue;
+            }
+            ret.addAll(item.getList());
+        }
+        return ret;
+    }
+
+    /**
+     * 清理工具返回附件与异步任务的收集容器（LLM 附件已被消费后调用）
+     */
+    public void clearCollectedToolMessages() {
+        toolFileMessages.clear();
+        asyncTaskMessages.clear();
+    }
+}
