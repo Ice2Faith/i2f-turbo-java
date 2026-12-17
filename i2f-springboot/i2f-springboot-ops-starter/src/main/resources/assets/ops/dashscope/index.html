@@ -19,7 +19,7 @@
 
     <script src="../lib/axios/axios-1.1.3.min.js"></script>
     <script src="../lib/axios/qs.js"></script>
-    <script src="../common/js/AxiosMixedPath.js"></script>
+    <script src="../common/js/OpsSecureRouter.js"></script>
 </head>
 <body>
 <div id="app">
@@ -233,7 +233,7 @@
         mixedRelativePath: '../'
     }
     let request = axios.create(defaultConfig)
-    request.interceptors.request.use(AxiosMixedPath.opsRequestInterceptor);
+    request.interceptors.request.use(OpsSecureRouter.opsRequestInterceptor);
     window.app.$axios = request
     window.app.$mount('#app')
 </script>

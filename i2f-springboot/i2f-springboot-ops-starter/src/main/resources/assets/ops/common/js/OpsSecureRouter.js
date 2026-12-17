@@ -1,9 +1,9 @@
 /**
  *
- * @constructor {AxiosMixedPath}
- * @type {AxiosMixedPath}
+ * @constructor {OpsSecureRouter}
+ * @type {OpsSecureRouter}
  */
-function AxiosMixedPath() {
+function OpsSecureRouter() {
 
 }
 
@@ -13,7 +13,7 @@ function AxiosMixedPath() {
  * @param {string} b64 - btoa() 返回的标准 Base64 字符串
  * @returns {string} URL-safe Base64 字符串
  */
-AxiosMixedPath.toUrlSafeBase64 = function (b64) {
+OpsSecureRouter.toUrlSafeBase64 = function (b64) {
     if (!b64) {
         return b64;
     }
@@ -27,7 +27,7 @@ AxiosMixedPath.toUrlSafeBase64 = function (b64) {
  * 逆向：URL-safe Base64 -> 标准 Base64
  * 补回 '=' 填充，'-' -> '+'，'_' -> '/'
  */
-AxiosMixedPath.fromUrlSafeBase64 = function (urlSafe) {
+OpsSecureRouter.fromUrlSafeBase64 = function (urlSafe) {
     if (!urlSafe) {
         return urlSafe;
     }
@@ -46,18 +46,18 @@ AxiosMixedPath.fromUrlSafeBase64 = function (urlSafe) {
     return b64;
 }
 
-AxiosMixedPath.encodeBase64Url = function (str) {
+OpsSecureRouter.encodeBase64Url = function (str) {
     if (!str) {
         return str;
     }
-    return AxiosMixedPath.toUrlSafeBase64(btoa(str))
+    return OpsSecureRouter.toUrlSafeBase64(btoa(str))
 }
 
-AxiosMixedPath.decodeBase64Url = function (str) {
+OpsSecureRouter.decodeBase64Url = function (str) {
     if (!str) {
         return str;
     }
-    return atob(AxiosMixedPath.fromUrlSafeBase64(str))
+    return atob(OpsSecureRouter.fromUrlSafeBase64(str))
 }
 
 
@@ -67,7 +67,7 @@ AxiosMixedPath.decodeBase64Url = function (str) {
  * @param salt {string}
  * @returns {string}
  */
-AxiosMixedPath.mix_encode = function (str, salt) {
+OpsSecureRouter.mix_encode = function (str, salt) {
     if (!str || !salt) {
         return str;
     }
@@ -87,7 +87,7 @@ AxiosMixedPath.mix_encode = function (str, salt) {
  * @param str {string}
  * @returns {string}
  */
-AxiosMixedPath.mix_decode = function (str) {
+OpsSecureRouter.mix_decode = function (str) {
     if (!str) {
         return str;
     }
@@ -104,7 +104,7 @@ AxiosMixedPath.mix_decode = function (str) {
  * @param config {{url: string, baseURL: string}}
  * @returns {string}
  */
-AxiosMixedPath.resolveFullUrl = function (config) {
+OpsSecureRouter.resolveFullUrl = function (config) {
     const {url = '', baseURL} = config;
     if (/^[a-z][a-z\d+\-.]*:\/\//i.test(url)) {
         return url;
@@ -125,7 +125,7 @@ AxiosMixedPath.resolveFullUrl = function (config) {
  * @param config { {mixedRelativePath:string, url: string, baseURL: string}}
  * @returns {*}
  */
-AxiosMixedPath.opsRequestInterceptor = function (config) {
+OpsSecureRouter.opsRequestInterceptor = function (config) {
     let mixedRelativePath = config.mixedRelativePath || './';
 
     if (!window.location.pathname.endsWith('/')) {
@@ -133,7 +133,7 @@ AxiosMixedPath.opsRequestInterceptor = function (config) {
     }
     mixedRelativePath = mixedRelativePath.replace('//', '/')
 
-    const baseUrlObj = new URL(AxiosMixedPath.resolveFullUrl({
+    const baseUrlObj = new URL(OpsSecureRouter.resolveFullUrl({
         url: mixedRelativePath,
         baseURL: window.location.href
     }))
@@ -143,7 +143,7 @@ AxiosMixedPath.opsRequestInterceptor = function (config) {
     }
     const basePathName = decodeURIComponent(baseUrlObj.pathname);
 
-    const urlObj = new URL(AxiosMixedPath.resolveFullUrl({
+    const urlObj = new URL(OpsSecureRouter.resolveFullUrl({
         url: config.url,
         baseURL: config.href,
     }));
@@ -152,7 +152,7 @@ AxiosMixedPath.opsRequestInterceptor = function (config) {
     const realPath = decodedPathname.substring(basePathName.length - 1);    // 如 /app/list
 
     let text = Math.random().toString(16).substring(2);
-    let encodeRealPath = AxiosMixedPath.encodeBase64Url(AxiosMixedPath.mix_encode(realPath, text))
+    let encodeRealPath = OpsSecureRouter.encodeBase64Url(OpsSecureRouter.mix_encode(realPath, text))
     urlObj.pathname = `${basePathName}/api/${encodeRealPath}`; // search/hash 自动保留
     urlObj.pathname = urlObj.pathname.replace("//", '/')
     config.url = urlObj.href;

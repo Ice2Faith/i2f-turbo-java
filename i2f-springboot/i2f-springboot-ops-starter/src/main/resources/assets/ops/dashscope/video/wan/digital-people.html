@@ -28,7 +28,7 @@
     <script src="../../../common/OpsSecureDto.js"></script>
     <script src="../../../common/OpsSecureHelper.js"></script>
     <script src="../../../common/OpsSecureTransfer.js"></script>
-    <script src="../../../common/js/AxiosMixedPath.js"></script>
+    <script src="../../../common/js/OpsSecureRouter.js"></script>
     <script src="../../../lib/crypto-js-4.2.0/crypto-js.min.js"></script>
 </head>
 <body>
@@ -756,7 +756,7 @@
         mixedRelativePath: '../../../'
     };
     let request = axios.create(defaultConfig);
-    request.interceptors.request.use(AxiosMixedPath.opsRequestInterceptor);
+    request.interceptors.request.use(OpsSecureRouter.opsRequestInterceptor);
     window.app.$axios = request;
     window.app.$mount('#app');
 </script>
