@@ -29,6 +29,7 @@
     <script src="../common/OpsSecureDto.js"></script>
     <script src="../common/OpsSecureHelper.js"></script>
     <script src="../common/OpsSecureTransfer.js"></script>
+    <script src="../common/js/AxiosMixedPath.js"></script>
 
     <script src="./js/transfer-mixins.js"></script>
     <script src="./js/store-data-mixins.js"></script>
@@ -5069,9 +5070,11 @@
     let defaultConfig = {
         baseURL: './',
         timeout: 10 * 60 * 1000,
-        responseType: 'json'
+        responseType: 'json',
+        mixedRelativePath: '../'
     };
     let request = axios.create(defaultConfig);
+    request.interceptors.request.use(AxiosMixedPath.opsRequestInterceptor);
     window.app.$axios = request;
     window.app.$tts = new TextToSpeech();
     window.app.$responsing = false;

@@ -72,6 +72,8 @@ i2f:
         enable: true
       dashscope:
         enable: true
+      agent:
+        enable: true
       secure:
     #         cert:
 

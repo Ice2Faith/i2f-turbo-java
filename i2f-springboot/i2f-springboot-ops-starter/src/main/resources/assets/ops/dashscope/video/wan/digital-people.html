@@ -10,7 +10,7 @@
     <title>Ops - 数字人视频</title>
     <link rel="icon" type="image/png" href="../../../favicon.png">
     <script src="../../../lib/vue/vue-2.js"></script>
-    <script src="../../common/js/IpUtils.js"></script>
+    <script src="../../../common/js/IpUtils.js"></script>
     <script src="../../../lib/moment/moment-2.24.0.js"></script>
     <script src="../../../lib/element-ui/element-ui-2.15.10.js"></script>
     <link rel="stylesheet" href="../../../lib/element-ui/element-ui-2.15.10.css"/>
@@ -28,6 +28,7 @@
     <script src="../../../common/OpsSecureDto.js"></script>
     <script src="../../../common/OpsSecureHelper.js"></script>
     <script src="../../../common/OpsSecureTransfer.js"></script>
+    <script src="../../../common/js/AxiosMixedPath.js"></script>
     <script src="../../../lib/crypto-js-4.2.0/crypto-js.min.js"></script>
 </head>
 <body>
@@ -751,9 +752,11 @@
     let defaultConfig = {
         baseURL: './',
         timeout: 10 * 60 * 1000,
-        responseType: 'json'
+        responseType: 'json',
+        mixedRelativePath: '../../../'
     };
     let request = axios.create(defaultConfig);
+    request.interceptors.request.use(AxiosMixedPath.opsRequestInterceptor);
     window.app.$axios = request;
     window.app.$mount('#app');
 </script>

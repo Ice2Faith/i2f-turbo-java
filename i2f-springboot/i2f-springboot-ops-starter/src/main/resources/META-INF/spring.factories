@@ -1,6 +1,7 @@
 org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
     i2f.springboot.ops.app.util.SpringHolder,\
     i2f.springboot.ops.common.limit.OpsLimitedAutoConfiguration,\
+    i2f.springboot.ops.common.mixed.OpsMixedUrlPathAutoConfiguration,\
     i2f.springboot.ops.common.OpsStaticResourceConfiguration,\
     i2f.springboot.ops.home.OpsHomeController,\
     i2f.springboot.ops.common.OpsSecureTransfer,\
@@ -83,5 +84,8 @@ org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
     i2f.springboot.ops.dashscope.tool.DashScopeVideoPixVerseText2VideoTools,\
     i2f.springboot.ops.dashscope.tool.DashScopeVideoViduText2VideoTools,\
     i2f.springboot.ops.dashscope.tool.DashScopeQwenTtsTools,\
-    i2f.springboot.ops.dashscope.tool.DashScopeOpsMcpServerAdditionalToolProvider
+    i2f.springboot.ops.dashscope.tool.DashScopeOpsMcpServerAdditionalToolProvider,\
+    i2f.springboot.ops.agent.service.AgentChatService,\
+    i2f.springboot.ops.agent.controller.AgentTtsOpsController,\
+    i2f.springboot.ops.agent.controller.AgentOpsController
 

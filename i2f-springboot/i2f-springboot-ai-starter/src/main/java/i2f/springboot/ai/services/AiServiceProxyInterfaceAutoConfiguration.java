@@ -95,12 +95,30 @@ public class AiServiceProxyInterfaceAutoConfiguration
                     resources.addAll(Arrays.asList(arr));
                 }
             }
+            ClassLoader loader = Thread.currentThread().getContextClassLoader();
             MetadataReaderFactory readerFactory = new CachingMetadataReaderFactory(resolver);
             for (Resource resource : resources) {
                 MetadataReader reader = readerFactory.getMetadataReader(resource);
                 ClassMetadata classMetadata = reader.getClassMetadata();
                 String className = classMetadata.getClassName();
-                Class<?> clazz = Class.forName(className);
+                Class<?> clazz = null;
+                if (clazz == null) {
+                    try {
+                        clazz = loader.loadClass(className);
+                    } catch (Throwable e) {
+                        // ignore, because NoClassDefFoundError or other error
+                    }
+                }
+                if (clazz == null) {
+                    try {
+                        clazz = Class.forName(className);
+                    } catch (Throwable e) {
+                        // ignore, because NoClassDefFoundError or other error
+                    }
+                }
+                if (clazz == null) {
+                    continue;
+                }
                 if (!clazz.isInterface()) {
                     continue;
                 }
