@@ -3988,7 +3988,12 @@
                     window['_abort_'+options.sessionId] = abortController;
                     session.abortController = abortController
 
-                    await sse('./stream',
+                    let conf = AxiosMixedPath.opsRequestInterceptor({
+                        url: './stream',
+                        baseURL: './',
+                        mixedRelativePath: '../'
+                    })
+                    await sse(conf.url,
                         {
                             method: 'POST',
                             headers: {

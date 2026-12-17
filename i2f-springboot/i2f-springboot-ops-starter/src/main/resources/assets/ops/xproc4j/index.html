@@ -1631,7 +1631,12 @@
                             }
 
                             let _this=this
-                            sse(url,{
+                            let conf = AxiosMixedPath.opsRequestInterceptor({
+                                url: url,
+                                baseURL: './',
+                                mixedRelativePath: '../'
+                            })
+                            sse(conf.url, {
                                 method: 'POST',
                                 body: this.transferSend(req)
                             },(data)=>{
