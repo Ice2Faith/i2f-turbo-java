@@ -1,6 +1,5 @@
 package i2f.springboot.ops.common.mixed;
 
-import i2f.sm.crypto.util.HexUtils;
 import i2f.springboot.ops.common.OpsConsts;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -12,6 +11,8 @@ import javax.servlet.ServletException;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 /**
  * @author Ice2Faith
@@ -59,7 +60,9 @@ public class MixedDecodeUrlPathFilter extends OncePerRequestFilter {
             String hex = pathWithinApp.substring(apiPrefix.length());
             // 注意：这里使用 URLDecoder 还是自定义 hex 解码，取决于你的编码规则
             // 示例使用简单 hex 解码：每两位 hex 字符 → 一个字节
-            String decodedPath = decodeHex(hex);
+            String mixedText = new String(Base64.getUrlDecoder().decode(hex), StandardCharsets.UTF_8);
+            String decodedPath = mix_decode(mixedText);
+
 
             // 构造目标路径：/xps + decodedPath（例如 /xps/app/list）
             String targetPath = combinePath(basePath, decodedPath);
@@ -93,9 +96,33 @@ public class MixedDecodeUrlPathFilter extends OncePerRequestFilter {
 
     }
 
-    public String decodeHex(String hex) {
-        String str = new String(HexUtils.hexToArray(hex));
-        String[] arr = str.split(":", 3);
-        return arr[1];
+    public String mix_encode(String str, String salt) {
+        if (str == null || str.isEmpty() || salt == null || salt.isEmpty()) {
+            return str;
+        }
+        StringBuilder ret = new StringBuilder();
+        int j = 0;
+        for (int i = 0; i < str.length(); i++) {
+            ret.append(salt.charAt(j));
+            ret.append(str.charAt(i));
+            j = (j + 1) % salt.length();
+        }
+        ret.append(salt.charAt(j));
+        return ret.toString();
+    }
+
+    /**
+     * @param str {string}
+     * @returns {string}
+     */
+    public String mix_decode(String str) {
+        if (str == null || str.isEmpty()) {
+            return str;
+        }
+        StringBuilder ret = new StringBuilder();
+        for (int i = 1; i < str.length() - 1; i += 2) {
+            ret.append(str.charAt(i));
+        }
+        return ret.toString();
     }
 }
