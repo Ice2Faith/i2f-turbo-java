@@ -1,6 +1,5 @@
 package i2f.springboot.ops.agent.data;
 
-import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.NoArgsConstructor;
@@ -8,7 +7,7 @@ import lombok.NoArgsConstructor;
 import java.util.List;
 
 /**
- * Agent 操作请求参数（继承 OpenAiOperateDto，保持前端协议字段一致）
+ * Agent 操作请求参数（继承基座语义的 AiOperateDto）
  * <p>
  * 扩展字段：
  * <ul>
@@ -25,7 +24,7 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 @EqualsAndHashCode(callSuper = true)
-public class AgentOperateDto extends OpenAiOperateDto {
+public class AgentOperateDto extends AiOperateDto {
 
     /**
      * 前端会话标识（用于 /interject、/cancel 定位运行中的临时 ActiveRun）

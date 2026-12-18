@@ -2,7 +2,6 @@ package i2f.springboot.ops.dashscope.tool;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
-import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.annotations.Tool;
 import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
@@ -14,7 +13,6 @@ import i2f.springboot.ops.dashscope.controller.DashScopeOpsTmpFileController;
 import i2f.springboot.ops.dashscope.data.DashScopeImageWanText2ImageOperateDto;
 import i2f.springboot.ops.dashscope.data.DashScopeMeta;
 import i2f.springboot.ops.dashscope.data.DashScopeUploadOperateDto;
-import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
 import i2f.springboot.ops.openai.util.OpenAiOptionsUtil;
@@ -98,8 +96,7 @@ public class DashScopeImageWanText2ImageTools {
         if (modelName == null || modelName.isEmpty()) {
             modelName = DEFAULT_MODEL;
         }
-        OpenAiOperateDto req = ToolCallContextHolder.get("req");
-        OpenAiOpsProperties.OpenAiOptions endpoint = OpenAiOptionsUtil.getOrDefaultDashScopeEndpoint(req, openAiOpsProperties);
+        OpenAiOpsProperties.OpenAiOptions endpoint = OpenAiOptionsUtil.getOrDefaultDashScopeEndpoint(OpenAiOptionsUtil.extractRequestAiOptions(), openAiOpsProperties);
         if (endpoint == null || !endpoint.isEnable()) {
             throw new IllegalStateException("not dashscope openai endpoint config!");
         }

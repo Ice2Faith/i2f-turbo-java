@@ -1,16 +1,16 @@
 package i2f.springboot.ops.agent.support;
 
-import i2f.ai.rest.openai.model.data.OpenAiSystemMessage;
-import i2f.ai.rest.openai.model.data.OpenAiUserMessage;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
+import i2f.ai.std.model.message.impl.SystemMessage;
+import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
+import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.service.AgentActiveRun;
 import i2f.springboot.ops.openai.async.AsyncTaskItem;
 import i2f.springboot.ops.openai.controller.HttpServletToolContextUtil;
-import i2f.springboot.ops.openai.data.OpenAiMessageVo;
 import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
 
@@ -114,27 +114,27 @@ public class AgentToolContextAdapter {
         if (req == null || !req.isEnableTruth()) {
             return;
         }
-        OpenAiMessageVo vo = new OpenAiMessageVo();
+        AiMessageVo vo = new AiMessageVo();
         vo.setType(AgentEventTypes.ECHO_TRUTH_SYNC);
-        vo.setEcho_truth_sync(new OpenAiSystemMessage(req.getTruthContent()));
+        vo.setEcho_truth_sync(new SystemMessage(req.getTruthContent()));
         writer.sendObject(vo, AgentEventTypes.ECHO_TRUTH_SYNC);
     }
 
     protected static void echoToolAttachFiles(AgentActiveRun run, SseSecureWriter writer) {
         List<TmpFileTools.UploadTmpFileMetadata> sendToUser = run.collectSendToUserAttachFiles();
         if (!sendToUser.isEmpty()) {
-            OpenAiMessageVo vo = new OpenAiMessageVo();
+            AiMessageVo vo = new AiMessageVo();
             vo.setType(AgentEventTypes.ECHO_ATTACH_FILES);
-            vo.setEcho_attach_files(new OpenAiSystemMessage(TOOL_RESPONSE_FILES_PROMPT));
+            vo.setEcho_attach_files(new SystemMessage(TOOL_RESPONSE_FILES_PROMPT));
             vo.setAttachFiles(sendToUser);
             writer.sendObject(vo, AgentEventTypes.ECHO_ATTACH_FILES);
         }
 
         List<TmpFileTools.UploadTmpFileMetadata> sendToLlm = run.collectSendToLlmAttachFiles();
         if (!sendToLlm.isEmpty()) {
-            OpenAiMessageVo vo = new OpenAiMessageVo();
+            AiMessageVo vo = new AiMessageVo();
             vo.setType(AgentEventTypes.USER);
-            vo.setUser(new OpenAiUserMessage(TOOL_RETURNS_FILE_CONTENT));
+            vo.setUser(new UserMessage(TOOL_RETURNS_FILE_CONTENT));
             vo.setAttachFiles(sendToLlm);
             writer.sendObject(vo, AgentEventTypes.USER);
         }
@@ -145,9 +145,9 @@ public class AgentToolContextAdapter {
         if (asyncTasks.isEmpty()) {
             return;
         }
-        OpenAiMessageVo vo = new OpenAiMessageVo();
+        AiMessageVo vo = new AiMessageVo();
         vo.setType(AgentEventTypes.ECHO_ASYNC_TASKS);
-        vo.setEcho_async_tasks(new OpenAiSystemMessage(TOOL_RESPONSE_ASYNC_TASKS_PROMPT));
+        vo.setEcho_async_tasks(new SystemMessage(TOOL_RESPONSE_ASYNC_TASKS_PROMPT));
         vo.setAsyncTasks(asyncTasks);
         writer.sendObject(vo, AgentEventTypes.ECHO_ASYNC_TASKS);
     }

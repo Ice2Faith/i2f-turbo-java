@@ -1,9 +1,6 @@
 package i2f.springboot.ops.agent.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import i2f.ai.rest.openai.model.data.*;
-import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChoiceChunk;
-import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
@@ -13,16 +10,13 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
-import i2f.ai.std.model.message.usage.AiUsage;
-import i2f.ai.std.model.stream.data.AssistantMessageChunk;
-import i2f.ai.std.model.stream.data.ToolCallRequestChunk;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.image.common.ImageCompressor;
-import i2f.springboot.ops.openai.data.OpenAiMessageVo;
-import i2f.springboot.ops.openai.data.OpenAiOperateDto;
-import i2f.springboot.ops.openai.data.OpenAiToolDefinitionDto;
+import i2f.springboot.ops.agent.data.AiMessageVo;
+import i2f.springboot.ops.agent.data.AiOperateDto;
+import i2f.springboot.ops.agent.data.AiToolDefinitionDto;
 import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
 import lombok.extern.slf4j.Slf4j;
@@ -32,12 +26,12 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 消息与数据转换器
+ * 消息与数据转换器（基座消息语义）
  * <p>
- * 前端 OpenAI 兼容结构 <-> 基座 Hitl/消息模型的双向转换：
+ * 前端消息载体 {@link AiMessageVo} 内部直接承载基座 {@code AiMessage} 子类：
  * <ul>
- *     <li>入参：{@link OpenAiMessageVo} → {@link HitlMessage}（含 user 附件处理与视觉图片内嵌）</li>
- *     <li>出参：基座流式分片/完整消息 → OpenAI 兼容 chunk/消息/usage/tool_calls/tool 定义</li>
+ *     <li>入参：{@link AiMessageVo} → {@link HitlMessage}（含 user 附件处理与视觉图片内嵌）</li>
+ *     <li>出参：基座工具定义/请求载荷的回显转换</li>
  * </ul>
  *
  * @author Ice2Faith
@@ -47,8 +41,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public class AgentMessageConverter {
 
-    protected static final String CHUNK_ID = "chatcmpl-agent";
-    protected static final String CHUNK_OBJECT = "chat.completion.chunk";
     protected static final String UPLOAD_FILES_PREFIX = "\n\n<upload_files>\n";
     protected static final String UPLOAD_FILES_SUFFIX = "\n</upload_files>";
 
@@ -84,103 +76,95 @@ public class AgentMessageConverter {
      * @param hasAttachFiles 附件标记（存在附件时置 true）
      * @return 基座消息，非标准类型返回 null
      */
-    public HitlMessage toHitlMessage(OpenAiMessageVo item,
-                                     OpenAiOperateDto req,
+    public HitlMessage toHitlMessage(AiMessageVo item,
+                                     AiOperateDto req,
                                      AtomicBoolean hasAttachFiles) throws Exception {
-        return toHitlMessage(item, req, hasAttachFiles, null);
-    }
-
-    /**
-     * 前端消息项转换为基座 HitlMessage（可附加从原始 JSON 提取的 reasoning_content）
-     *
-     * @param reasoningContent 助手消息的 reasoning_content（DTO 无该字段时由原始 JSON 提取补充）
-     */
-    public HitlMessage toHitlMessage(OpenAiMessageVo item,
-                                     OpenAiOperateDto req,
-                                     AtomicBoolean hasAttachFiles,
-                                     String reasoningContent) throws Exception {
         if (item == null || item.getType() == null || item.getType().isEmpty()) {
             return null;
         }
         String type = item.getType();
-        if (OpenAiConsts.USER.equals(type)) {
+        if (HitlMessage.Type.user.equals(type)) {
             UserMessage user = convertUserMessage(item, req, hasAttachFiles);
             if (user == null) {
                 return null;
             }
             return HitlMessage.fromAiMessage(user);
         }
-        if (OpenAiConsts.SYSTEM.equals(type)) {
-            OpenAiSystemMessage system = item.getSystem();
+        if (HitlMessage.Type.system.equals(type)) {
+            SystemMessage system = item.getSystem();
             if (system == null) {
                 return null;
             }
-            return HitlMessage.fromAiMessage(new SystemMessage(system.getContent()));
+            return HitlMessage.fromAiMessage(new SystemMessage(system.getText()));
         }
-        if (OpenAiConsts.ASSISTANT.equals(type)) {
-            AssistantMessage assistant = convertAssistantMessage(item.getAssistant(), reasoningContent);
+        if (HitlMessage.Type.assistant.equals(type)) {
+            AssistantMessage assistant = convertAssistantMessage(item.getAssistant());
             if (assistant == null) {
                 return null;
             }
             return HitlMessage.fromAiMessage(assistant);
         }
-        if (OpenAiConsts.TOOL.equals(type)) {
-            OpenAiToolMessage tool = item.getTool();
+        if (HitlMessage.Type.tool.equals(type)) {
+            ToolMessage tool = item.getTool();
             if (tool == null) {
                 return null;
             }
-            return HitlMessage.fromAiMessage(new ToolMessage(tool.getTool_call_id(), tool.getContent()));
+            ToolMessage ret = new ToolMessage(tool.getId(), tool.getText());
+            if (tool.getRequest() != null) {
+                ret.setRequest(tool.getRequest().copy());
+            }
+            return HitlMessage.fromAiMessage(ret);
         }
         return null;
     }
 
-    protected AssistantMessage convertAssistantMessage(OpenAiAssistantMessage assistant, String reasoningContent) {
+    /**
+     * 助手消息规范化：仅复制持久化字段，重新根据工具调用列表确定 finishReason
+     */
+    protected AssistantMessage convertAssistantMessage(AssistantMessage assistant) {
         if (assistant == null) {
             return null;
         }
         AssistantMessage ret = new AssistantMessage();
-        ret.setText(assistant.getContent());
-        if (reasoningContent != null && !reasoningContent.isEmpty()) {
-            ret.setThinking(reasoningContent);
+        ret.setText(assistant.getText());
+        if (assistant.getThinking() != null && !assistant.getThinking().isEmpty()) {
+            ret.setThinking(assistant.getThinking());
         }
-        List<OpenAiToolCall> calls = assistant.getTool_calls();
+        List<ToolCallRequest> calls = assistant.getToolCallRequestList();
         if (calls != null && !calls.isEmpty()) {
             List<ToolCallRequest> requestList = new ArrayList<>();
-            for (OpenAiToolCall call : calls) {
+            for (ToolCallRequest call : calls) {
                 if (call == null) {
                     continue;
                 }
-                OpenAiToolCallFunction function = call.getFunction();
-                ToolCallRequest request = new ToolCallRequest();
-                request.setId(call.getId());
-                request.setName(function == null ? null : function.getName());
-                request.setArguments(function == null ? null : function.getArguments());
-                request.setRawRequest(call);
-                requestList.add(request);
+                requestList.add(call.copy());
             }
-            ret.setToolCallRequestList(requestList);
-            ret.setFinishReason(AssistantMessage.FinishReason.TOOL_CALL);
-        } else {
-            ret.setFinishReason(AssistantMessage.FinishReason.STOP);
+            if (!requestList.isEmpty()) {
+                ret.setToolCallRequestList(requestList);
+                ret.setFinishReason(AssistantMessage.FinishReason.TOOL_CALL);
+                return ret;
+            }
         }
+        ret.setFinishReason(AssistantMessage.FinishReason.STOP);
         return ret;
     }
 
     /**
      * 前端用户消息转换：
      * <ul>
-     *     <li>视觉开关开启时：遍历附件生成 filesList，图片压缩后 base64 data-url 内嵌（rich user content），写入 UserMessage.files</li>
-     *     <li>存在附件时：向用户文本追加 &lt;upload_files&gt; JSON 清单（仅视觉分支填充 filesList）</li>
+     *     <li>视觉开关开启时：遍历附件生成 filesList，图片压缩后 base64 data-url 写入 UserMessage.files</li>
+     *     <li>存在附件时：向用户文本追加 &lt;upload_files&gt; JSON 清单</li>
      * </ul>
      */
-    protected UserMessage convertUserMessage(OpenAiMessageVo item,
-                                             OpenAiOperateDto req,
+    protected UserMessage convertUserMessage(AiMessageVo item,
+                                             AiOperateDto req,
                                              AtomicBoolean hasAttachFiles) throws Exception {
-        OpenAiMessage user = item.getUser();
+        UserMessage user = item.getUser();
         if (user == null) {
             return null;
         }
 
+        String text = user.getText();
         List<AiFile> userFiles = new ArrayList<>();
         List<Map<String, Object>> filesList = new ArrayList<>();
         List<TmpFileTools.UploadTmpFileMetadata> attachFiles = item.getAttachFiles();
@@ -204,15 +188,14 @@ public class AgentMessageConverter {
                     if (tmpFileTools == null) {
                         throw new IllegalStateException("manager not enable tmp file upload feature.");
                     }
-                    OpenAiRichUserMessage richUser = new OpenAiRichUserMessage(new ArrayList<>());
-                    richUser.getContent().add(new OpenAiUserContentText(user.content()));
-
+                    // 文本位于 index 0，图片从 index 1 开始递增
+                    int imageIndex = 1;
                     for (Map.Entry<Integer, TmpFileTools.UploadTmpFileMetadata> entry : imageFiles.entrySet()) {
                         Integer index = entry.getKey();
                         TmpFileTools.UploadTmpFileMetadata metadata = entry.getValue();
                         Map<String, Object> map = filesList.get(index);
                         // 将消息的位置添加到附件内容中，为了模型能够对应图片
-                        map.put("imageIndex", richUser.getContent().size());
+                        map.put("imageIndex", imageIndex++);
 
                         File imageFile = tmpFileTools.getFileByUrl(metadata.getFileUrl());
                         File outputFile = new File(imageFile.getParentFile(), "compress.jpg");
@@ -225,7 +208,6 @@ public class AgentMessageConverter {
                             compressFile = quality < 0 ? imageFile : outputFile;
                         }
                         String dataUrl = ImageCompressor.imageFileToBase64DataUrl(compressFile);
-                        richUser.getContent().add(new OpenAiUserContentImageUrl(dataUrl));
 
                         AiFile aiFile = new AiFile();
                         aiFile.setFileName(metadata.getFileName());
@@ -233,8 +215,6 @@ public class AgentMessageConverter {
                         aiFile.setUrl(dataUrl);
                         userFiles.add(aiFile);
                     }
-
-                    user = richUser;
                 }
             }
 
@@ -242,14 +222,14 @@ public class AgentMessageConverter {
             String appendText = UPLOAD_FILES_PREFIX
                     + objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(filesList)
                     + UPLOAD_FILES_SUFFIX;
-            user = appendTextToUserMessage(user, appendText);
+            text = (text == null ? "" : text) + appendText;
 
             if (hasAttachFiles != null) {
                 hasAttachFiles.set(true);
             }
         }
 
-        UserMessage ret = new UserMessage(user.content());
+        UserMessage ret = new UserMessage(text);
         if (!userFiles.isEmpty()) {
             ret.setFiles(userFiles);
         }
@@ -267,158 +247,17 @@ public class AgentMessageConverter {
         return fileName.substring(idx).toLowerCase();
     }
 
-    protected OpenAiMessage appendTextToUserMessage(OpenAiMessage user, String appendText) {
-        if (user instanceof OpenAiRichUserMessage) {
-            OpenAiRichUserMessage msg = (OpenAiRichUserMessage) user;
-            List<OpenAiUserContent> list = msg.getContent();
-            for (OpenAiUserContent contentItem : list) {
-                if (contentItem instanceof OpenAiUserContentText) {
-                    OpenAiUserContentText textContent = (OpenAiUserContentText) contentItem;
-                    textContent.setText((textContent.getText() == null ? "" : textContent.getText()) + appendText);
-                }
-            }
-        } else if (user instanceof OpenAiUserMessage) {
-            OpenAiUserMessage msg = (OpenAiUserMessage) user;
-            msg.setContent((msg.getContent() == null ? "" : msg.getContent()) + appendText);
-        }
-        return user;
-    }
-
     // ///////////////////////////////////////////////
-    // 出参转换：基座模型 -> 前端 OpenAI 兼容结构
-
-    /**
-     * 流式增量分片 -> OpenAI chunk 结构
-     */
-    public OpenAiCompletionChunkRespDto toCompletionChunk(AssistantMessageChunk chunk, String model) {
-        if (chunk == null) {
-            return null;
-        }
-        OpenAiCompletionChunkRespDto ret = new OpenAiCompletionChunkRespDto();
-        ret.setId(CHUNK_ID);
-        ret.setObject(CHUNK_OBJECT);
-        ret.setCreated(System.currentTimeMillis() / 1000);
-        ret.setModel(model);
-
-        OpenAiAssistantMessageRespDtoBuilder delta = new OpenAiAssistantMessageRespDtoBuilder(chunk);
-        OpenAiCompletionChoiceChunk choice = new OpenAiCompletionChoiceChunk();
-        choice.setIndex(0);
-        choice.setDelta(delta.build());
-        choice.setFinish_reason(chunk.getFinishReason());
-
-        List<OpenAiCompletionChoiceChunk> choices = new ArrayList<>(1);
-        choices.add(choice);
-        ret.setChoices(choices);
-
-        OpenAiCompletionUsage usage = toCompletionUsage(chunk.getUsage());
-        if (usage != null) {
-            ret.setUsage(usage);
-        }
-        return ret;
-    }
-
-    /**
-     * 内部辅助：构建 delta（避免主方法过长）
-     */
-    protected class OpenAiAssistantMessageRespDtoBuilder {
-        private final AssistantMessageChunk chunk;
-
-        protected OpenAiAssistantMessageRespDtoBuilder(AssistantMessageChunk chunk) {
-            this.chunk = chunk;
-        }
-
-        protected i2f.ai.rest.openai.model.data.OpenAiAssistantMessageRespDto build() {
-            i2f.ai.rest.openai.model.data.OpenAiAssistantMessageRespDto delta =
-                    new i2f.ai.rest.openai.model.data.OpenAiAssistantMessageRespDto();
-            if (chunk.getText() != null) {
-                delta.setContent(chunk.getText());
-            }
-            if (chunk.getThinking() != null) {
-                delta.setReasoning_content(chunk.getThinking());
-            }
-            List<ToolCallRequestChunk> requestChunks = chunk.getToolCallRequestList();
-            if (requestChunks != null && !requestChunks.isEmpty()) {
-                List<OpenAiToolCall> calls = new ArrayList<>();
-                for (ToolCallRequestChunk requestChunk : requestChunks) {
-                    if (requestChunk == null) {
-                        continue;
-                    }
-                    OpenAiToolCallFunction function =
-                            new OpenAiToolCallFunction(requestChunk.getName(), requestChunk.getArguments());
-                    OpenAiToolCall call = new OpenAiToolCall(requestChunk.getId(), function);
-                    call.setIndex(requestChunk.getIndex());
-                    calls.add(call);
-                }
-                if (!calls.isEmpty()) {
-                    delta.setTool_calls(calls);
-                }
-            }
-            return delta;
-        }
-    }
-
-    /**
-     * 基座工具调用请求 -> OpenAI tool_calls 项
-     */
-    public OpenAiToolCall toOpenAiToolCall(ToolCallRequest call) {
-        if (call == null) {
-            return null;
-        }
-        OpenAiToolCallFunction function = new OpenAiToolCallFunction(call.getName(), call.getArguments());
-        return new OpenAiToolCall(call.getId(), function);
-    }
-
-    /**
-     * 基座完整助手消息 -> OpenAI assistant 消息
-     */
-    public OpenAiAssistantMessage toOpenAiAssistantMessage(AssistantMessage msg) {
-        if (msg == null) {
-            return null;
-        }
-        OpenAiAssistantMessage ret = new OpenAiAssistantMessage(msg.getText());
-        List<ToolCallRequest> requestList = msg.getToolCallRequestList();
-        if (requestList != null && !requestList.isEmpty()) {
-            List<OpenAiToolCall> calls = new ArrayList<>();
-            for (ToolCallRequest request : requestList) {
-                OpenAiToolCall call = toOpenAiToolCall(request);
-                if (call != null) {
-                    calls.add(call);
-                }
-            }
-            if (!calls.isEmpty()) {
-                ret.setTool_calls(calls);
-            }
-        }
-        return ret;
-    }
-
-    /**
-     * 基座 usage -> OpenAI usage（全空返回 null）
-     */
-    public OpenAiCompletionUsage toCompletionUsage(AiUsage usage) {
-        if (usage == null) {
-            return null;
-        }
-        if (usage.getInputTokens() == null
-                && usage.getOutputTokens() == null
-                && usage.getTotalTokens() == null) {
-            return null;
-        }
-        OpenAiCompletionUsage ret = new OpenAiCompletionUsage();
-        ret.setPrompt_tokens(usage.getInputTokens());
-        ret.setCompletion_tokens(usage.getOutputTokens());
-        ret.setTotal_tokens(usage.getTotalTokens());
-        return ret;
-    }
+    // 出参转换：基座模型 -> 前端基座语义结构
 
     /**
      * 基座工具定义 -> 前端展示用工具定义 DTO
      */
-    public OpenAiToolDefinitionDto toToolDefinitionDto(ToolDefinition tool) {
+    public AiToolDefinitionDto toToolDefinitionDto(ToolDefinition tool) {
         if (tool == null) {
             return null;
         }
-        OpenAiToolDefinitionDto dto = new OpenAiToolDefinitionDto();
+        AiToolDefinitionDto dto = new AiToolDefinitionDto();
         dto.setName(tool.getName());
         dto.setDescription(tool.getDescription());
         ToolRawDefinition rawTool = ToolRawHelper.extractRawDefinition(tool);
@@ -436,7 +275,7 @@ public class AgentMessageConverter {
     }
 
     /**
-     * 模型请求载荷 -> 前端展示用 OpenAI completion 结构（调试回显）
+     * 模型请求载荷 -> 前端展示用基座语义请求结构（调试回显）
      */
     public Map<String, Object> toRequestPayload(AiRequest request, String model) {
         Map<String, Object> ret = new LinkedHashMap<>();
@@ -463,12 +302,9 @@ public class AgentMessageConverter {
                 if (tool == null) {
                     continue;
                 }
-                Map<String, Object> function = new LinkedHashMap<>();
-                function.put("name", tool.getName());
-                function.put("description", tool.getDescription());
                 Map<String, Object> item = new LinkedHashMap<>();
-                item.put("type", "function");
-                item.put("function", function);
+                item.put("name", tool.getName());
+                item.put("description", tool.getDescription());
                 tools.add(item);
             }
         }
@@ -480,14 +316,14 @@ public class AgentMessageConverter {
         Map<String, Object> ret = new LinkedHashMap<>();
         if (msg instanceof SystemMessage) {
             SystemMessage system = (SystemMessage) msg;
-            ret.put("role", "system");
-            ret.put("content", system.getText());
+            ret.put("type", HitlMessage.Type.system);
+            ret.put("text", system.getText());
             return ret;
         }
         if (msg instanceof UserMessage) {
             UserMessage user = (UserMessage) msg;
-            ret.put("role", "user");
-            ret.put("content", user.getText());
+            ret.put("type", HitlMessage.Type.user);
+            ret.put("text", user.getText());
             if (user.getFiles() != null && !user.getFiles().isEmpty()) {
                 List<Map<String, Object>> files = new ArrayList<>();
                 for (AiFile file : user.getFiles()) {
@@ -506,10 +342,13 @@ public class AgentMessageConverter {
         }
         if (msg instanceof AssistantMessage) {
             AssistantMessage assistant = (AssistantMessage) msg;
-            ret.put("role", "assistant");
-            ret.put("content", assistant.getText());
+            ret.put("type", HitlMessage.Type.assistant);
+            ret.put("text", assistant.getText());
             if (assistant.getThinking() != null && !assistant.getThinking().isEmpty()) {
-                ret.put("reasoning_content", assistant.getThinking());
+                ret.put("thinking", assistant.getThinking());
+            }
+            if (assistant.getFinishReason() != null) {
+                ret.put("finishReason", assistant.getFinishReason().name());
             }
             List<Map<String, Object>> calls = new ArrayList<>();
             if (assistant.getToolCallRequestList() != null) {
@@ -517,39 +356,33 @@ public class AgentMessageConverter {
                     if (request == null) {
                         continue;
                     }
-                    Map<String, Object> function = new LinkedHashMap<>();
-                    function.put("name", request.getName());
-                    function.put("arguments", request.getArguments());
-                    Map<String, Object> call = new LinkedHashMap<>();
-                    call.put("id", request.getId());
-                    call.put("type", "function");
-                    call.put("function", function);
-                    calls.add(call);
+                    calls.add(toToolCallMap(request));
                 }
             }
             if (!calls.isEmpty()) {
-                ret.put("tool_calls", calls);
+                ret.put("toolCallRequestList", calls);
             }
             return ret;
         }
         if (msg instanceof ToolMessage) {
             ToolMessage tool = (ToolMessage) msg;
-            ret.put("role", "tool");
-            ret.put("tool_call_id", tool.getId());
-            ret.put("content", tool.getText());
+            ret.put("type", HitlMessage.Type.tool);
+            ret.put("id", tool.getId());
+            ret.put("text", tool.getText());
+            if (tool.getRequest() != null) {
+                ret.put("request", toToolCallMap(tool.getRequest()));
+            }
             return ret;
         }
         return null;
     }
 
-    /**
-     * 从工具消息中提取 function 引用（可能为空）
-     */
-    public OpenAiToolCallFunction toToolCallFunction(ToolCallRequest request) {
-        if (request == null) {
-            return null;
-        }
-        return new OpenAiToolCallFunction(request.getName(), request.getArguments());
+    protected Map<String, Object> toToolCallMap(ToolCallRequest request) {
+        Map<String, Object> call = new LinkedHashMap<>();
+        call.put("id", request.getId());
+        call.put("name", request.getName());
+        call.put("arguments", request.getArguments());
+        return call;
     }
 
     /**
@@ -560,17 +393,10 @@ public class AgentMessageConverter {
     }
 
     /**
-     * 构建简单的内部工具函数（避免外部直接依赖匿名构造）
-     */
-    public OpenAiToolCallFunction newToolCallFunction(String name, String arguments) {
-        return new OpenAiToolCallFunction(name, arguments);
-    }
-
-    /**
      * 构建消息 VO（工具/系统事件载体）
      */
-    public OpenAiMessageVo buildMessageVo(String type) {
-        OpenAiMessageVo vo = new OpenAiMessageVo();
+    public AiMessageVo buildMessageVo(String type) {
+        AiMessageVo vo = new AiMessageVo();
         vo.setType(type);
         return vo;
     }
@@ -578,8 +404,8 @@ public class AgentMessageConverter {
     /**
      * 构建系统消息负载
      */
-    public OpenAiSystemMessage buildSystemMessage(String content) {
-        return new OpenAiSystemMessage(content);
+    public SystemMessage buildSystemMessage(String content) {
+        return new SystemMessage(content);
     }
 
     /**

@@ -4,11 +4,11 @@ import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
+import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.support.SseSecureWriter;
 import i2f.springboot.ops.openai.async.AsyncTaskMessage;
-import i2f.springboot.ops.openai.data.OpenAiMessageVo;
-import i2f.springboot.ops.openai.data.message.OpsOpenAiConsts;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
 import lombok.Getter;
 
@@ -87,7 +87,7 @@ public class AgentActiveRun {
     /**
      * 插话消息与原始前端消息 VO 的映射（按对象身份匹配，用于 ECHO_INTERJECT 回显原始内容）
      */
-    private final Map<HitlMessage, OpenAiMessageVo> interjectMessageMap =
+    private final Map<HitlMessage, AiMessageVo> interjectMessageMap =
             Collections.synchronizedMap(new IdentityHashMap<>());
 
     /**
@@ -112,13 +112,13 @@ public class AgentActiveRun {
     }
 
     public boolean isSummaryHistoryAction() {
-        return req != null && OpsOpenAiConsts.ACTION_SUMMARY_HISTORY.equals(req.getAction());
+        return req != null && AgentEventTypes.ACTION_SUMMARY_HISTORY.equals(req.getAction());
     }
 
     /**
      * 登记插话消息与前端原始 VO 的映射（对象身份匹配）
      */
-    public void registerInterjectMessage(HitlMessage msg, OpenAiMessageVo vo) {
+    public void registerInterjectMessage(HitlMessage msg, AiMessageVo vo) {
         if (msg == null || vo == null) {
             return;
         }
@@ -128,7 +128,7 @@ public class AgentActiveRun {
     /**
      * 根据基座回显的 HitlMessage 找回前端原始 VO
      */
-    public OpenAiMessageVo findInterjectMessageVo(HitlMessage msg) {
+    public AiMessageVo findInterjectMessageVo(HitlMessage msg) {
         if (msg == null) {
             return null;
         }

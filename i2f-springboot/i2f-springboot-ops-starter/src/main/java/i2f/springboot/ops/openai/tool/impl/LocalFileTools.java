@@ -10,6 +10,7 @@ import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
 import i2f.io.file.FileUtil;
 import i2f.io.stream.StreamUtil;
+import i2f.springboot.ops.agent.data.AiOperateDto;
 import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -61,9 +62,14 @@ public class LocalFileTools {
 
     public boolean currentFullAccess() {
         if (allowChangeFullAccess) {
-            OpenAiOperateDto req = (OpenAiOperateDto) ToolCallContextHolder.get("req");
-            if (req != null) {
-                return req.isEnableFullAccess();
+            Object req = ToolCallContextHolder.get("req");
+            if (req instanceof OpenAiOperateDto) {
+                OpenAiOperateDto dto = (OpenAiOperateDto) req;
+                return dto.isEnableFullAccess();
+            }
+            if (req instanceof AiOperateDto) {
+                AiOperateDto dto = (AiOperateDto) req;
+                return dto.isEnableFullAccess();
             }
         }
         return fullAccess;

@@ -1,11 +1,6 @@
 package i2f.springboot.ops.agent.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import i2f.ai.rest.openai.model.data.OpenAiAssistantMessage;
-import i2f.ai.rest.openai.model.data.OpenAiSystemMessage;
-import i2f.ai.rest.openai.model.data.OpenAiToolMessage;
-import i2f.ai.rest.openai.model.data.OpenAiUserMessage;
 import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
@@ -18,16 +13,12 @@ import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
 import i2f.springboot.ai.rags.MemoryTools;
-import i2f.springboot.ops.agent.data.AgentEventTypes;
-import i2f.springboot.ops.agent.data.AgentOperateDto;
+import i2f.springboot.ops.agent.data.*;
 import i2f.springboot.ops.agent.support.*;
 import i2f.springboot.ops.common.OpsSecureDto;
 import i2f.springboot.ops.common.OpsSecureReturn;
 import i2f.springboot.ops.common.OpsSecureTransfer;
 import i2f.springboot.ops.common.OpsTimeCounter;
-import i2f.springboot.ops.openai.data.OpenAiMessageVo;
-import i2f.springboot.ops.openai.data.OpenAiToolApprovalDto;
-import i2f.springboot.ops.openai.data.OpenAiWebjsToolResult;
 import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
 import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
@@ -180,17 +171,12 @@ public class AgentChatService implements DisposableBean {
 
     /**
      * 处理 /stream 请求：解密校验后在共享线程池异步驱动并写出 SSE
-     * <p>
-     * 为保留原始 JSON（前端 assistant.reasoning_content 字段不在 DTO 中），
-     * 先取明文 JSON 再反序列化为 {@link AgentOperateDto}。
      */
     public void stream(OpsSecureDto reqDto, HttpServletRequest httpRequest, SseEmitter emitter) {
-        String rawJson;
         AgentOperateDto req;
         try {
-            rawJson = transfer.recvJson(reqDto);
             OpsTimeCounter.begin();
-            req = objectMapper.readValue(rawJson, AgentOperateDto.class);
+            req = transfer.recv(reqDto, AgentOperateDto.class);
         } catch (Throwable e) {
             log.warn("agent stream decode request error: " + e.getMessage(), e);
             sendDecodeError(emitter, e);
@@ -212,9 +198,8 @@ public class AgentChatService implements DisposableBean {
             return;
         }
 
-        final String finalRawJson = rawJson;
         try {
-            CompletableFuture.runAsync(() -> executeStream(finalRawJson, req, httpRequest, writer), driverPool);
+            CompletableFuture.runAsync(() -> executeStream(req, httpRequest, writer), driverPool);
         } catch (Throwable e) {
             log.warn("submit agent stream task error: " + e.getMessage(), e);
             writer.sendError(e);
@@ -245,8 +230,7 @@ public class AgentChatService implements DisposableBean {
     /**
      * 驱动线程主流程：构建临时运行上下文、注册 ActiveRun、驱动并收尾
      */
-    protected void executeStream(String rawJson,
-                                 AgentOperateDto req,
+    protected void executeStream(AgentOperateDto req,
                                  HttpServletRequest httpRequest,
                                  SseSecureWriter writer) {
         String sessionId = resolveSessionId(req);
@@ -255,7 +239,7 @@ public class AgentChatService implements DisposableBean {
             // 清理线程复用可能残留的工具上下文
             AgentToolContextAdapter.clear();
             OpsTimeCounter.begin();
-            run = buildRun(rawJson, req, httpRequest, writer, sessionId);
+            run = buildRun(req, httpRequest, writer, sessionId);
             AgentActiveRunRegistry.register(run);
             AgentToolContextAdapter.begin(run);
 
@@ -281,8 +265,7 @@ public class AgentChatService implements DisposableBean {
     /**
      * 构建本次请求的运行上下文（Session 与事件桥接按请求新建，HitlAgent 复用基座自动配置实例）
      */
-    protected AgentActiveRun buildRun(String rawJson,
-                                      AgentOperateDto req,
+    protected AgentActiveRun buildRun(AgentOperateDto req,
                                       HttpServletRequest httpRequest,
                                       SseSecureWriter writer,
                                       String sessionId) throws Exception {
@@ -297,7 +280,7 @@ public class AgentChatService implements DisposableBean {
         // 2. 前端全量消息 -> 基座种子消息
         AgentMessageConverter converter = createConverter();
         AtomicBoolean hasAttachFiles = new AtomicBoolean(false);
-        List<HitlMessage> seedMessages = convertSeedMessages(rawJson, req, converter, hasAttachFiles);
+        List<HitlMessage> seedMessages = convertSeedMessages(req, converter, hasAttachFiles);
 
         // 3. 请求级工具包装器与固定工具集合（用于 LRU 前置保护；复用基座自动配置的本地工具 Bean）
         AgentToolManagerWrapper toolWrapper = new AgentToolManagerWrapper(
@@ -395,14 +378,14 @@ public class AgentChatService implements DisposableBean {
         AgentOperateDto req = run.getReq();
 
         // 审批回填：写入审批表后恢复驱动（基座执行工具并继续推理）
-        List<OpenAiToolApprovalDto> approvalList = req.getToolApprovalList();
+        List<AiToolCallApprovalDto> approvalList = req.getToolApprovalList();
         if (approvalList != null && !approvalList.isEmpty()) {
             agent.resolveApproval(session, toHitlApprovals(approvalList));
             return;
         }
 
         // 请求携带 interject 时：入待投递队列并驱动（总结轮忽略插话）
-        OpenAiMessageVo interject = req.getInterject();
+        AiMessageVo interject = req.getInterject();
         if (interject != null && !run.isSummaryHistoryAction()) {
             HitlMessage msg = toInterjectMessage(run, interject);
             if (msg != null) {
@@ -430,7 +413,7 @@ public class AgentChatService implements DisposableBean {
         if (req == null || !AgentActiveRunRegistry.isValidSessionId(req.getSessionId())) {
             throw new IllegalArgumentException("invalid sessionId!");
         }
-        OpenAiMessageVo interject = req.getInterject();
+        AiMessageVo interject = req.getInterject();
         if (interject == null) {
             throw new IllegalArgumentException("interject message must not be null!");
         }
@@ -515,31 +498,31 @@ public class AgentChatService implements DisposableBean {
         if (model == null || model.trim().isEmpty()) {
             throw new IllegalArgumentException("completion.model must not be blank!");
         }
-        List<OpenAiMessageVo> messages = req.getCompletion().getMessages();
+        List<AiMessageVo> messages = req.getCompletion().getMessages();
         if (messages == null || messages.isEmpty()) {
             throw new IllegalArgumentException("completion.messages must not be empty!");
         }
         if (messages.size() > MAX_MESSAGE_COUNT) {
             throw new IllegalArgumentException("completion.messages size exceeds limit: " + MAX_MESSAGE_COUNT);
         }
-        for (OpenAiMessageVo item : messages) {
+        for (AiMessageVo item : messages) {
             validateMessageTextLength(item);
         }
     }
 
-    protected void validateMessageTextLength(OpenAiMessageVo item) {
+    protected void validateMessageTextLength(AiMessageVo item) {
         if (item == null) {
             return;
         }
         String text = null;
-        if (item.getUser() instanceof OpenAiUserMessage) {
-            text = ((OpenAiUserMessage) item.getUser()).getContent();
-        } else if (item.getSystem() instanceof OpenAiSystemMessage) {
-            text = ((OpenAiSystemMessage) item.getSystem()).getContent();
-        } else if (item.getTool() instanceof OpenAiToolMessage) {
-            text = ((OpenAiToolMessage) item.getTool()).getContent();
-        } else if (item.getAssistant() instanceof OpenAiAssistantMessage) {
-            text = ((OpenAiAssistantMessage) item.getAssistant()).getContent();
+        if (item.getUser() != null) {
+            text = item.getUser().getText();
+        } else if (item.getSystem() != null) {
+            text = item.getSystem().getText();
+        } else if (item.getTool() != null) {
+            text = item.getTool().getText();
+        } else if (item.getAssistant() != null) {
+            text = item.getAssistant().getText();
         }
         if (text != null && text.length() > MAX_MESSAGE_TEXT_LENGTH) {
             throw new IllegalArgumentException("message text length exceeds limit: " + MAX_MESSAGE_TEXT_LENGTH);
@@ -554,25 +537,21 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 全量前端消息转换为种子消息，并从原始 JSON 补充 assistant.reasoning_content
+     * 全量前端消息转换为种子消息（基座消息语义，thinking 等字段直接由 AiMessageVo 携带）
      */
-    protected List<HitlMessage> convertSeedMessages(String rawJson,
-                                                    AgentOperateDto req,
+    protected List<HitlMessage> convertSeedMessages(AgentOperateDto req,
                                                     AgentMessageConverter converter,
                                                     AtomicBoolean hasAttachFiles) throws Exception {
         List<HitlMessage> ret = new ArrayList<>();
-        List<OpenAiMessageVo> voList = req.getCompletion() == null ? null : req.getCompletion().getMessages();
+        List<AiMessageVo> voList = req.getCompletion() == null ? null : req.getCompletion().getMessages();
         if (voList == null || voList.isEmpty()) {
             return ret;
         }
-        List<String> reasoningList = extractReasoningContents(rawJson);
-        for (int i = 0; i < voList.size(); i++) {
-            OpenAiMessageVo item = voList.get(i);
+        for (AiMessageVo item : voList) {
             if (item == null) {
                 continue;
             }
-            String reasoning = i < reasoningList.size() ? reasoningList.get(i) : null;
-            HitlMessage msg = converter.toHitlMessage(item, req, hasAttachFiles, reasoning);
+            HitlMessage msg = converter.toHitlMessage(item, req, hasAttachFiles);
             if (msg != null) {
                 ret.add(msg);
             }
@@ -580,31 +559,7 @@ public class AgentChatService implements DisposableBean {
         return ret;
     }
 
-    /**
-     * 从原始请求 JSON 提取每条消息的 completion.messages[i].assistant.reasoning_content
-     */
-    protected List<String> extractReasoningContents(String rawJson) {
-        List<String> ret = new ArrayList<>();
-        if (rawJson == null || rawJson.isEmpty()) {
-            return ret;
-        }
-        try {
-            JsonNode root = objectMapper.readTree(rawJson);
-            JsonNode messages = root.path("completion").path("messages");
-            if (!messages.isArray()) {
-                return ret;
-            }
-            for (JsonNode node : messages) {
-                JsonNode reasoning = node.path("assistant").path("reasoning_content");
-                ret.add(reasoning.isTextual() ? reasoning.asText() : null);
-            }
-        } catch (Throwable e) {
-            log.warn("extract reasoning_content error: " + e.getMessage(), e);
-        }
-        return ret;
-    }
-
-    protected HitlMessage toInterjectMessage(AgentActiveRun run, OpenAiMessageVo interject) {
+    protected HitlMessage toInterjectMessage(AgentActiveRun run, AiMessageVo interject) {
         try {
             return createConverter().toHitlMessage(interject, run.getReq(), run.getHasAttachFiles());
         } catch (Throwable e) {
@@ -612,14 +567,14 @@ public class AgentChatService implements DisposableBean {
         }
     }
 
-    protected List<HitlToolCallApproval> toHitlApprovals(List<OpenAiToolApprovalDto> list) {
+    protected List<HitlToolCallApproval> toHitlApprovals(List<AiToolCallApprovalDto> list) {
         List<HitlToolCallApproval> ret = new ArrayList<>();
-        for (OpenAiToolApprovalDto item : list) {
+        for (AiToolCallApprovalDto item : list) {
             if (item == null) {
                 continue;
             }
             HitlToolCallApproval approval = new HitlToolCallApproval();
-            approval.setId(item.getTool_call_id());
+            approval.setId(item.getId());
             approval.setReject(item.isReject());
             approval.setRejectReason(item.getRejectReason());
             ret.add(approval);
@@ -627,17 +582,17 @@ public class AgentChatService implements DisposableBean {
         return ret;
     }
 
-    protected List<HitlToolPreCalledResult> buildPreCalledResults(List<OpenAiWebjsToolResult> list) {
+    protected List<HitlToolPreCalledResult> buildPreCalledResults(List<AiWebjsToolResult> list) {
         List<HitlToolPreCalledResult> ret = new ArrayList<>();
         if (list == null || list.isEmpty()) {
             return ret;
         }
-        for (OpenAiWebjsToolResult item : list) {
+        for (AiWebjsToolResult item : list) {
             if (item == null) {
                 continue;
             }
             HitlToolPreCalledResult pre = new HitlToolPreCalledResult();
-            pre.setId(item.getTool_call_id());
+            pre.setId(item.getId());
             pre.setContent(item.getContent());
             ret.add(pre);
         }

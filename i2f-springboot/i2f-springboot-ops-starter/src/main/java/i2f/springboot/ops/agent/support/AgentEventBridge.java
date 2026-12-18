@@ -1,7 +1,5 @@
 package i2f.springboot.ops.agent.support;
 
-import i2f.ai.rest.openai.model.data.*;
-import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
@@ -9,31 +7,29 @@ import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.impl.AssistantMessage;
+import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
+import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.model.stream.data.AssistantMessageChunk;
 import i2f.ai.std.tool.definition.ToolDefinition;
-import i2f.springboot.ops.agent.data.AgentEventTypes;
+import i2f.springboot.ops.agent.data.*;
 import i2f.springboot.ops.agent.service.AgentActiveRun;
-import i2f.springboot.ops.openai.data.OpenAiMessageVo;
-import i2f.springboot.ops.openai.data.OpenAiToolApprovalDto;
-import i2f.springboot.ops.openai.data.OpenAiToolDefinitionDto;
-import i2f.springboot.ops.openai.data.message.EchoOpenAiToolMessage;
-import i2f.springboot.ops.openai.data.message.RequestOpenAiToolMessage;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 基座事件 -> 前端 SSE 协议桥接器
+ * 基座事件 -> 前端 SSE 协议桥接器（基座消息语义）
  * <p>
  * 每个请求创建一个实例，订阅到临时 {@code HitlAgentSession} 的事件回调上，
  * 将基座 {@link HitlAgentEventType} 事件转换为前端可识别的
  * {@code OpsSecureReturn} 加密/明文信封事件，通过 {@link SseSecureWriter} 串行写出。
  * <p>
- * 说明：与基座事件一致的部分直接透传；基座不产生的事件（如 truth_sync、attach_files）
- * 由适配层在收尾阶段补发，避免重复。
+ * 说明：流式分片、usage、助手消息、工具消息等直接透传基座消息语义对象；
+ * 基座不产生的事件（如 truth_sync、attach_files）由适配层在收尾阶段补发，避免重复。
  *
  * @author Ice2Faith
  * @date 2026/12/16
@@ -47,9 +43,9 @@ public class AgentEventBridge {
     private final String model;
 
     /**
-     * 工具调用 id -> 调用函数（用于 echo_tool 回显时补齐 function 信息）
+     * 工具调用 id -> 工具调用请求（用于 echo_tool 回显时补齐 function 信息）
      */
-    private final Map<String, OpenAiToolCallFunction> toolCallFunctionMap = new ConcurrentHashMap<>();
+    private final Map<String, ToolCallRequest> toolCallMap = new ConcurrentHashMap<>();
 
     /**
      * 本轮是否已在流式分片中发送过 usage，避免 ASSISTANT 事件重复补发
@@ -159,8 +155,8 @@ public class AgentEventBridge {
                 eventType = mappedType;
             }
         }
-        OpenAiSystemMessage system = new OpenAiSystemMessage(text);
-        OpenAiMessageVo vo = converter.buildMessageVo(eventType);
+        SystemMessage system = new SystemMessage(text);
+        AiMessageVo vo = converter.buildMessageVo(eventType);
         if (HitlAgentEventType.ECHO_SYSTEM_INJECT.equals(eventType)) {
             vo.setEcho_system_inject(system);
         } else if (HitlAgentEventType.ECHO_SKILL.equals(eventType)) {
@@ -201,21 +197,24 @@ public class AgentEventBridge {
     }
 
     protected String extractSystemText(Object data) {
-        if (!(data instanceof HitlMessage)) {
-            return data == null ? null : String.valueOf(data);
+        if (data instanceof HitlMessage) {
+            HitlMessage msg = (HitlMessage) data;
+            if (msg.getSystem() == null) {
+                return null;
+            }
+            return msg.getSystem().getText();
         }
-        HitlMessage msg = (HitlMessage) data;
-        if (msg.getSystem() == null) {
-            return null;
+        if (data instanceof SystemMessage) {
+            return ((SystemMessage) data).getText();
         }
-        return msg.getSystem().getText();
+        return data == null ? null : String.valueOf(data);
     }
 
     protected void handleDefinitionTool(Object data, SseSecureWriter writer) {
         if (!(data instanceof ToolDefinition)) {
             return;
         }
-        OpenAiToolDefinitionDto dto = converter.toToolDefinitionDto((ToolDefinition) data);
+        AiToolDefinitionDto dto = converter.toToolDefinitionDto((ToolDefinition) data);
         if (dto == null) {
             return;
         }
@@ -226,15 +225,12 @@ public class AgentEventBridge {
         if (!(data instanceof ToolCallRequest)) {
             return;
         }
-        OpenAiToolCall call = converter.toOpenAiToolCall((ToolCallRequest) data);
-        if (call == null) {
-            return;
+        ToolCallRequest call = ((ToolCallRequest) data).copy();
+        if (call.getId() != null) {
+            toolCallMap.put(call.getId(), call);
         }
-        if (call.getId() != null && call.getFunction() != null) {
-            toolCallFunctionMap.put(call.getId(), call.getFunction());
-        }
-        RequestOpenAiToolMessage requestTool = new RequestOpenAiToolMessage(call);
-        OpenAiMessageVo vo = converter.buildMessageVo(AgentEventTypes.REQUEST_TOOL);
+        AiRequestToolMessage requestTool = new AiRequestToolMessage(call);
+        AiMessageVo vo = converter.buildMessageVo(AgentEventTypes.REQUEST_TOOL);
         vo.setRequest_tool(requestTool);
         writer.sendObject(vo, AgentEventTypes.REQUEST_TOOL);
     }
@@ -244,11 +240,11 @@ public class AgentEventBridge {
         if (toolMessage == null) {
             return;
         }
-        OpenAiToolMessage oaiToolMsg = new OpenAiToolMessage(toolMessage.getId(), toolMessage.getText());
-        OpenAiToolCallFunction function = resolveToolFunction(toolMessage);
-        EchoOpenAiToolMessage echo = new EchoOpenAiToolMessage(oaiToolMsg, function);
-        echo.createContent();
-        OpenAiMessageVo vo = converter.buildMessageVo(AgentEventTypes.ECHO_TOOL);
+        ToolMessage msg = new ToolMessage(toolMessage.getId(), toolMessage.getText());
+        ToolCallRequest call = resolveToolCall(toolMessage);
+        AiEchoToolMessage echo = new AiEchoToolMessage(msg, call);
+        echo.createText();
+        AiMessageVo vo = converter.buildMessageVo(AgentEventTypes.ECHO_TOOL);
         vo.setEcho_tool(echo);
         writer.sendObject(vo, AgentEventTypes.ECHO_TOOL);
     }
@@ -258,37 +254,42 @@ public class AgentEventBridge {
         if (toolMessage == null) {
             return;
         }
-        OpenAiToolMessage oaiToolMsg = new OpenAiToolMessage(toolMessage.getId(), toolMessage.getText());
-        OpenAiMessageVo vo = converter.buildMessageVo(AgentEventTypes.TOOL);
-        vo.setTool(oaiToolMsg);
+        ToolMessage msg = new ToolMessage(toolMessage.getId(), toolMessage.getText());
+        if (toolMessage.getRequest() != null) {
+            msg.setRequest(toolMessage.getRequest().copy());
+        }
+        AiMessageVo vo = converter.buildMessageVo(AgentEventTypes.TOOL);
+        vo.setTool(msg);
         writer.sendObject(vo, AgentEventTypes.TOOL);
     }
 
     protected ToolMessage extractToolMessage(Object data) {
-        if (!(data instanceof HitlMessage)) {
-            return null;
+        if (data instanceof HitlMessage) {
+            return ((HitlMessage) data).getTool();
         }
-        HitlMessage msg = (HitlMessage) data;
-        return msg.getTool();
+        if (data instanceof ToolMessage) {
+            return (ToolMessage) data;
+        }
+        return null;
     }
 
     /**
-     * 解析工具函数信息：优先取工具消息自带的 request，其次按 call_id 查已发出的 request_tool 映射
+     * 解析工具调用请求：优先取工具消息自带的 request，其次按 call_id 查已发出的 request_tool 映射
      */
-    protected OpenAiToolCallFunction resolveToolFunction(ToolMessage toolMessage) {
+    protected ToolCallRequest resolveToolCall(ToolMessage toolMessage) {
         if (toolMessage.getRequest() != null) {
-            OpenAiToolCallFunction function = converter.toToolCallFunction(toolMessage.getRequest());
-            if (function != null) {
-                return function;
-            }
+            return toolMessage.getRequest().copy();
         }
         if (toolMessage.getId() != null) {
-            OpenAiToolCallFunction function = toolCallFunctionMap.get(toolMessage.getId());
-            if (function != null) {
-                return function;
+            ToolCallRequest call = toolCallMap.get(toolMessage.getId());
+            if (call != null) {
+                return call;
             }
         }
-        return converter.newToolCallFunction("", "");
+        ToolCallRequest empty = new ToolCallRequest();
+        empty.setName("");
+        empty.setArguments("");
+        return empty;
     }
 
     protected void handleAssistantDelta(Object data, SseSecureWriter writer) {
@@ -296,14 +297,10 @@ public class AgentEventBridge {
             return;
         }
         AssistantMessageChunk chunk = (AssistantMessageChunk) data;
-        OpenAiCompletionChunkRespDto chunkDto = converter.toCompletionChunk(chunk, model);
-        if (chunkDto == null) {
-            return;
-        }
-        if (converter.toCompletionUsage(chunk.getUsage()) != null) {
+        if (hasUsage(chunk.getUsage())) {
             usageSentInCurrentRound = true;
         }
-        writer.sendObject(chunkDto, AgentEventTypes.ASSISTANT);
+        writer.sendObject(chunk, AgentEventTypes.ASSISTANT);
     }
 
     protected void handleAssistant(Object data, SseSecureWriter writer) {
@@ -315,18 +312,40 @@ public class AgentEventBridge {
         if (assistant == null) {
             return;
         }
-        OpenAiCompletionUsage usage = converter.toCompletionUsage(assistant.getUsage());
+        AiUsage usage = normalizeUsage(assistant.getUsage());
         if (!usageSentInCurrentRound && usage != null) {
             writer.sendObject(usage, AgentEventTypes.ECHO_USAGE);
         }
         usageSentInCurrentRound = false;
 
-        OpenAiAssistantMessage openAiAssistant = converter.toOpenAiAssistantMessage(assistant);
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("type", AgentEventTypes.ASSISTANT_DONE);
-        payload.put("assistant", openAiAssistant);
+        payload.put("assistant", assistant);
         payload.put("usage", usage);
         writer.sendObject(payload, AgentEventTypes.ASSISTANT_DONE);
+    }
+
+    protected boolean hasUsage(AiUsage usage) {
+        return normalizeUsage(usage) != null;
+    }
+
+    /**
+     * 规范化 usage：全空返回 null，否则仅保留 inputTokens/outputTokens/totalTokens
+     */
+    protected AiUsage normalizeUsage(AiUsage usage) {
+        if (usage == null) {
+            return null;
+        }
+        if (usage.getInputTokens() == null
+                && usage.getOutputTokens() == null
+                && usage.getTotalTokens() == null) {
+            return null;
+        }
+        AiUsage ret = new AiUsage();
+        ret.setInputTokens(usage.getInputTokens());
+        ret.setOutputTokens(usage.getOutputTokens());
+        ret.setTotalTokens(usage.getTotalTokens());
+        return ret;
     }
 
     protected void handleInterject(Object data, SseSecureWriter writer) {
@@ -334,7 +353,7 @@ public class AgentEventBridge {
             return;
         }
         HitlMessage msg = (HitlMessage) data;
-        OpenAiMessageVo vo = run.findInterjectMessageVo(msg);
+        AiMessageVo vo = run.findInterjectMessageVo(msg);
         if (vo == null) {
             vo = toMessageVo(msg);
         }
@@ -347,20 +366,22 @@ public class AgentEventBridge {
     /**
      * 兜底：当插话消息未登记原始 VO 时，按 HitlMessage 反向构建一个前端消息 VO
      */
-    protected OpenAiMessageVo toMessageVo(HitlMessage msg) {
+    protected AiMessageVo toMessageVo(HitlMessage msg) {
         if (msg == null || msg.getType() == null) {
             return null;
         }
-        OpenAiMessageVo vo = new OpenAiMessageVo();
+        AiMessageVo vo = new AiMessageVo();
         vo.setType(msg.getType());
         if (msg.getUser() != null) {
-            vo.setUser(new OpenAiUserMessage(msg.getUser().getText()));
+            UserMessage user = new UserMessage(msg.getUser().getText());
+            user.setFiles(msg.getUser().getFiles());
+            vo.setUser(user);
         } else if (msg.getSystem() != null) {
-            vo.setSystem(new OpenAiSystemMessage(msg.getSystem().getText()));
+            vo.setSystem(new SystemMessage(msg.getSystem().getText()));
         } else if (msg.getAssistant() != null) {
-            vo.setAssistant(converter.toOpenAiAssistantMessage(msg.getAssistant()));
+            vo.setAssistant(msg.getAssistant());
         } else if (msg.getTool() != null) {
-            vo.setTool(new OpenAiToolMessage(msg.getTool().getId(), msg.getTool().getText()));
+            vo.setTool(msg.getTool());
         }
         return vo;
     }
@@ -381,35 +402,32 @@ public class AgentEventBridge {
         Object toolCallsObj = map.get("toolCalls");
         Object approvalsObj = map.get("approvals");
 
-        List<OpenAiToolCall> toolCalls = new ArrayList<>();
-        Map<String, OpenAiToolCallFunction> functionMap = new HashMap<>();
+        List<ToolCallRequest> toolCalls = new ArrayList<>();
+        Map<String, ToolCallRequest> callMap = new HashMap<>();
         if (toolCallsObj instanceof List) {
             for (Object item : (List<?>) toolCallsObj) {
                 if (!(item instanceof ToolCallRequest)) {
                     continue;
                 }
-                OpenAiToolCall call = converter.toOpenAiToolCall((ToolCallRequest) item);
-                if (call == null) {
-                    continue;
-                }
+                ToolCallRequest call = ((ToolCallRequest) item).copy();
                 toolCalls.add(call);
-                if (call.getId() != null && call.getFunction() != null) {
-                    functionMap.put(call.getId(), call.getFunction());
+                if (call.getId() != null) {
+                    callMap.put(call.getId(), call);
                 }
             }
         }
 
-        List<OpenAiToolApprovalDto> approvals = new ArrayList<>();
+        List<AiToolCallApprovalDto> approvals = new ArrayList<>();
         if (approvalsObj instanceof List) {
             for (Object item : (List<?>) approvalsObj) {
                 if (!(item instanceof HitlToolCallApproval)) {
                     continue;
                 }
                 HitlToolCallApproval approval = (HitlToolCallApproval) item;
-                OpenAiToolApprovalDto dto = new OpenAiToolApprovalDto();
-                dto.setTool_call_id(approval.getId());
-                OpenAiToolCallFunction function = functionMap.get(approval.getId());
-                dto.setFunctionName(function == null ? null : function.getName());
+                AiToolCallApprovalDto dto = new AiToolCallApprovalDto();
+                dto.setId(approval.getId());
+                ToolCallRequest call = callMap.get(approval.getId());
+                dto.setName(call == null ? null : call.getName());
                 dto.setReject(approval.isReject());
                 dto.setRejectReason(approval.getRejectReason());
                 approvals.add(dto);
@@ -431,6 +449,6 @@ public class AgentEventBridge {
         if (assistant == null) {
             return;
         }
-        writer.sendObject(converter.toOpenAiAssistantMessage(assistant), AgentEventTypes.ACTION_SUMMARY_DONE);
+        writer.sendObject(assistant, AgentEventTypes.ACTION_SUMMARY_DONE);
     }
 }

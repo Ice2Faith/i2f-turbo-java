@@ -336,13 +336,13 @@
                             </div>
                             <template
                                     v-if="metas.enableCustomDisplay? (!metas.hiddenMessageTypes.includes('assistant_thinking')) :true">
-                                <div v-if="msg.type==='assistant' && msg[msg.type].reasoning_content"
+                                <div v-if="msg.type==='assistant' && msg[msg.type].thinking"
                                      class="thinking-content"
                                      :class="{
                                             'streaming-cursor': currentSession?.streamingStarted && msg.type==='assistant' && idx===currentAllMessages.length-1
                                             }"
-                                     :style="idx==currentAllMessages.length-1 && currentSession?.streamingStarted && !msg[msg.type].content ? 'max-height: unset;' : ''"
-                                     v-html="renderMarkdown('- thinking ...\n'+msg[msg.type].reasoning_content)">
+                                     :style="idx==currentAllMessages.length-1 && currentSession?.streamingStarted && !msg[msg.type].text ? 'max-height: unset;' : ''"
+                                     v-html="renderMarkdown('- thinking ...\n'+msg[msg.type].thinking)">
 
                                 </div>
                             </template>
@@ -442,23 +442,23 @@
 
                             <div class="bubble-actions">
                                 <el-popover
-                                        v-if="msg.usage && msg.usage.total_tokens>=0"
+                                        v-if="msg.usage && msg.usage.totalTokens>=0"
                                         placement="top-start"
                                         title="说明"
                                         width="200"
                                         trigger="hover">
                                     <p>
                                         tokens:<br/>
-                                        输入: {{msg.usage.prompt_tokens}}<br/>
-                                        输出: {{msg.usage.completion_tokens}}<br/>
-                                        总计: {{msg.usage.total_tokens}}<br/>
+                                        输入: {{msg.usage.inputTokens}}<br/>
+                                        输出: {{msg.usage.outputTokens}}<br/>
+                                        总计: {{msg.usage.totalTokens}}<br/>
                                     </p>
                                     <span slot="reference"
-                                          v-if="msg.usage && msg.usage.total_tokens>=0">
+                                          v-if="msg.usage && msg.usage.totalTokens>=0">
                                         tokens:
-                                        {{tokensValue(msg.usage.prompt_tokens)}} /
-                                        {{tokensValue(msg.usage.completion_tokens)}} /
-                                        {{tokensValue(msg.usage.total_tokens)}}
+                                        {{tokensValue(msg.usage.inputTokens)}} /
+                                        {{tokensValue(msg.usage.outputTokens)}} /
+                                        {{tokensValue(msg.usage.totalTokens)}}
                                     </span>
                                 </el-popover>
                                 <span class="hover-show-child">
@@ -667,15 +667,15 @@
                             trigger="hover">
                         <p>
                             总计 Tokens:<br/>
-                            输入: {{currentSessionTotalUsages.prompt_tokens}}<br/>
-                            输出: {{currentSessionTotalUsages.completion_tokens}}<br/>
-                            总计: {{currentSessionTotalUsages.total_tokens}}<br/>
+                            输入: {{currentSessionTotalUsages.inputTokens}}<br/>
+                            输出: {{currentSessionTotalUsages.outputTokens}}<br/>
+                            总计: {{currentSessionTotalUsages.totalTokens}}<br/>
                         </p>
                         <span slot="reference" v-if="currentSessionTotalUsages">
                             total: [
-                                    {{tokensValue(currentSessionTotalUsages.prompt_tokens)}} /
-                                    {{tokensValue(currentSessionTotalUsages.completion_tokens)}} /
-                                    {{tokensValue(currentSessionTotalUsages.total_tokens)}}
+                                    {{tokensValue(currentSessionTotalUsages.inputTokens)}} /
+                                    {{tokensValue(currentSessionTotalUsages.outputTokens)}} /
+                                    {{tokensValue(currentSessionTotalUsages.totalTokens)}}
                             ]
                         </span>
                     </el-popover>
@@ -687,15 +687,15 @@
                             trigger="hover">
                         <p>
                             可见区 Tokens:<br/>
-                            输入: {{currentSessionVisibleUsages.prompt_tokens}}<br/>
-                            输出: {{currentSessionVisibleUsages.completion_tokens}}<br/>
-                            总计: {{currentSessionVisibleUsages.total_tokens}}<br/>
+                            输入: {{currentSessionVisibleUsages.inputTokens}}<br/>
+                            输出: {{currentSessionVisibleUsages.outputTokens}}<br/>
+                            总计: {{currentSessionVisibleUsages.totalTokens}}<br/>
                         </p>
                         <span slot="reference" v-if="currentSessionVisibleUsages">
                             visible: [
-                                {{tokensValue(currentSessionVisibleUsages.prompt_tokens)}} /
-                                {{tokensValue(currentSessionVisibleUsages.completion_tokens)}} /
-                                {{tokensValue(currentSessionVisibleUsages.total_tokens)}}
+                                {{tokensValue(currentSessionVisibleUsages.inputTokens)}} /
+                                {{tokensValue(currentSessionVisibleUsages.outputTokens)}} /
+                                {{tokensValue(currentSessionVisibleUsages.totalTokens)}}
                             ]
                         </span>
                     </el-popover>
@@ -748,7 +748,7 @@
                             消息类型，也就是在与大模型交互是使用的消息类型。<br/>
                             用户消息(user)，也叫用户提示词，一般情况下，用户发送的都是用户消息。<br/>
                             系统消息(system)，也叫系统提示词，一般是设计师提前制定的，用于限定大模型的角色，职责范围的或者推理约束的。<br/>
-                            助手消息(assistant)，也就是大模型答复的消息内容，其中有一个特例，包含工具调用契约(tool_calls)。<br/>
+                            助手消息(assistant)，也就是大模型答复的消息内容，其中有一个特例，包含工具调用契约(toolCallRequestList)。<br/>
                             工具消息(tool)，这是一个比较特殊的消息，助手消息可能返回一个工具调用契约，调用方需要根据这个契约，调用执行工具，并且返回调用结果。<br/>
                             <br/>
                             在多轮对话中，模型会重新读取一遍整个对话列表，重新理解角色设定、用户提问、回答内容等，这也就是模型具有记忆的最初形式。<br/>
@@ -1639,8 +1639,8 @@
                     </el-row>
                     <el-row>
                         <el-descriptions :column="metas.windowSize.isMobileWidth?1:2">
-                            <el-descriptions-item label="名称">{{item.functionName}}</el-descriptions-item>
-                            <el-descriptions-item label="调用ID">{{item.tool_call_id}}</el-descriptions-item>
+                            <el-descriptions-item label="名称">{{item.name}}</el-descriptions-item>
+                            <el-descriptions-item label="调用ID">{{item.id}}</el-descriptions-item>
                             <el-descriptions-item label="描述">{{item.definition?.description}}</el-descriptions-item>
                             <el-descriptions-item label="参数列表">{{item.definition?.parameterNames}}
                             </el-descriptions-item>
@@ -1648,7 +1648,7 @@
                             <el-descriptions-item label="绑定类">{{item.definition?.bindClass}}</el-descriptions-item>
                             <el-descriptions-item label="绑定方法">{{item.definition?.bindMethod}}
                             </el-descriptions-item>
-                            <el-descriptions-item label="调用参数">{{item.function?.arguments}}</el-descriptions-item>
+                            <el-descriptions-item label="调用参数">{{item.call?.arguments}}</el-descriptions-item>
                         </el-descriptions>
                     </el-row>
                 </el-row>
@@ -2061,7 +2061,7 @@
                     return '';
                 }
                 let msg = item[item.type] || {};
-                return msg.content || '';
+                return msg.text || '';
             },
             pendingInterjectPreview() {
                 let text = (this.pendingInterjectText || '').replace(/\s+/g, ' ').trim();
@@ -2072,9 +2072,9 @@
             },
             currentSessionTotalUsages() {
                 let ret = {
-                    prompt_tokens: -1,
-                    completion_tokens: -1,
-                    total_tokens: -1
+                    inputTokens: -1,
+                    outputTokens: -1,
+                    totalTokens: -1
                 }
 
                 let sid = this.metas.activeSessionId;
@@ -2086,16 +2086,16 @@
             },
             currentSessionVisibleUsages() {
                 let ret = {
-                    prompt_tokens: -1,
-                    completion_tokens: -1,
-                    total_tokens: -1
+                    inputTokens: -1,
+                    outputTokens: -1,
+                    totalTokens: -1
                 }
                 let list = this.currentMessages
                 list.forEach(e => {
-                    if (e.usage && e.usage.total_tokens >= 0) {
-                        ret.prompt_tokens += e.usage.prompt_tokens;
-                        ret.completion_tokens += e.usage.completion_tokens;
-                        ret.total_tokens += e.usage.total_tokens;
+                    if (e.usage && e.usage.totalTokens >= 0) {
+                        ret.inputTokens += e.usage.inputTokens;
+                        ret.outputTokens += e.usage.outputTokens;
+                        ret.totalTokens += e.usage.totalTokens;
                     }
                 })
                 return ret;
@@ -2283,7 +2283,7 @@
                         checkboxDialog: {
                             show: false,
                             title: '多选框',
-                            tool_call_id: '',
+                            id: '',
                             checked: [],
                             question: '你喜欢什么颜色',
                             options: [
@@ -2302,7 +2302,7 @@
                         radioDialog: {
                             show: false,
                             title: '单选框',
-                            tool_call_id: '',
+                            id: '',
                             checked: null,
                             question: '你喜欢什么颜色',
                             options: [
@@ -2370,7 +2370,7 @@
                         recycleToolArgumentMinLength: 512,
                         webjsToolResults: [
                             /*{
-                                tool_call_id: '',
+                                id: '',
                                 content: ''
                             }*/
                         ]
@@ -2447,7 +2447,7 @@
 
 
                     let item = list[index];
-                    item[item.type].content = content;
+                    item[item.type].text = content;
                 } else if (this.dialog.messageEditor.type == 'edit-data-message') {
                     let sid = this.dialog.messageEditor.messageSid;
                     if (!sid) {
@@ -2474,7 +2474,7 @@
                         let ok = false;
                         if (list.length && list.length > 0) {
                             let item = list[0];
-                            if (item && item.type && item[item.type] && item[item.type].content) {
+                            if (item && item.type && item[item.type] && item[item.type].text) {
                                 let session = this.createSession();
                                 let sessionId = session.sessionId;
                                 this.$set(this.metas.historyMessageMap, sessionId, [...list]);
@@ -2483,7 +2483,7 @@
                                 for (let i = 0; i < list.length; i++) {
                                     let msg = list[i];
                                     if (msg.type == 'user') {
-                                        let title = msg[msg.type].content
+                                        let title = msg[msg.type].text
                                         if (title.startsWith('- [send time]')) {
                                             let arr = title.split('---', 2);
                                             if (arr.length == 2) {
@@ -2611,9 +2611,9 @@
                     title: '新对话',
                     checked: false,
                     usage: {
-                        prompt_tokens: -1,
-                        completion_tokens: -1,
-                        total_tokens: -1
+                        inputTokens: -1,
+                        outputTokens: -1,
+                        totalTokens: -1
                     },
                     sessionRecordsMap: {},
                     recycleMap: {},
@@ -2719,9 +2719,9 @@
                         if (session) {
                             session.title = '新对话';
                             session.usage = {
-                                prompt_tokens: -1,
-                                completion_tokens: -1,
-                                total_tokens: -1
+                                inputTokens: -1,
+                                outputTokens: -1,
+                                totalTokens: -1
                             }
                             session.sessionRecordsMap = {}
                             session.recycleMap = {}
@@ -2822,8 +2822,7 @@
                                 hidden: false,
                             }
                             item[type] = {
-                                role: type,
-                                content: text
+                                text: text
                             }
                             messages.push(item);
                         })
@@ -3079,14 +3078,14 @@
             },
             extraMessageContent(msg, idx) {
                 if (msg.type == 'assistant' && idx === this.currentMessages.length - 1) {
-                    return msg[msg.type].content || msg.progress
+                    return msg[msg.type].text || msg.progress
                 }
-                return msg[msg.type].content
+                return msg[msg.type].text
             },
             renderMessageMarkdown(msg, idx) {
                 let text = this.extraMessageContent(msg, idx);
                 if (!text || text == '') {
-                    if (msg[msg.type].tool_calls && msg[msg.type].tool_calls.length > 0) {
+                    if (msg[msg.type].toolCallRequestList && msg[msg.type].toolCallRequestList.length > 0) {
                         text = '[工具调用请求]';
                     }
                 }
@@ -3114,18 +3113,17 @@
                     this.form.attachFiles = [];
                 }
                 item[this.form.messageType] = {
-                    role: this.form.messageType,
-                    content: text,
+                    text: text,
                 }
                 if (this.form.messageType == 'assistant') {
-                    item[this.form.messageType].reasoning_content = '';
+                    item[this.form.messageType].thinking = '';
                 }
                 this.form.inputText = '';
                 return item
             },
             // ---- 会话单飞调度 ----
             // 同一会话同一时刻只允许一个请求在飞（一次只有一个 ReAct 循环）
-            // 循环运行中的所有用户输入，统一作为插话入队，只在安全临界点（tool_calls+tool 完整之后）投递
+            // 循环运行中的所有用户输入，统一作为插话入队，只在安全临界点（toolCallRequestList+tool 完整之后）投递
             sendInterjectMessage() {
                 // 统一入口：运行中则入队插话，未运行则作为普通发送
                 this.sendMessage()
@@ -3202,13 +3200,13 @@
                     return false
                 }
                 let type = msg.type
-                let content = (msg[type] && msg[type].content) || ''
+                let content = (msg[type] && msg[type].text) || '';
                 for (let i = 0; i < list.length; i++) {
                     let item = list[i]
                     if (!item || item.type != type) {
                         continue
                     }
-                    let itemContent = (item[item.type] && item[item.type].content) || ''
+                    let itemContent = (item[item.type] && item[item.type].text) || '';
                     if (itemContent == content) {
                         list.splice(i, 1)
                         return true
@@ -3272,7 +3270,7 @@
                 }
                 let msg = item[item.type] || {};
                 // 去掉发送时附加的时间前缀，再次发送时会重新生成
-                let content = this.stripUserSendTime(msg.content || '');
+                let content = this.stripUserSendTime(msg.text || '');
                 let inputText = this.form.inputText || '';
                 if (inputText.trim()) {
                     this.form.inputText = inputText + '\n' + content;
@@ -3510,7 +3508,7 @@
                 if (session && (!session.title || session.title === '新对话')
                     && options.action != 'summary-history') {
                     let lastMsg = messages[messages.length - 1];
-                    let text = lastMsg[lastMsg.type].content;
+                    let text = lastMsg[lastMsg.type].text;
                     if (text.startsWith('- [send time]')) {
                         let arr = text.split('---', 2);
                         if (arr.length == 2) {
@@ -3601,14 +3599,12 @@
                         }
                     }
                     if (lastApiMsg && lastApiMsg.type == 'assistant') {
-                        let calls = lastApiMsg[lastApiMsg.type].tool_calls;
+                        let calls = lastApiMsg[lastApiMsg.type].toolCallRequestList;
                         if (calls && calls.length > 0) {
                             let needProcessCalls = []
                             calls.forEach(call => {
                                 let id = call.id;
-                                let func = call.function;
-                                let funcName = func.name;
-                                let funcArguments = func.arguments;
+                                let funcName = call.name || '';
                                 let lastName = funcName;
                                 let idx = funcName.lastIndexOf('.');
                                 if (idx >= 0) {
@@ -3617,7 +3613,7 @@
                                 if (['webjs_form_radio',
                                     'webjs_form_checkbox'
                                 ].includes(lastName)) {
-                                    if (this.form.webjsToolResults.filter(e => e.tool_call_id == id).length == 0) {
+                                    if (this.form.webjsToolResults.filter(e => e.id == id).length == 0) {
                                         needProcessCalls.push({
                                             lastName: lastName,
                                             call: call
@@ -3629,13 +3625,13 @@
                                 let item = needProcessCalls[0]
                                 let call = item.call;
                                 if (item.lastName == 'webjs_form_radio') {
-                                    this.dialog.radioDialog.tool_call_id = call.id
-                                    let argsMap = JSON.parse(call.function.arguments)
+                                    this.dialog.radioDialog.id = call.id
+                                    let argsMap = JSON.parse(call.arguments)
                                     this.showRadioDialog(argsMap.question, argsMap.options)
                                     return
                                 } else if (item.lastName == 'webjs_form_checkbox') {
-                                    this.dialog.checkboxDialog.tool_call_id = call.id
-                                    let argsMap = JSON.parse(call.function.arguments)
+                                    this.dialog.checkboxDialog.id = call.id
+                                    let argsMap = JSON.parse(call.arguments)
                                     this.showCheckboxDialog(argsMap.question, argsMap.options)
                                     return
                                 }
@@ -3673,18 +3669,17 @@
                         type: 'assistant',
                         hidden: false,
                         assistant: {
-                            role: 'assistant',
-                            content: '',
-                            reasoning_content: '',
+                            text: '',
+                            thinking: '',
                         },
                         progress: '',
                         attachFiles: [],
                         asyncTasks: [],
                         asyncTasksAttachFiles: [],
                         usage: {
-                            prompt_tokens: -1,
-                            completion_tokens: -1,
-                            total_tokens: -1
+                            inputTokens: -1,
+                            outputTokens: -1,
+                            totalTokens: -1
                         }
                     }
                 };
@@ -3715,9 +3710,9 @@
                         return false
                     }
                     let assistant = msg.assistant || {};
-                    let content = assistant.content || '';
-                    let reasoning = assistant.reasoning_content || '';
-                    let calls = assistant.tool_calls || [];
+                    let content = assistant.text || '';
+                    let reasoning = assistant.thinking || '';
+                    let calls = assistant.toolCallRequestList || [];
                     let attachFiles = msg.attachFiles || [];
                     let asyncTasks = msg.asyncTasks || [];
                     return !content && !reasoning && calls.length == 0
@@ -3741,17 +3736,6 @@
                     return lastFinalizedAssistantMsg || ensureActivePlaceholder();
                 };
 
-                let demoCallsMap = {
-                    0: {
-                        index: 0,
-                        id: "call_01f11a665a3e4b8195a289",
-                        type: "function",
-                        function: {
-                            name: "get_current_datetime",
-                            arguments: "{}"
-                        }
-                    }
-                }
                 let toolDefinitionList = []
                 let runStatus = ''
 
@@ -3763,7 +3747,7 @@
                     let item = messages[i];
                     if (item.type == 'echo_truth_content'
                         || item.type == 'echo_truth_sync') {
-                        truthContent = item[item.type].content;
+                        truthContent = item[item.type].text || '';
                         break;
                     }
                 }
@@ -3818,13 +3802,13 @@
 
                             let needAppend = true;
                             let len = messages.length;
-                            let cnt = this.metas.maxHistoryCount;
-                            for (let i = len.length - 1; i >= 0; i--) {
+                            let cnt = _this.metas.maxHistoryCount;
+                            for (let i = len - 1; i >= 0; i--) {
                                 if (cnt <= 0) {
                                     break;
                                 }
                                 let msg = messages[i]
-                                if (msg[msg.type]?.content == json[json.type]?.content) {
+                                if (msg[msg.type]?.text == json[json.type]?.text) {
                                     needAppend = false;
                                     break;
                                 }
@@ -3983,16 +3967,19 @@
                         if (resp.attrs && resp.attrs.type == 'assistant_done') {
                             let doneAssistant = (json && json.assistant) || {};
                             let doneTarget = currentAssistantMsg || ensureActivePlaceholder();
-                            if (doneAssistant.role) {
-                                doneTarget.assistant.role = doneAssistant.role;
+                            if (doneAssistant.text) {
+                                doneTarget.assistant.text = doneAssistant.text;
                             }
-                            if (doneAssistant.content) {
-                                doneTarget.assistant.content = doneAssistant.content;
+                            if (doneAssistant.thinking) {
+                                doneTarget.assistant.thinking = doneAssistant.thinking;
                             }
-                            if (doneAssistant.tool_calls && doneAssistant.tool_calls.length > 0) {
-                                doneTarget.assistant.tool_calls = doneAssistant.tool_calls;
+                            if (doneAssistant.finishReason) {
+                                doneTarget.assistant.finishReason = doneAssistant.finishReason;
                             }
-                            // 基座 assistant_done 不携带 reasoning_content，保留流式累计内容
+                            if (doneAssistant.toolCallRequestList && doneAssistant.toolCallRequestList.length > 0) {
+                                doneTarget.assistant.toolCallRequestList = doneAssistant.toolCallRequestList;
+                            }
+                            // 基座 assistant_done 已携带完整 thinking，若为空则保留流式累计内容
                             doneTarget.progress = '';
                             currentAssistantFinalized = true;
                             if (finalizedPlaceholders.indexOf(doneTarget) < 0) {
@@ -4027,15 +4014,14 @@
                                 if (!item || item.reject !== true) {
                                     return;
                                 }
-                                let call = toolCallMap[item.tool_call_id] || {};
-                                let func = call.function || {};
-                                let funcName = item.functionName || func.name || '';
+                                let call = toolCallMap[item.id] || {};
+                                let funcName = item.name || call.name || '';
                                 toolApprovalList.push({
-                                    tool_call_id: item.tool_call_id,
-                                    functionName: funcName,
+                                    id: item.id,
+                                    name: funcName,
                                     reject: false,
                                     rejectReason: '',
-                                    function: func,
+                                    call: call,
                                     definition: toolDefinitionMap[funcName]
                                 });
                             });
@@ -4056,27 +4042,27 @@
                             return;
                         }
                         let incrUsage = function (usage) {
-                            if (!usage || !usage.prompt_tokens) {
+                            if (!usage || !usage.inputTokens) {
                                 return
                             }
                             let usageMsg = ensureActivePlaceholder();
                             if (!usageMsg.usage) {
                                 usageMsg.usage = {
-                                    prompt_tokens: 0,
-                                    completion_tokens: 0,
-                                    total_tokens: 0
+                                    inputTokens: 0,
+                                    outputTokens: 0,
+                                    totalTokens: 0
                                 };
                             }
                             try {
-                                usageMsg.usage.prompt_tokens += usage.prompt_tokens;
-                                usageMsg.usage.completion_tokens += usage.completion_tokens;
-                                usageMsg.usage.total_tokens += usage.total_tokens;
+                                usageMsg.usage.inputTokens += usage.inputTokens;
+                                usageMsg.usage.outputTokens += usage.outputTokens;
+                                usageMsg.usage.totalTokens += usage.totalTokens;
                             } catch (e) {
                             }
                             try {
-                                _this.currentSessionTotalUsages.prompt_tokens += usage.prompt_tokens;
-                                _this.currentSessionTotalUsages.completion_tokens += usage.completion_tokens;
-                                _this.currentSessionTotalUsages.total_tokens += usage.total_tokens;
+                                _this.currentSessionTotalUsages.inputTokens += usage.inputTokens;
+                                _this.currentSessionTotalUsages.outputTokens += usage.outputTokens;
+                                _this.currentSessionTotalUsages.totalTokens += usage.totalTokens;
                             } catch (e) {
                             }
                         }
@@ -4087,15 +4073,15 @@
                         }
 
                         if (json.usage) {
-                            // usage={"prompt_tokens":10,"completion_tokens":12,"total_tokens":22}
+                            // usage={"inputTokens":10,"outputTokens":12,"totalTokens":22}
                             incrUsage(json.usage)
                         }
 
-                        let delta = json.choices && json.choices[0] && json.choices[0].delta;
-                        let content = (delta && delta.content) ? delta.content : '';
-                        let reasoning_content = (delta && delta.reasoning_content) ? delta.reasoning_content : '';
+                        // 基座流式分片：AssistantMessageChunk{text, thinking, finishReason, toolCallRequestList, usage}
+                        let content = json.text || '';
+                        let thinking = json.thinking || '';
                         // 工具调用增量不再本地回放，统一由 assistant_done/request_tool 事件驱动展示
-                        if (!content && !reasoning_content) {
+                        if (!content && !thinking) {
                             return;
                         }
                         let deltaTarget = ensureActivePlaceholder();
@@ -4104,17 +4090,17 @@
                                 session.streamingStarted = true;
                                 _this.$nextTick(() => _this.scrollToBottom());
                             }
-                            if (!deltaTarget.assistant.content) {
+                            if (!deltaTarget.assistant.text) {
                                 _this.$nextTick(() => _this.scrollToBottom());
                             }
-                            deltaTarget.assistant.content += content;
+                            deltaTarget.assistant.text += content;
                         }
-                        if (reasoning_content) {
+                        if (thinking) {
                             if (!session.streamingStarted) {
                                 session.streamingStarted = true;
                                 _this.$nextTick(() => _this.scrollToBottom());
                             }
-                            deltaTarget.assistant.reasoning_content += reasoning_content;
+                            deltaTarget.assistant.thinking += thinking;
                         }
                     } catch (e) { /* 忽略解析错误 */
                     }
@@ -4163,7 +4149,7 @@
                     req.autoApprovalToolTags = this.form.autoApprovalToolTags;
                     req.summaryNeedContinue = !!(options.needContinue || (session.lastOptions && session.lastOptions.needContinue));
                     // 插话：只在此安全临界点投递
-                    // 后端会在工具调用（tool_calls+tool）完整结束之后，把插话作为本轮最后一条消息插入
+                    // 后端会在工具调用（toolCallRequestList+tool）完整结束之后，把插话作为本轮最后一条消息插入
                     // 本地不直接插入显示，而是等后端在真正插入的时机回显（echo_interject）
                     // 会话总结独占一轮：总结指令所在轮次以及其后的工具续跑轮都不投递插话，
                     // 插话留在队列中由下一轮投递，保证总结内容不被其他消息干扰
@@ -4179,8 +4165,13 @@
                         // 记录待回显的插话，本轮结束时仍未回显则退回队列，避免静默丢失
                         runtime.pendingInterjectEcho = interject;
                     }
-                    // 审批列表使用快照，避免后续被新事件覆盖
-                    req.toolApprovalList = [...(this.form.toolApprovalList || [])];
+                    // 审批列表使用快照，避免后续被新事件覆盖（仅提交基座审批字段）
+                    req.toolApprovalList = (this.form.toolApprovalList || []).map(item => ({
+                        id: item.id,
+                        name: item.name,
+                        reject: item.reject,
+                        rejectReason: item.rejectReason
+                    }));
                     req = this.transferSend(req);
                     // 审批信息已随请求加密发送，及时清空本地列表，避免普通对话误走审批回放
                     this.form.toolApprovalList = [];
@@ -4221,7 +4212,7 @@
                     }
 
                     let ttsMsg = lastFinalizedAssistantMsg || currentAssistantMsg;
-                    if (this.form.enableAutoTts && ttsMsg && ttsMsg.assistant && ttsMsg.assistant.content) {
+                    if (this.form.enableAutoTts && ttsMsg && ttsMsg.assistant && ttsMsg.assistant.text) {
                         this.onTts(ttsMsg)
                     }
 
@@ -4330,7 +4321,7 @@
                     }
                     let errorTargetMsg = currentAssistantMsg || lastFinalizedAssistantMsg;
                     if (errorTargetMsg && errorTargetMsg.assistant) {
-                        errorTargetMsg.assistant.content = errorTargetMsg.assistant.content || ('[\u8bf7\u6c42\u9519\u8bef] ' + errMsg);
+                        errorTargetMsg.assistant.text = errorTargetMsg.assistant.text || ('[\u8bf7\u6c42\u9519\u8bef] ' + errMsg);
                     }
                 } finally {
                     this.$responsing = false;
@@ -4475,7 +4466,7 @@
                     return
                 }
                 let item = list[index];
-                let content = item[item.type].content;
+                let content = item[item.type].text;
                 copy2clipboard(content);
             },
             editDataSelectMessage(msg) {
@@ -4525,7 +4516,7 @@
                     return
                 }
                 let item = list[index];
-                let content = item[item.type].content;
+                let content = item[item.type].text;
 
                 this.dialog.messageEditor.type = 'edit-message';
                 this.dialog.messageEditor.messageIndex = index;
@@ -4552,8 +4543,7 @@
                     hidden: false,
                     control: 'summary',
                     user: {
-                        role: 'user',
-                        content: 'Summarize all previous conversations, keep it brief, accurate, and to the point. ' +
+                        text: 'Summarize all previous conversations, keep it brief, accurate, and to the point. ' +
                             'Unfinished tasks, to-dos, task progress, session record types, interaction/tool/etc. preferences, and key user information or issues. ' +
                             'This is to ensure that the remaining tasks can be seamlessly continued after summarization, since all previous context will be lost and only the summary will remain. ' +
                             (needContinue ? 'Must stop generating immediately after finishing the summary. ' : '') +
@@ -4581,7 +4571,7 @@
                 let messages = this.findSessionMessages(session.sessionId);
                 let last = messages[messages.length - 1];
                 if (last && last.type == 'user' && last.user
-                    && (last.user.content || '').indexOf('Summarize all previous conversations') == 0) {
+                    && (last.user.text || '').indexOf('Summarize all previous conversations') == 0) {
                     return
                 }
                 messages.push(this.createSummaryHistoryMessage(needContinue));
@@ -4626,8 +4616,7 @@
                     type: 'user',
                     hidden: false,
                     user: {
-                        role: 'user',
-                        content: 'continue'
+                        text: 'continue'
                     }
                 });
                 let options = {sessionId: target.sessionId}
@@ -4639,7 +4628,7 @@
                 this.directSendMessage(options)
             },
             onTts(msg) {
-                let content = msg[msg.type].content;
+                let content = msg[msg.type].text;
                 if (this.form.useQwenTts) {
                     if (msg.qwenTts && msg.qwenTts.fileUrl) {
                         let fileUrl = msg.qwenTts.fileUrl;
@@ -5169,7 +5158,7 @@
             onCheckboxDialogCancel() {
                 this.dialog.checkboxDialog.checked = []
                 let toolContent = {
-                    tool_call_id: this.dialog.checkboxDialog.tool_call_id,
+                    id: this.dialog.checkboxDialog.id,
                     content: JSON.stringify([])
                 }
                 this.form.webjsToolResults.push(toolContent)
@@ -5181,7 +5170,7 @@
                     .filter(e => this.dialog.checkboxDialog.checked.includes(e.index))
                     .map(e => e.content)
                 let toolContent = {
-                    tool_call_id: this.dialog.checkboxDialog.tool_call_id,
+                    id: this.dialog.checkboxDialog.id,
                     content: JSON.stringify(items)
                 }
                 this.form.webjsToolResults.push(toolContent)
@@ -5210,7 +5199,7 @@
             onRadioDialogCancel() {
                 this.dialog.radioDialog.checked = null
                 let toolContent = {
-                    tool_call_id: this.dialog.radioDialog.tool_call_id,
+                    id: this.dialog.radioDialog.id,
                     content: null
                 }
                 this.form.webjsToolResults.push(toolContent)
@@ -5222,7 +5211,7 @@
                     .filter(e => this.dialog.radioDialog.checked == e.index)
                     .map(e => e.content)
                 let toolContent = {
-                    tool_call_id: this.dialog.radioDialog.tool_call_id,
+                    id: this.dialog.radioDialog.id,
                     content: JSON.stringify(items.length > 0 ? items[0] : null)
                 }
                 this.form.webjsToolResults.push(toolContent)

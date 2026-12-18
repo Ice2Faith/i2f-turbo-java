@@ -15,6 +15,7 @@ import i2f.springboot.ops.home.provider.IOpsProvider;
 import i2f.springboot.ops.openai.async.AsyncTaskDispatcher;
 import i2f.springboot.ops.openai.async.AsyncTaskItem;
 import i2f.springboot.ops.openai.controller.OfficeFormatUtil;
+import i2f.springboot.ops.openai.data.OpenAiMeta;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
 import i2f.web.servlet.ServletFileUtil;
 import lombok.Data;
@@ -347,9 +348,15 @@ public class AgentOpsController implements IOpsProvider {
             if (asyncTasks == null) {
                 return transfer.success(Collections.emptyList());
             }
+            OpenAiMeta openAiMeta = null;
+            if (req.getMeta() != null) {
+                openAiMeta = new OpenAiMeta();
+                openAiMeta.setBaseUrl(req.getMeta().getBaseUrl());
+                openAiMeta.setApiKey(req.getMeta().getApiKey());
+            }
             List<AsyncTaskItem> result = new ArrayList<>(asyncTasks.size());
             for (AsyncTaskItem item : asyncTasks) {
-                result.add(asyncTaskDispatcher.query(item, req.getMeta()));
+                result.add(asyncTaskDispatcher.query(item, openAiMeta));
             }
             return transfer.success(result);
         } catch (Throwable e) {

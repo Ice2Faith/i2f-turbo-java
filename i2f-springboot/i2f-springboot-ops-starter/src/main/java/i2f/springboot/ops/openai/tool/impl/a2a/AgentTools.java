@@ -7,7 +7,6 @@ import i2f.ai.rest.openai.model.data.OpenAiSystemMessage;
 import i2f.ai.rest.openai.model.data.OpenAiUserMessage;
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
-import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.annotations.Tool;
 import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
@@ -15,7 +14,6 @@ import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
 import i2f.spring.web.rest.SpringWebRestClient;
 import i2f.springboot.ops.openai.data.OpenAiCompletionDto;
-import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
 import i2f.springboot.ops.openai.util.OpenAiOptionsUtil;
 import lombok.Data;
@@ -116,8 +114,7 @@ public class AgentTools {
                 "    \"errorMessage\": \"无有效的更新条件\"\n" +
                 "}";
 
-        OpenAiOperateDto req = ToolCallContextHolder.get("req");
-        OpenAiOpsProperties.OpenAiOptions endpoint = OpenAiOptionsUtil.getOrDefaultEndpoint(req, openAiOpsProperties);
+        OpenAiOpsProperties.OpenAiOptions endpoint = OpenAiOptionsUtil.getOrDefaultEndpoint(OpenAiOptionsUtil.extractRequestAiOptions(), openAiOpsProperties);
         if (endpoint == null || !endpoint.isEnable()) {
             throw new IllegalStateException("not openai endpoint config!");
         }
@@ -194,8 +191,7 @@ public class AgentTools {
             );
         }
 
-        OpenAiOperateDto req = ToolCallContextHolder.get("req");
-        OpenAiOpsProperties.OpenAiOptions endpoint = OpenAiOptionsUtil.getOrDefaultEndpoint(req, openAiOpsProperties);
+        OpenAiOpsProperties.OpenAiOptions endpoint = OpenAiOptionsUtil.getOrDefaultEndpoint(OpenAiOptionsUtil.extractRequestAiOptions(), openAiOpsProperties);
         if (endpoint == null || !endpoint.isEnable()) {
             throw new IllegalStateException("not openai endpoint config!");
         }

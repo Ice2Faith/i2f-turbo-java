@@ -1,5 +1,7 @@
 package i2f.springboot.ops.openai.util;
 
+import i2f.ai.std.tool.ToolCallContextHolder;
+import i2f.springboot.ops.agent.data.AiOperateDto;
 import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
 
@@ -9,13 +11,32 @@ import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
  * @desc
  */
 public class OpenAiOptionsUtil {
-    public static OpenAiOpsProperties.OpenAiOptions getOrDefaultEndpoint(OpenAiOperateDto req, OpenAiOpsProperties properties) {
-        if (req != null) {
+    public static OpenAiOpsProperties.OpenAiOptions extractRequestAiOptions() {
+        OpenAiOpsProperties.OpenAiOptions ret = new OpenAiOpsProperties.OpenAiOptions();
+        Object req = ToolCallContextHolder.get("req");
+        if (req instanceof OpenAiOperateDto) {
+            OpenAiOperateDto dto = (OpenAiOperateDto) req;
+            ret.setBaseUrl(dto.getMeta().getBaseUrl());
+            ret.setApiKey(dto.getMeta().getApiKey());
+            ret.setModel(dto.getCompletion().getModel());
+            ret.setEnable(true);
+        } else if (req instanceof AiOperateDto) {
+            AiOperateDto dto = (AiOperateDto) req;
+            ret.setBaseUrl(dto.getMeta().getBaseUrl());
+            ret.setApiKey(dto.getMeta().getApiKey());
+            ret.setModel(dto.getCompletion().getModel());
+            ret.setEnable(true);
+        }
+        return ret;
+    }
+
+    public static OpenAiOpsProperties.OpenAiOptions getOrDefaultEndpoint(OpenAiOpsProperties.OpenAiOptions req, OpenAiOpsProperties properties) {
+        if (req != null && req.getBaseUrl() != null) {
             OpenAiOpsProperties.OpenAiOptions ret = new OpenAiOpsProperties.OpenAiOptions();
             ret.setEnable(true);
-            ret.setModel(req.getCompletion().getModel());
-            ret.setBaseUrl(req.getMeta().getBaseUrl());
-            ret.setApiKey(req.getMeta().getApiKey());
+            ret.setModel(req.getModel());
+            ret.setBaseUrl(req.getBaseUrl());
+            ret.setApiKey(req.getApiKey());
             return ret;
         }
         if (properties != null && properties.getDefaultEndpoint() != null) {
@@ -30,13 +51,13 @@ public class OpenAiOptionsUtil {
         return null;
     }
 
-    public static OpenAiOpsProperties.OpenAiOptions getOrDefaultDashScopeEndpoint(OpenAiOperateDto req, OpenAiOpsProperties properties) {
-        if (req != null) {
+    public static OpenAiOpsProperties.OpenAiOptions getOrDefaultDashScopeEndpoint(OpenAiOpsProperties.OpenAiOptions req, OpenAiOpsProperties properties) {
+        if (req != null && req.getBaseUrl() != null) {
             OpenAiOpsProperties.OpenAiOptions ret = new OpenAiOpsProperties.OpenAiOptions();
             ret.setEnable(true);
-            ret.setModel(req.getCompletion().getModel());
-            ret.setBaseUrl(req.getMeta().getBaseUrl());
-            ret.setApiKey(req.getMeta().getApiKey());
+            ret.setModel(req.getModel());
+            ret.setBaseUrl(req.getBaseUrl());
+            ret.setApiKey(req.getApiKey());
             return ret;
         }
         if (properties != null && properties.getDashscopeEndpoint() != null) {
