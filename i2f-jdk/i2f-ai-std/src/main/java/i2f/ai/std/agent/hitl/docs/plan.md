@@ -29,12 +29,15 @@
 
 - 统一追加驱动：所有输入经 `append` 进入待投递队列，由单飞驱动者在安全边界消费；
 - 上下文注入：技能推荐与技能清单、工具合并与 LRU 裁剪、基于 embedding 的语义推荐、主动 RAG；
-- 工具执行：并行/串行、超时占位、审批、外部预执行结果、结构化临时工具、顺序对齐、单工具调用次数上限与同参数失败熔断；
+-
+工具执行：并行/串行、超时占位、审批、外部预执行结果、结构化临时工具、顺序对齐、单工具调用次数上限与同参数失败熔断、控制面工具调用拦截器（拦截 `ToolManager.callTool`
+，统一覆盖本地与 MCP 工具）；
 - 历史治理：截断/总结压缩、历史归档 `historyList`、`ref://` 回收映射、置顶 system 合并；
 - 持久化：`HitlAgentSessionStore` 抽象与默认文件系统实现 `DefaultHitlAgentSessionStore`；
-- 运行期依赖抽象：`HitlRuntimeContext` 及默认实现、容器解析实现、委托包装实现。
+- 运行期依赖抽象：`HitlRuntimeContext` 及默认实现、容器解析实现、委托包装实现；
+- 运行控制：控制面中断开关（`volatile`，接口调用前自动重置）与线程中断统一以 `interrupted` 退出并发射状态事件。
 
-不在基座范围：多模态输入、工具多模态/特殊返回类型扩展、工具异步任务、标签过滤链、工具拦截器、中断开关（MCP 工具统一走
+不在基座范围：多模态输入、工具多模态/特殊返回类型扩展、工具异步任务、标签过滤链（MCP 工具统一走
 `ToolManager` 抽象）。
 
 ---
@@ -96,7 +99,7 @@ i2f.ai.std.agent.hitl
 ├─ store/
 │   ├─ HitlAgentSessionStore            会话持久化存储契约（store / load）
 │   └─ DefaultHitlAgentSessionStore     默认文件系统实现（StdConst 持久化目录/agent-sessions/{sessionId}/data.json）
-├─ tool/                      审批模型与策略
+├─ tool/                      审批模型与策略、工具调用拦截器
 ├─ tools/                     内置工具（RecycleTools / DynamicToolLoaderTools / RagEmbeddingCache）
 ├─ test/                      示例模型与演示（TestAgent.java.demo）
 └─ docs/                      模块文档（plan.md / framework.md / quickstart.md / todo.md）
@@ -210,14 +213,16 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 | `ECHO_USAGE`               | `echo_usage`               | 回显 | 预留：基座当前不发射（usage 由 `AssistantMessage` / `AssistantMessageChunk` 的 `usage` 字段携带）           | —                                                                                                      |
 | `ACTION_RUN_STATUS`        | `action_run_status`        | 控制 | `runStatus` 变更：running / approval / summary_done / finish / limited / interrupted / error | `String`（新状态值）                                                                                         |
 | `ACTION_APPROVAL_REQUIRED` | `action_approval_required` | 控制 | 本轮存在需要审批的调用，会话在 `approval` 暂停                                                             | `Map<String, Object>`：`toolCalls` = `List<ToolCallRequest>`，`approvals` = `List<HitlToolCallApproval>` |
-| `ACTION_SUMMARY_DONE`      | `action_summary_done`      | 控制 | 总结结果已重组历史，会话在 `summary_done` 暂停（data=总结 assistant 消息）                                     | `HitlMessage`（type=assistant，总结消息）                                                                     |
+| `ACTION_SUMMARY_DONE`      | `action_summary_done`      | 控制 | 总结结果已重组历史（默认会话在 `summary_done` 暂停；开启自动继续时保持 `running`）                                    | `HitlMessage`（type=assistant，总结消息）                                                                     |
 
 说明：
 
 - 上层适配层负责把上述事件翻译成前端协议，基座不依赖 `i2f-springboot-ops-starter` 任何类型；
 - 工具并行执行时不在工作线程发射事件；统一在工具结果回填阶段按“消息最终写入顺序”（默认 align=true 即调用序）发射
   `ECHO_TOOL` / `TOOL`，保证事件顺序与 `messageList` 一致；
-- `ECHO_SYSTEM_INJECT`、`ECHO_SKILL`、`ECHO_DYNAMIC_TOOL` 只对注入到 modelReq 的临时系统消息发射，不写入 `messageList`。
+- `ECHO_SYSTEM_INJECT`、`ECHO_SKILL`、`ECHO_DYNAMIC_TOOL` 只对注入到 modelReq 的临时系统消息发射，不写入 `messageList`；
+- `interrupted` 状态可由 `Thread.interrupt()` 或控制面 `HitlAgentContext.interrupt` 开关触发，均通过 `ACTION_RUN_STATUS`
+  发射。
 
 ---
 
@@ -225,42 +230,44 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 
 ### 5.1 字段定义
 
-| 字段                        | 类型                                         | 说明                                                                                       |
-|---------------------------|--------------------------------------------|------------------------------------------------------------------------------------------|
-| `sessionId`               | `String`                                   | 会话唯一标识：`createSession` 时以 `HitlAgentSession.newSessionId()` 生成（32 位小写无连字符 UUID；持久化存储索引键） |
-| `messageList`             | `List<HitlMessage>`                        | 当前保留的历史消息（含 user / system / assistant / tool / summary 及追加插话）                            |
-| `historyList`             | `List<HitlMessage>`                        | 历史归档消息列表：保存截断/压缩总结替换时被丢弃的消息（按对象身份去重），保证 `historyList + messageList` 为完整会话历史              |
-| `toolList`                | `List<ToolDefinition>`                     | 本轮暴露给模型的工具快照（不含结构化临时工具）                                                                  |
-| `context`                 | `HitlAgentContext`                         | 控制面引用                                                                                    |
-| `runStatus`               | `String`                                   | 运行状态，见 §5.3 / §6.4                                                                       |
-| `errorMessage`            | `String`                                   | `runStatus=error` 时的异常摘要                                                                 |
-| `pendingMessageList`      | `List<HitlMessage>`                        | 统一追加/插话待投递队列（FIFO）                                                                       |
-| `currentInferCount`       | `int`                                      | 推理次数                                                                                     |
-| `currentToolCallCount`    | `int`                                      | 工具调用次数                                                                                   |
-| `lruToolNames`            | `List<String>`                             | LRU 工具名（近使用优先）                                                                           |
-| `recycleMap`              | `Map<String, String>`                      | `ref://` 回收映射                                                                            |
-| `toolCallApprovalList`    | `List<HitlToolCallApproval>`               | 本轮审批/拒绝表（只活一轮）                                                                           |
-| `toolPreCalledResultList` | `List<HitlToolPreCalledResult>`            | 外部预执行结果（只活一轮）                                                                            |
-| `structureResultTool`     | `ToolRawDefinition`                        | 结构化临时工具                                                                                  |
-| `structureResult`         | `HitlStructureResult`                      | 结构化结果                                                                                    |
-| `toolCallCountMap`        | `Map<String, Integer>`                     | 单工具调用次数统计                                                                                |
-| `toolFailureCountMap`     | `Map<String, Integer>`                     | 单工具同参数失败计数，key=`name##arguments`                                                         |
-| `activeAction`            | `String`                                   | 当前运行序列的 action（如 `summary`），控制总结轮独占插话；暂停态保留，finish / limited / interrupted / error 时清空   |
-| `eventSeq`                | `long`                                     | 事件序号（随快照保留，从 1 开始单调递增）                                                                   |
-| `extensions`              | `Map<String, Object>`                      | 用户自定义扩展参数                                                                                |
-| `cache`                   | `transient Map<String, Object>`            | 内存自定义缓存，不参与序列化/反序列化                                                                      |
-| `runtimeContext`          | `transient HitlRuntimeContext`             | 会话级运行期依赖上下文覆盖（为空时使用 Agent 的 runtimeContext）                                              |
-| `running`                 | `transient boolean`                        | 单飞运行标记（受监视器保护，不参与快照）                                                                     |
-| `mutex`                   | `transient Object`                         | 单飞监视器（懒创建，不参与序列化）                                                                        |
-| `eventConsumers`          | `transient List<Consumer<HitlAgentEvent>>` | 事件消费者列表（懒创建 `CopyOnWriteArrayList`；由 `eventConsumers()` 提供懒初始化访问）                        |
-| `pendingMessageActionMap` | `transient Map<HitlMessage, String>`       | 待投递消息对应的 action（`IdentityHashMap`，按消息实例关联，入列时写入、投递时消费；仅运行时，不参与快照）                        |
+| 字段                        | 类型                                         | 说明                                                                                                                         |
+|---------------------------|--------------------------------------------|----------------------------------------------------------------------------------------------------------------------------|
+| `sessionId`               | `String`                                   | 会话唯一标识：`createSession` 时以 `HitlAgentSession.newSessionId()` 生成（32 位小写无连字符 UUID；持久化存储索引键）                                   |
+| `messageList`             | `List<HitlMessage>`                        | 当前保留的历史消息（含 user / system / assistant / tool / summary 及追加插话）                                                              |
+| `historyList`             | `List<HitlMessage>`                        | 历史归档消息列表：保存截断/压缩总结替换时被丢弃的消息（按对象身份去重），保证 `historyList + messageList` 为完整历史；控制面 `enableKeepHistoryList=false` 时不保留（为 `null`） |
+| `toolList`                | `List<ToolDefinition>`                     | 本轮暴露给模型的工具快照（不含结构化临时工具）                                                                                                    |
+| `context`                 | `HitlAgentContext`                         | 控制面引用                                                                                                                      |
+| `runStatus`               | `String`                                   | 运行状态，见 §5.3 / §6.4                                                                                                         |
+| `errorMessage`            | `String`                                   | `runStatus=error` 时的异常摘要                                                                                                   |
+| `pendingMessageList`      | `List<HitlMessage>`                        | 统一追加/插话待投递队列（FIFO）                                                                                                         |
+| `currentInferCount`       | `int`                                      | 推理次数                                                                                                                       |
+| `currentToolCallCount`    | `int`                                      | 工具调用次数                                                                                                                     |
+| `lruToolNames`            | `List<String>`                             | LRU 工具名（近使用优先）                                                                                                             |
+| `recycleMap`              | `Map<String, String>`                      | `ref://` 回收映射                                                                                                              |
+| `toolCallApprovalList`    | `List<HitlToolCallApproval>`               | 本轮审批/拒绝表（只活一轮）                                                                                                             |
+| `toolPreCalledResultList` | `List<HitlToolPreCalledResult>`            | 外部预执行结果（只活一轮）                                                                                                              |
+| `structureResultTool`     | `ToolRawDefinition`                        | 结构化临时工具                                                                                                                    |
+| `structureResult`         | `HitlStructureResult`                      | 结构化结果                                                                                                                      |
+| `toolCallCountMap`        | `Map<String, Integer>`                     | 单工具调用次数统计                                                                                                                  |
+| `toolFailureCountMap`     | `Map<String, Integer>`                     | 单工具同参数失败计数，key=`name##arguments`                                                                                           |
+| `activeAction`            | `String`                                   | 当前运行序列的 action（如 `summary`），控制总结轮独占插话；暂停态保留，finish / limited / interrupted / error 时清空                                     |
+| `eventSeq`                | `long`                                     | 事件序号（随快照保留，从 1 开始单调递增）                                                                                                     |
+| `extensions`              | `Map<String, Object>`                      | 用户自定义扩展参数                                                                                                                  |
+| `cache`                   | `transient Map<String, Object>`            | 内存自定义缓存，不参与序列化/反序列化                                                                                                        |
+| `runtimeContext`          | `transient HitlRuntimeContext`             | 会话级运行期依赖上下文覆盖（为空时使用 Agent 的 runtimeContext）                                                                                |
+| `running`                 | `transient boolean`                        | 单飞运行标记（受监视器保护，不参与快照）                                                                                                       |
+| `mutex`                   | `transient Object`                         | 单飞监视器（懒创建，不参与序列化）                                                                                                          |
+| `eventConsumers`          | `transient List<Consumer<HitlAgentEvent>>` | 事件消费者列表（懒创建 `CopyOnWriteArrayList`；由 `eventConsumers()` 提供懒初始化访问）                                                          |
+| `pendingMessageActionMap` | `transient Map<HitlMessage, String>`       | 待投递消息对应的 action（`IdentityHashMap`，按消息实例关联，入列时写入、投递时消费；仅运行时，不参与快照）                                                          |
 
 约定：
 
 - 所有持久化候选状态均为 POJO / `List` / `Map`，不引入自定义状态图对象；`transient` 字段仅限运行时接线（锁、消费者、running
   标记、运行期上下文、待投递消息 action 关联、内存缓存）。
-- 懒初始化：`ensureRuntime(session)` 在 `createSession` 与每次驱动入口调用，补齐 `pendingMessageList`、`historyList`（归一化为
-  `CopyOnWriteArrayList`）、`lruToolNames`、`recycleMap`（重建为 `ConcurrentHashMap` 并过滤 null key/value）、
+- 懒初始化：`ensureRuntime(session)` 在 `createSession`
+  与每次驱动入口调用，补齐 `pendingMessageList`、`historyList`（`enableKeepHistoryList=true`
+  时归一化为 `CopyOnWriteArrayList`，关闭时释放为 `null`）、`lruToolNames`、`recycleMap`（重建为 `ConcurrentHashMap` 并过滤
+  null key/value）、
   `toolCallCountMap`、`toolFailureCountMap`、`eventConsumers`、`mutex`。
 - `last()` / `structureResult()` 快捷方法保留；同时提供 `onEvent/offEvent/fireEvent`、`pendingMessages()`、
   `historyMessages()`/`historyList()`、`mutex()`、`pendingMessageActionMap()` 等便捷方法。
@@ -277,11 +284,15 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 `enableAlignToolCallResultOrder`（默认 `true`）、回收开关与阈值、LRU 开关/数量/推荐、技能开关/推荐、RAG 开关/主动检索、历史截断/总结、
 `maxInferCount`/`maxToolCallCount`、`enableStructureResult`/`structureResultType`、`toolCallApprovalStrategy`、`custom`。
 
-| 字段                                      | 默认      | 说明                                                                        |
-|-----------------------------------------|---------|---------------------------------------------------------------------------|
-| `enableEchoRequestPayload`              | `false` | 是否发射 `ECHO_REQUEST_PAYLOAD`（调试用）                                          |
-| `maxSingleToolCallCount`                | `20`    | 单个工具名调用次数上限（`<=0` 不限制），超限返回工具错误文本占位                                       |
-| `maxSingleToolSameArgumentFailureCount` | `3`     | 同工具同参数失败次数上限（`<=0` 不限制），达到后直接返回错误占位不再执行                                   |
+| 字段                                      | 默认      | 说明                                                                                                                    |
+|-----------------------------------------|---------|-----------------------------------------------------------------------------------------------------------------------|
+| `enableEchoRequestPayload`              | `false` | 是否发射 `ECHO_REQUEST_PAYLOAD`（调试用）                                                                                      |
+| `enableKeepHistoryList`                 | `true`  | 是否保留历史归档 `historyList`：关闭后截断/总结丢弃消息不再归档并释放已有归档，节省内存（适用于自动化）                                                           |
+| `enableAutoContinueSummary`             | `false` | 总结完成后是否自动继续（不暂停 `summary_done`；中断/审批仍暂停，适用于自动化）                                                                       |
+| `interrupt`                             | `false` | 控制面中断开关（`volatile`）：置 `true` 后驱动在检查点以 `interrupted` 退出并发射 `action_run_status(interrupted)`；每次接口调用前自动重置                |
+| `toolCallInterceptor`                   | `null`  | 工具调用拦截器（`HitlToolCallInterceptor`）：直接拦截 `ToolManager.callTool`，统一覆盖本地与 MCP 工具；为 `null` 时直接调用 manager；接口字段不随 JSON 快照恢复 |
+| `maxSingleToolCallCount`                | `20`    | 单个工具名调用次数上限（`<=0` 不限制），超限返回工具错误文本占位                                                                                   |
+| `maxSingleToolSameArgumentFailureCount` | `3`     | 同工具同参数失败次数上限（`<=0` 不限制），达到后直接返回错误占位不再执行                                                                               |
 
 ### 5.3 HitlRequest 与 RunStatus
 
@@ -319,9 +330,22 @@ public HitlAgentSession resolveApproval(HitlAgentSession session, List<HitlToolC
 
 // 一次性阻塞调用：createSession + append（供上层代理/后端自动化使用；无有效消息时不触发推理，仅初始化会话并写入 action）
 public HitlAgentSession complete(HitlRequest request, HitlAgentContext ctx)
+
+// 自动继续总结的便捷调用入口：等价于开启 enableAutoContinueSummary 后调用 complete
+public HitlAgentSession completeAutoContinue(HitlRequest request)
+public HitlAgentSession completeAutoContinue(HitlRequest request, HitlAgentContext ctx)
 ```
 
 `drive(session)` 为内部驱动循环，`inferRound(session)` 为内部单轮流水线（不对外承诺，不承担审批门/循环）。
+
+中断开关重置规则：`createSession` 与每次空闲态驱动接口调用前（`append` 覆盖 `appendMessage` / `resume` /
+`resolveApproval`，`complete` / `completeAutoContinue` 经 `createSession + append`）会将 `ctx.interrupt` 重置为 `false`；
+运行中插话的 `append` 只入队，不重置，避免清除并发中断信号。
+
+工具调用拦截规则：`ctx.toolCallInterceptor` 非空时，`HitlToolCallExecutor` 在调用 `ToolManager.callTool` 的位置改为调用
+`interceptor.callTool(request, manager)`，由拦截器决定是否委托 `manager.callTool(request)`；未设置时直接调用
+`manager.callTool(request)`。拦截点位于 `ToolManager` 层，因此本地方法工具与 MCP 工具统一生效；必要时拦截器可从
+`ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_SESSION)` 获取当前会话。
 
 ### 6.2 单飞与队列状态机
 
@@ -335,6 +359,7 @@ append(session, req):
     incoming 非空：pendingMessageList.addAll(incoming)
                     action 非空：按消息实例写入 pendingMessageActionMap
     if running: return session                       // 运行中：纯插话入队
+    ctx.interrupt = false                            // 每次空闲态驱动接口调用前重置中断开关
     if !incoming.isEmpty() && runStatus in {approval, summary_done}: return session
                                                       // 暂停态且携带非空消息：只入队，等待 resolveApproval/resume
                                                       // 空消息（resume）才继续驱动
@@ -379,7 +404,10 @@ drive(session):
   `resolveApproval` / `resume` 显式触发。其余状态（`finish` / `limited` / `interrupted` / `error`）再次 `append` 即开启新驱动序列。
 - **同步阻塞边界**：空闲时调用 `append` 的线程同步执行直到下一暂停点或 `finish`；因此后端自动化直接 `complete()`
   即可阻塞拿到结果；前端 SSE 适配层把 `append` 放在工作线程执行并同步消费事件流。
-- 线程中断检查在 `runGenerateLoop` 每轮顶部执行；中断退出状态 `interrupted`。
+- 中断检查：`runGenerateLoop` 每轮顶部与 `inferRound` 之后检查 `Thread.currentThread().isInterrupted()`
+  与控制面 `ctx.isInterrupt()`，命中后置 `interrupted`
+  并发射 `action_run_status(interrupted)`；`HitlAgentContext.interrupt` 为 `volatile` 保证跨线程可见性，并在每次接口调用前重置（见
+  §6.1）。
 
 ### 6.3 安全边界与待投递消息消费
 
@@ -415,13 +443,13 @@ drive(session):
 
 ### 6.4 审批 / 总结 / 结构化恢复契约
 
-| 场景    | 暂停状态                      | 控制事件                                                                | 外部动作              | 恢复方式                                                                                                                  |
-|-------|---------------------------|---------------------------------------------------------------------|-------------------|-----------------------------------------------------------------------------------------------------------------------|
-| 工具审批  | `approval`                | `action_approval_required`（toolCalls + 预置审批表） + `action_run_status` | 决定批准/拒绝           | `resolveApproval(session, approvals)`（拒绝项 `reject=true`，其余放行；空列表=全部批准）或直接设置 `session.toolCallApprovalList` 后 `resume` |
-| 会话总结  | `summary_done`            | `action_summary_done`（总结 assistant 消息） + `action_run_status`        | 归档/打印压缩结果         | `resume(session)`（历史已在 `resolvedSummaryResult` 命中时重组，恢复后基于已重组历史继续下一轮推理）                                               |
-| 结构化输出 | 不暂停                       | —                                                                   | —                 | 内部自我续跑，最终从 `session.structureResult()` 取值                                                                             |
-| 异常    | `error`                   | `echo_error` + `action_run_status(error)`                           | 读取 `errorMessage` | 新输入重新 `append`                                                                                                        |
-| 限额/中断 | `limited` / `interrupted` | `action_run_status`                                                 | —                 | 新输入重新 `append`                                                                                                        |
+| 场景    | 暂停状态                                                      | 控制事件                                                                | 外部动作                                | 恢复方式                                                                                                                  |
+|-------|-----------------------------------------------------------|---------------------------------------------------------------------|-------------------------------------|-----------------------------------------------------------------------------------------------------------------------|
+| 工具审批  | `approval`                                                | `action_approval_required`（toolCalls + 预置审批表） + `action_run_status` | 决定批准/拒绝                             | `resolveApproval(session, approvals)`（拒绝项 `reject=true`，其余放行；空列表=全部批准）或直接设置 `session.toolCallApprovalList` 后 `resume` |
+| 会话总结  | `summary_done`（默认）或内部自动继续（开启 `enableAutoContinueSummary`） | `action_summary_done`（总结 assistant 消息） + `action_run_status`（仅暂停时）  | 归档/打印压缩结果                           | 默认 `resume(session)`；开启自动继续时无需外部操作，直接基于已重组历史继续下一轮推理（中断/审批仍暂停）                                                         |
+| 结构化输出 | 不暂停                                                       | —                                                                   | —                                   | 内部自我续跑，最终从 `session.structureResult()` 取值                                                                             |
+| 异常    | `error`                                                   | `echo_error` + `action_run_status(error)`                           | 读取 `errorMessage`                   | 新输入重新 `append`                                                                                                        |
+| 限额/中断 | `limited` / `interrupted`                                 | `action_run_status`                                                 | 控制面置 `ctx.setInterrupt(true)` 可中断运行 | 新输入重新 `append`（调用前自动重置中断开关）                                                                                           |
 
 审批表 / 预执行表只活一轮：`inferRound` 末尾清空 `toolCallApprovalList` / `toolPreCalledResultList`。
 `action_approval_required` 的 `approvals` 为预置表（需审批项 `reject=true`、无需审批项 `reject=false`），外部只需回填拒绝项（或通过
@@ -478,6 +506,7 @@ drive(session):
       - 开头                                                    ★ ECHO_PROGRESS("工具调用中...")
       - prepareCalls：更新 LRU、递增 currentToolCallCount，达 maxToolCallCount 追加拒绝审批项
       - 幂等跳过已执行 id / 审批表判定 / 外部预执行结果 / 结构化临时工具 / 单工具限额与失败熔断
+      - 控制面 toolCallInterceptor 非空时拦截 `ToolManager.callTool`（传入 request / manager），否则直接调用；异常生成错误占位并计失败
       - 并行池执行（enableParallelToolCalls=true 时提交 runtime.toolPool()，CallerRuns）或当前线程串行；超时生成占位
       - 结果按对齐开关回填（默认 align=true 按调用序；先清理预置同 id tool 消息）
                                                                   ★ ECHO_TOOL + TOOL（按回填顺序逐个）
@@ -500,10 +529,12 @@ drive(session):
 16) 清空 session.toolCallApprovalList / toolPreCalledResultList（保留计数/recycleMap/lruToolNames/structureResult）
 ```
 
-`runGenerateLoop(session)` 每轮判定：循环顶部检查中断 / 推理上限 / 工具上限；`inferRound` 之后检查工具上限、总结结果、历史压缩、审批、完成/结构化：
+`runGenerateLoop(session)` 每轮判定：循环顶部检查中断 / 推理上限 / 工具上限；`inferRound`
+之后先检查中断，再检查工具上限、总结结果、历史压缩、审批、完成/结构化：
 
 - 中断 / 推理上限 / 工具上限 → 置 `interrupted` / `limited` 退出；
-- `resolvedSummaryResult` 命中 → 已重组历史，置 `summary_done` 退出（发射 `action_summary_done` + `action_run_status`）；
+- `resolvedSummaryResult` 命中 → 已重组历史并发射 `action_summary_done`；默认置 `summary_done` 退出（并发射
+  `action_run_status`），`enableAutoContinueSummary=true` 时保持 `running` 直接 continue；
 - `truncateOrCompressMessageList` 命中 → 内部 continue（不改变对外状态）；
 - 审批判定 `onToolCallsApproval` 命中 → 置 `approval` 退出（发射 `action_approval_required` + `action_run_status`）；
 - 无 tool_calls 的 assistant → 若 `handleStructureResult` 命中则注入指令内部 continue；否则置 `finish` 退出；
@@ -532,7 +563,8 @@ drive(session):
 1. `createSession` 初始化与空 ctx 兜底；`action` 字段传入；
 2. `append` 空闲同步驱动 vs 运行中入队（并发线程模拟单飞，验证无丢失唤醒、无重复驱动）；
 3. 安全边界：`assistant(tool_calls)` 未配对时插话不投递；工具结果回填后队列全量 FIFO 投递，`ECHO_INTERJECT` 先于历史写入；
-4. 总结轮独占：`summary` 消息存在 / `activeAction=summary` 时插话不投递；`summary_done` 后 `resume` 恢复；终止/finish 后
+4. 总结轮独占：`summary` 消息存在 / `activeAction=summary` 时插话不投递；`summary_done` 后 `resume` 恢复；
+   `enableAutoContinueSummary=true` 时总结完成后自动继续不暂停，且中断/审批仍暂停；终止/finish 后
    `activeAction` 清空；
 5. 审批：`approval` 暂停 → `action_approval_required` 载荷完整 → `resolveApproval` 拒绝项生效 → `resume` 继续；驳回/超时/异常均生成
    tool 占位；
@@ -546,7 +578,15 @@ drive(session):
 12. 流式模型：`StreamAiModel` 走 `stream` 回调发射 `ECHO_ASSISTANT_DELTA`（仅含 finishReason / usage 的空分片不发射），合并结果与
     `generate` 一致；普通 `AiModel` 不发射；
 13. 运行期上下文：`DefaultHitlRuntimeContext` 默认值与回退、`ContextHitlRuntimeContext` 容器解析与回退、
-    `DelegatingHitlRuntimeContext` 非空覆盖、`resolveRuntime(session)` 的 Session 优先规则与懒创建。
+    `DelegatingHitlRuntimeContext` 非空覆盖、`resolveRuntime(session)` 的 Session 优先规则与懒创建；
+14. 中断开关：`ctx.setInterrupt(true)` 触发 `interrupted` + `action_run_status(interrupted)`
+    （循环顶部与推理后检查均命中）；每次接口调用前自动重置（空闲 `append` / `resume` / `resolveApproval` / `createSession`
+    ），运行中插话不误清并发中断信号。
+15. 工具拦截器：`ctx.setToolCallInterceptor((req, manager) -> ...)` 拦截 `ToolManager.callTool`（本地方法与 MCP
+    工具统一生效）；拦截器可改写请求、短路返回或委托 `manager.callTool`；异常生成错误占位并计入同参数失败熔断；未设置时直接调用
+    manager。
+16. 历史归档开关：`enableKeepHistoryList=true`（默认）时截断/总结丢弃消息追加到 `historyList`；置为 `false`
+    时不归档、`historyList` 保持为 `null`，已有归档在 `ensureRuntime` 时释放。
 
 ---
 

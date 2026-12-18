@@ -303,14 +303,42 @@ ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy()); /
 
 被拒绝的调用会得到拒绝占位 `ToolMessage`，不计入同参数失败熔断，且不会破坏 `assistant(tool_calls)` 与 tool 消息的配对。
 
+### 5.1 工具拦截器
+
+控制面 `toolCallInterceptor` 直接拦截 `ToolManager.callTool`，无论是本地方法工具还是 MCP 提供的远端工具，执行入口都统一经过这里：
+
+```java
+import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
+import i2f.ai.std.tool.ToolBaseCallRequest;
+import i2f.ai.std.tool.ToolManagerContract;
+
+HitlAgentContext ctx = new HitlAgentContext();
+ctx.setToolCallInterceptor(new HitlToolCallInterceptor() {
+    @Override
+    public Object callTool(ToolBaseCallRequest request, ToolManagerContract manager) throws Throwable {
+        // 调用前：参数改写 / 权限检查 / 审计
+        System.out.println("call tool: " + request.getName());
+        // 委托真正的工具管理器执行；也可直接 return 自定义结果短路调用
+        return manager.callTool(request);
+    }
+});
+```
+
+- 拦截器为 `null` 时直接调用 `manager.callTool(request)`，行为与未配置一致；
+- 如需访问会话数据面，可在拦截器内通过 `ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_SESSION)` 获取；
+- 拦截器抛出的异常由执行器捕获，生成 `call tool error! ...` 占位结果，并计入同工具同参数失败熔断；
+- 拦截器属于控制面接口字段，不随会话 JSON 快照恢复，恢复会话后需重新注入。
+
 ---
 
 ## 6. 会话总结暂停与恢复
 
 开启 `enableTruncateHistory`（默认 `true`）且 `enableSummaryHistory`（默认 `true`）时，历史达到 `maxHistoryCount`（默认
-30）后会插入 `summary` 消息触发总结。模型产出总结后历史已被压缩重组，会话在 `summary_done` 暂停并发射 `action_summary_done`
+30）后会插入 `summary` 消息触发总结。模型产出总结后历史已被压缩重组，默认会话在 `summary_done`
+暂停并发射 `action_summary_done`
 。截断/压缩总结及总结重组时被丢弃的消息会深拷贝追加到 `session.historyList`
-（可经 `session.historyMessages()` / `session.getHistoryList()` 读取），保证 `historyList + messageList` 为完整会话历史：
+（可经 `session.historyMessages()` / `session.getHistoryList()` 读取），保证 `historyList + messageList` 为完整会话历史；
+控制面 `enableKeepHistoryList` 默认 `true`，自动化场景可置为 `false` 不再归档并释放已有 `historyList`，以节省内存：
 
 ```java
 while (true) {
@@ -332,6 +360,17 @@ while (true) {
         break;
     }
 }
+```
+
+自动化场景可在控制面开启 `enableAutoContinueSummary`（默认 `false`）：总结完成且历史重组后不会进入 `summary_done`
+暂停，而是直接继续下一轮推理（仍发射 `action_summary_done` 供归档/观测，但不发射 `summary_done` 状态事件）；
+线程中断与工具审批暂停仍然会停止驱动。也可直接使用便捷入口 `agent.completeAutoContinue(request)` /
+`agent.completeAutoContinue(request, ctx)`（见 §8）：
+
+```java
+HitlAgentContext ctx = new HitlAgentContext();
+ctx.setEnableAutoContinueSummary(true);
+agent.append(session, new HitlRequest().user("继续处理长任务，总结后自动继续完成"));
 ```
 
 总结轮独占：存在 `summary` 消息或 `activeAction=summary`
@@ -412,32 +451,53 @@ System.out.println(session.last().toAiMessage().text());
 
 边界说明：若请求中没有非 null 消息，`complete` 不会触发推理，只初始化会话并写入 `request.action`（如有）。
 
+自动化场景还提供总结自动继续便捷入口 `completeAutoContinue`：
+
+```java
+// 方式一：默认控制面 + 自动继续总结
+HitlAgentSession autoSession = agent.completeAutoContinue(
+        new HitlRequest().user("用一句话说明什么是 ReAct")
+);
+
+// 方式二：自定义控制面，自动将 enableAutoContinueSummary 置为 true
+HitlAgentContext ctx = new HitlAgentContext();
+HitlAgentSession autoSession2 = agent.completeAutoContinue(
+        new HitlRequest().user("用一句话说明什么是 ReAct"), ctx
+);
+```
+
+`completeAutoContinue` 仅将总结完成后的 `summary_done` 改为内部自动继续；若过程中遇到需要审批的工具调用（`approval`）
+或线程中断/控制面中断开关（`interrupted`）仍会停止并返回，需按前面的审批/恢复流程处理。
+
 ---
 
 ## 9. 常用配置（`HitlAgentContext`）
 
-| 配置项                                                                  | 默认值                            | 说明                                           |
-|----------------------------------------------------------------------|--------------------------------|----------------------------------------------|
-| `enableTools`                                                        | `true`                         | 是否启用工具调用与注入                                  |
-| `enableParallelToolCalls`                                            | `true`                         | 并行执行工具调用（线程池满时由调用线程执行）                       |
-| `toolCallMaxWaitTimeoutSeconds`                                      | `300`                          | 单轮工具调用最大等待秒数，超时生成占位结果                        |
-| `enableAlignToolCallResultOrder`                                     | `true`                         | 工具结果按调用序对齐回填，保证事件与消息顺序一致                     |
-| `toolCallApprovalStrategy`                                           | `null`（默认 `AnyTagAllow(auto)`） | 工具审批策略                                       |
-| `maxSingleToolCallCount`                                             | `20`                           | 单工具调用次数上限（`<=0` 不限制）                         |
-| `maxSingleToolSameArgumentFailureCount`                              | `3`                            | 单工具同参数失败次数上限（`<=0` 不限制）                      |
-| `enableEchoRequestPayload`                                           | `false`                        | 模型调用前发射 `echo_request_payload`（调试用）          |
-| `enableRecycleToolMessage` / `…LastKeepCount` / `…MinLength`         | `true` / `20` / `512`          | 回收历史 tool 结果内容为 `ref://` 引用                  |
-| `enableRecycleToolArgument` / `…LastKeepCount` / `…MinLength`        | `true` / `20` / `512`          | 回收较早 assistant 的工具调用参数                       |
-| `enableLruTools`                                                     | `true`                         | 启用 LRU 动态工具裁剪与固定框架工具识别                       |
-| `maxLruToolsCount`                                                   | `20`                           | LRU 窗口大小（框架固定工具额外保留）                         |
-| `enableLruToolRecommend` / `lruToolRecommendCount`                   | `true` / `5`                   | 基于 embedding 的工具语义推荐（需 `ragWorker`）          |
-| `enableSkills` / `enableSkillRecommend` / `skillRecommendCount`      | `true` / `true` / `5`          | 技能清单注入与技能语义推荐（需 `skillsTools` / `ragWorker`） |
-| `enableRags` / `enablePositiveRag` / `positiveRagCount`              | `true` / `false` / `3`         | RAG 开关与主动检索                                  |
-| `enableTruncateHistory` / `maxHistoryCount` / `enableSummaryHistory` | `true` / `30` / `true`         | 历史截断与总结（总结开启时到达上限先总结再续跑）                     |
-| `maxInferCount` / `maxToolCallCount`                                 | `300` / `300`                  | 全局推理与工具调用上限                                  |
-| `enableStructureResult` / `structureResultType`                      | `false` / `null`               | 结构化输出开关与目标类型                                 |
-| `enableMergeTopSystemMessage`                                        | `false`                        | 合并置顶所有 system 消息（`<system_scope>` 包裹）        |
-| `custom`                                                             | `null`                         | 用户自定义变量                                      |
+| 配置项                                                                                            | 默认值                             | 说明                                                                                                      |
+|------------------------------------------------------------------------------------------------|---------------------------------|---------------------------------------------------------------------------------------------------------|
+| `enableTools`                                                                                  | `true`                          | 是否启用工具调用与注入                                                                                             |
+| `enableParallelToolCalls`                                                                      | `true`                          | 并行执行工具调用（线程池满时由调用线程执行）                                                                                  |
+| `toolCallMaxWaitTimeoutSeconds`                                                                | `300`                           | 单轮工具调用最大等待秒数，超时生成占位结果                                                                                   |
+| `enableAlignToolCallResultOrder`                                                               | `true`                          | 工具结果按调用序对齐回填，保证事件与消息顺序一致                                                                                |
+| `toolCallApprovalStrategy`                                                                     | `null`（默认 `AnyTagAllow(auto)`）  | 工具审批策略                                                                                                  |
+| `maxSingleToolCallCount`                                                                       | `20`                            | 单工具调用次数上限（`<=0` 不限制）                                                                                    |
+| `maxSingleToolSameArgumentFailureCount`                                                        | `3`                             | 单工具同参数失败次数上限（`<=0` 不限制）                                                                                 |
+| `enableEchoRequestPayload`                                                                     | `false`                         | 模型调用前发射 `echo_request_payload`（调试用）                                                                     |
+| `enableRecycleToolMessage` / `…LastKeepCount` / `…MinLength`                                   | `true` / `20` / `512`           | 回收历史 tool 结果内容为 `ref://` 引用                                                                             |
+| `enableRecycleToolArgument` / `…LastKeepCount` / `…MinLength`                                  | `true` / `20` / `512`           | 回收较早 assistant 的工具调用参数                                                                                  |
+| `enableLruTools`                                                                               | `true`                          | 启用 LRU 动态工具裁剪与固定框架工具识别                                                                                  |
+| `maxLruToolsCount`                                                                             | `20`                            | LRU 窗口大小（框架固定工具额外保留）                                                                                    |
+| `enableLruToolRecommend` / `lruToolRecommendCount`                                             | `true` / `5`                    | 基于 embedding 的工具语义推荐（需 `ragWorker`）                                                                     |
+| `enableSkills` / `enableSkillRecommend` / `skillRecommendCount`                                | `true` / `true` / `5`           | 技能清单注入与技能语义推荐（需 `skillsTools` / `ragWorker`）                                                            |
+| `enableRags` / `enablePositiveRag` / `positiveRagCount`                                        | `true` / `false` / `3`          | RAG 开关与主动检索                                                                                             |
+| `enableTruncateHistory` / `enableKeepHistoryList` / `maxHistoryCount` / `enableSummaryHistory` | `true` / `true` / `30` / `true` | 历史截断与总结（总结开启时到达上限先总结再续跑）；关闭 `enableKeepHistoryList` 后不再归档丢弃消息并释放已有 `historyList`，节省内存                   |
+| `enableAutoContinueSummary`                                                                    | `false`                         | 总结完成后自动继续（不暂停 `summary_done`；中断/审批仍暂停，适用于自动化）                                                           |
+| `interrupt`                                                                                    | `false`                         | 控制面中断开关（`volatile`）：置 `true` 后在下一次检查点以 `interrupted` 退出并发射 `action_run_status(interrupted)`；每次接口调用前自动重置 |
+| `toolCallInterceptor`                                                                          | `null`                          | 工具调用拦截器（`HitlToolCallInterceptor`）：拦截 `ToolManager.callTool`，统一覆盖本地与 MCP 工具；为 `null` 时直接调用 manager      |
+| `maxInferCount` / `maxToolCallCount`                                                           | `300` / `300`                   | 全局推理与工具调用上限                                                                                             |
+| `enableStructureResult` / `structureResultType`                                                | `false` / `null`                | 结构化输出开关与目标类型                                                                                            |
+| `enableMergeTopSystemMessage`                                                                  | `false`                         | 合并置顶所有 system 消息（`<system_scope>` 包裹）                                                                   |
+| `custom`                                                                                       | `null`                          | 用户自定义变量                                                                                                 |
 
 ---
 
@@ -470,12 +530,29 @@ equals(type)){
 
 常用状态判断：
 
-| `runStatus`                         | 处理方式                                                    |
-|-------------------------------------|---------------------------------------------------------|
-| `finish`                            | 读取 `session.last().toAiMessage().text()`，等待下一次 `append` |
-| `approval`                          | 回填审批后 `resolveApproval`（或设置审批表后 `resume`）               |
-| `summary_done`                      | 归档/输出总结后 `resume`                                       |
-| `limited` / `interrupted` / `error` | 读取 `errorMessage`（error 时），新输入重新 `append`               |
+| `runStatus`                         | 处理方式                                                          |
+|-------------------------------------|---------------------------------------------------------------|
+| `finish`                            | 读取 `session.last().toAiMessage().text()`，等待下一次 `append`       |
+| `approval`                          | 回填审批后 `resolveApproval`（或设置审批表后 `resume`）                     |
+| `summary_done`                      | 归档/输出总结后 `resume`（默认；开启 `enableAutoContinueSummary` 时自动继续不暂停） |
+| `limited` / `interrupted` / `error` | 读取 `errorMessage`（error 时），新输入重新 `append`                     |
+
+### 10.1 控制面中断
+
+控制面 `HitlAgentContext.interrupt` 为 `volatile` 开关，可在其他线程（如事件监听/用户取消按钮）置为 `true` 中断驱动：
+
+```java
+HitlAgentContext ctx = session.getContext();
+// 外部线程（或事件回调中）触发中断
+new Thread(() -> ctx.setInterrupt(true)).start();
+```
+
+- 驱动在下一个检查点（ReAct 循环顶部或单轮 `inferRound` 结束后）检测到开关，置 `runStatus=interrupted`
+  并发射 `action_run_status(interrupted)` 后退出；
+- 每次驱动接口调用前（`createSession`、空闲态 `append` / `appendMessage` / `resume` / `resolveApproval`、`complete` /
+  `completeAutoContinue`）会自动将开关重置为 `false`，无需手动复位；
+- 运行中插话的 `append` 只入队，不会重置开关，避免清除并发中断信号；
+- 线程 `Thread.interrupt()` 与中断开关效果一致，均以 `interrupted` 退出。
 
 ---
 
@@ -534,7 +611,7 @@ if (restored != null) {
   注册）。
 - 不随快照保留：`runtimeContext` / `running` / `mutex` / `eventConsumers` / `pendingMessageActionMap` / `cache`、
   `ToolRawDefinition` 的绑定字段，
-  以及控制面中的接口/Class 字段（`toolCallApprovalStrategy`、`structureResultType`、`custom` 等），
+  以及控制面中的接口/Class 字段（`toolCallApprovalStrategy`、`toolCallInterceptor`、`structureResultType`、`custom` 等），
   恢复后如需这些能力请由使用方重新注入配置；`toolList` 快照为接口列表，恢复后可为空，下一轮推理会重新填充。
 - 自定义存储：实现 `HitlAgentSessionStore` 的 `store(HitlAgentSession)` 与 `load(String sessionId)`
   即可按自己的方案（数据库 / Redis / 对象存储等）接入持久化与恢复。
@@ -582,7 +659,8 @@ think / content 分割行（`============` 换行 `currStep ...`）。更多说�
    `ToolManager` / `RagWorker` / `SkillsTools`，请确认对应类型 Bean 已注册；也可改用 `DefaultHitlRuntimeContext` 显式设置。
 3. **审批一直循环**：`resolveApproval` 只会恢复一次驱动；若下一轮模型又发起新的需审批调用，会再次进入 `approval`
    ，循环处理时建议像示例一样加上最大轮数保护。
-4. **`summary_done` 后没有自动继续**：这是预期行为，需要外部 `resume(session)` 显式继续。
+4. **`summary_done` 后没有自动继续**：默认这是预期行为，需要外部 `resume(session)` 显式继续；自动化场景可开启
+   `enableAutoContinueSummary` 或使用 `completeAutoContinue(...)` 自动继续，但中断与审批暂停仍然生效。
 5. **技能/工具推荐未生效**：检查 `runtime.ragWorker()` 及其 `model`
    是否已配置，以及 `enableSkillRecommend` / `enableLruToolRecommend` 开关；未配置 embedding 时会静默跳过，不会 NPE。
 6. **`ref://` 内容取不到**：确认 `RecycleTools` 已注册进 `ToolManager`，且工具调用运行在 Agent
@@ -592,3 +670,5 @@ think / content 分割行（`============` 换行 `currStep ...`）。更多说�
    ：检查 `maxSingleToolCallCount` / `maxSingleToolSameArgumentFailureCount` / `maxToolCallCount`，占位错误文本同样会回填为
    tool 消息。
 9. **`runStatus=error`**：读取 `session.getErrorMessage()`，常见原因包括模型返回 null、模型或 `toolManager` 未配置但模型调用了工具等。
+10. **控制面中断开关被重置**：`ctx.setInterrupt(true)` 仅在当前驱动序列生效；每次接口调用前（含 `append` / `resume` /
+    `resolveApproval` / `createSession`）会自动重置为 `false`，这是预期行为。

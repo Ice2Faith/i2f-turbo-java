@@ -119,12 +119,18 @@ public class HitlHistoryCompactor {
 
     /**
      * 归档被丢弃的历史消息：将旧列表中未保留在新列表中的消息（按对象身份判定）深拷贝追加到 session.historyList，
-     * 保证 historyList + messageList 组成完整会话历史，且后续仍保留在 messageList 中的消息不会重复归档
+     * 保证 historyList + messageList 组成完整会话历史，且后续仍保留在 messageList 中的消息不会重复归档；
+     * 控制面 enableKeepHistoryList=false 时不归档
      */
     protected void archiveDiscardedHistory(HitlAgentSession session,
                                            List<HitlMessage> beforeList,
                                            List<HitlMessage> afterList) {
         if (session == null || beforeList == null || beforeList.isEmpty()) {
+            return;
+        }
+        HitlAgentContext ctx = session.getContext();
+        if (ctx != null && !ctx.isEnableKeepHistoryList()) {
+            // 控制面关闭保留历史归档：直接丢弃被替换的消息，避免深拷贝与常驻内存增长
             return;
         }
         Map<HitlMessage, Boolean> keptMap = new IdentityHashMap<>();

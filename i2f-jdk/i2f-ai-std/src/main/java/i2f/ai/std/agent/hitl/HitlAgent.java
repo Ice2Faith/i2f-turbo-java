@@ -43,7 +43,7 @@ import java.util.function.Consumer;
  *     <li>{@link HitlAgent} 引擎：统一追加驱动、单飞锁、ReAct 循环与协作组件编排</li>
  *     <li>{@link HitlRuntimeContext} 运行期依赖上下文：模型、工具管理器、RAG、技能、JSON 序列化、工具线程池与 embedding 缓存</li>
  * </ul>
- * 公开入口：{@link #createSession}、{@link #append}、{@link #appendMessage}、{@link #resume}、{@link #resolveApproval}、{@link #complete}。
+ * 公开入口：{@link #createSession}、{@link #append}、{@link #appendMessage}、{@link #resume}、{@link #resolveApproval}、{@link #complete}、{@link #completeAutoContinue}。
  * 所有输入统一经待投递队列在安全边界投递，驱动循环只由单飞持有者执行。
  *
  * @author Ice2Faith
@@ -103,6 +103,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      */
     public HitlAgentSession createSession(HitlRequest request, HitlAgentContext _ctx) {
         HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
+        // 新会话接口调用前重置中断开关，避免复用控制面时遗留上一轮中断状态
+        ctx.setInterrupt(false);
 
         HitlAgentSession session = new HitlAgentSession();
         session.setSessionId(HitlAgentSession.newSessionId());
@@ -177,6 +179,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 // 运行中：只入队，由运行驱动者在安全边界消费
                 return session;
             }
+            // 每次空闲态驱动接口调用前重置中断开关，避免上一轮遗留状态影响本次调用
+            session.getContext().setInterrupt(false);
             boolean paused = HitlAgentSession.RunStatus.approval.equals(session.getRunStatus())
                     || HitlAgentSession.RunStatus.summary_done.equals(session.getRunStatus());
             if (!incoming.isEmpty() && paused) {
@@ -260,7 +264,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 一次性阻塞调用：createSession + append
      * <p>
-     * 用于后端自动化调用（如 AiService 代理）；若会话暂停在 approval / summary_done，同样会同步返回该暂停状态。
+     * 用于后端自动化调用（如 AiService 代理）；若会话暂停在 approval / summary_done，同样会同步返回该暂停状态
+     * （开启 {@link HitlAgentContext#setEnableAutoContinueSummary(boolean)} 时 summary_done 会自动继续，不会暂停返回）。
      * 请求中无有效消息时不触发推理：仅初始化会话，并在 request.action 非空时写入 session.activeAction。
      *
      * @param request 请求消息，可为 null
@@ -275,6 +280,36 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         }
         HitlAgentSession session = createSession(new HitlRequest(), _ctx);
         return append(session, req);
+    }
+
+    /**
+     * 一次性阻塞调用，并在会话总结完成后自动继续运行（自动化场景便捷入口）
+     * <p>
+     * 等价于使用默认控制面并开启自动继续总结开关后调用 {@link #complete(HitlRequest, HitlAgentContext)}：
+     * 历史压缩总结完成并重组后不再暂停在 {@code summary_done}，而是直接以重组后的历史继续下一轮推理；
+     * 线程中断、工具审批暂停（{@code interrupted} / {@code approval}）以及限额、异常仍然会停止驱动。
+     *
+     * @param request 请求消息，可为 null
+     * @return 运行至审批/中断/限额/异常或 finish 的会话数据面
+     */
+    public HitlAgentSession completeAutoContinue(HitlRequest request) {
+        return completeAutoContinue(request, new HitlAgentContext());
+    }
+
+    /**
+     * 带控制面配置的自动继续总结调用入口
+     * <p>
+     * 将传入控制面的自动继续总结开关置为开启后执行 {@link #complete(HitlRequest, HitlAgentContext)}；
+     * 除总结自动继续外，其余配置（审批策略、结构化输出、限额等）与中断/审批暂停语义保持不变。
+     *
+     * @param request 请求消息，可为 null
+     * @param _ctx    控制面配置，可为 null（null 时使用默认配置）；非 null 时会在原实例上开启自动继续总结开关
+     * @return 运行至审批/中断/限额/异常或 finish 的会话数据面
+     */
+    public HitlAgentSession completeAutoContinue(HitlRequest request, HitlAgentContext _ctx) {
+        HitlAgentContext ctx = _ctx == null ? new HitlAgentContext() : _ctx;
+        ctx.setEnableAutoContinueSummary(true);
+        return complete(request, ctx);
     }
 
     /**
@@ -365,8 +400,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         HitlAgentContext ctx = session.getContext();
         HitlHistoryCompactor historyCompactor = new HitlHistoryCompactor(this);
         while (true) {
-            // 外部中断线程，退出
-            if (Thread.currentThread().isInterrupted()) {
+            // 外部线程或控制面中断开关触发中断，退出并发射 interrupted 状态事件
+            if (isInterrupted(session)) {
                 updateRunStatus(session, HitlAgentSession.RunStatus.interrupted);
                 return;
             }
@@ -386,6 +421,12 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             session.setCurrentInferCount(session.getCurrentInferCount() + 1);
             inferRound(session);
 
+            // 推理期间触发中断时立即退出，不继续后续审批/总结/完成判定
+            if (isInterrupted(session)) {
+                updateRunStatus(session, HitlAgentSession.RunStatus.interrupted);
+                return;
+            }
+
             // 工具调用次数再次检查
             if (ctx.getMaxToolCallCount() >= 0
                     && session.getCurrentToolCallCount() >= ctx.getMaxToolCallCount()) {
@@ -400,8 +441,14 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
             AiMessage msg = last.toAiMessage();
 
-            // 拦截上下文总结的结果，然后进行结果通知暂停
+            // 拦截上下文总结的结果，然后进行结果通知
             if (historyCompactor.resolvedSummaryResult(session)) {
+                if (ctx.isEnableAutoContinueSummary()) {
+                    // 自动化场景：总结完成且历史已重组，不进入 summary_done 暂停，直接继续下一轮推理；
+                    // 中断、审批与限额检查仍在后续轮次顶部/审批门正常生效
+                    HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_SUMMARY_DONE, last);
+                    continue;
+                }
                 session.setRunStatus(HitlAgentSession.RunStatus.summary_done);
                 HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_SUMMARY_DONE, last);
                 HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
@@ -455,6 +502,17 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 return;
             }
         }
+    }
+
+    /**
+     * 判断是否触发中断：线程中断标志或控制面中断开关为 true
+     */
+    protected boolean isInterrupted(HitlAgentSession session) {
+        if (Thread.currentThread().isInterrupted()) {
+            return true;
+        }
+        HitlAgentContext ctx = session == null ? null : session.getContext();
+        return ctx != null && ctx.isInterrupt();
     }
 
     /**
@@ -884,9 +942,14 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
             session.setMessageList(new CopyOnWriteArrayList<>(messages));
         }
-        if (!(session.getHistoryList() instanceof CopyOnWriteArrayList)) {
-            List<HitlMessage> history = session.getHistoryList();
-            session.setHistoryList(new CopyOnWriteArrayList<>(history == null ? new ArrayList<>() : history));
+        if (session.getContext().isEnableKeepHistoryList()) {
+            if (!(session.getHistoryList() instanceof CopyOnWriteArrayList)) {
+                List<HitlMessage> history = session.getHistoryList();
+                session.setHistoryList(new CopyOnWriteArrayList<>(history == null ? new ArrayList<>() : history));
+            }
+        } else if (session.getHistoryList() != null) {
+            // 关闭保留历史归档时释放已有归档，后续截断/总结不再写入
+            session.setHistoryList(null);
         }
         if (!(session.getToolList() instanceof CopyOnWriteArrayList)) {
             List<ToolDefinition> tools = session.getToolList();

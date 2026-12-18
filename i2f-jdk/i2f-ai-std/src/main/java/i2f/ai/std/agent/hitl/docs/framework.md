@@ -131,6 +131,7 @@ append(session, req):
     incoming 非空：pendingMessageList.addAll(incoming)
                     action 非空：按消息实例写入 pendingMessageActionMap
     if running: return session                      // 运行中：只入队，由运行驱动者消费
+    ctx.interrupt = false                           // 每次空闲态驱动接口调用前重置中断开关
     if !incoming.isEmpty() && runStatus in {approval, summary_done}:
       return session                                // 暂停态：只入队，等待 resolveApproval/resume
     running = true                                  // 当前线程成为驱动者
@@ -159,23 +160,28 @@ drive(session):
 - **暂停态不自动续跑**：`approval`、`summary_done` 期间带消息的 `append` 只入队；必须由 `resolveApproval` 或 `resume`
   （空追加）显式恢复。
 - 其余状态（`finish` / `limited` / `interrupted` / `error`）再次 `append` 即开启新驱动序列。
+- **中断开关重置**：控制面 `HitlAgentContext.interrupt`（`volatile`）在 `createSession` 与每次空闲态驱动接口调用前（`append`
+  覆盖 `appendMessage` / `resume` / `resolveApproval`，`complete` / `completeAutoContinue` 经 `createSession + append`
+  ）重置为 `false`；运行中插话 `append` 不重置，避免清除并发中断信号。
 
 ### 3.2 ReAct 循环（`runGenerateLoop`）
 
 每一轮按顺序检查：
 
-1. 当前线程被中断 → `interrupted` 退出；
+1. 当前线程被中断或控制面 `ctx.interrupt=true` → 发 `action_run_status(interrupted)` 后退出；
 2. 推理次数达到 `maxInferCount` 或工具调用次数达到 `maxToolCallCount` → `limited` 退出；
 3. 递增推理次数，执行单轮流水线 `inferRound(session)`；
-4. 再次检查工具调用次数上限 → `limited`；
-5. 无历史消息 → `finish`；
-6. `resolvedSummaryResult(session)` 命中 → 置 `summary_done`，发射 `action_summary_done` + `action_run_status`
-   后退出（等待外部 `resume`）；
-7. `truncateOrCompressMessageList(session)` 命中 → 内部 `continue`（不对外暴露瞬时状态）；
-8. 末条消息为带 `tool_calls` 的 assistant → `onToolCallsApproval` 判定：需要审批则预置审批表，置 `approval`
+4. 再次检查中断（线程中断或控制面开关）→ `interrupted` 退出；
+5. 再次检查工具调用次数上限 → `limited`；
+6. 无历史消息 → `finish`；
+7. `resolvedSummaryResult(session)` 命中 → 发射 `action_summary_done`；默认（`enableAutoContinueSummary=false`）置
+   `summary_done` 并发射 `action_run_status` 后退出（等待外部 `resume`）；开启时保持 `running` 直接 `continue`
+   以重组后的历史继续下一轮，中断、审批与限额检查仍在后续轮次生效；
+8. `truncateOrCompressMessageList(session)` 命中 → 内部 `continue`（不对外暴露瞬时状态）；
+9. 末条消息为带 `tool_calls` 的 assistant → `onToolCallsApproval` 判定：需要审批则预置审批表，置 `approval`
    ，发射 `action_approval_required` + `action_run_status` 后退出；
-9. 若本轮发生过压缩/截断且无需审批 → `continue`；
-10. 末条为无 `tool_calls` 的 assistant：
+10. 若本轮发生过压缩/截断且无需审批 → `continue`；
+11. 末条为无 `tool_calls` 的 assistant：
     - `handleStructureResult` 命中 → 注入结果存储指令/临时工具，内部 `continue`；
     - 否则置 `finish` 退出。
 
@@ -214,7 +220,8 @@ drive(session):
    - 工具收集（`toolManager.listTools()`）、LRU 过滤、暴露工具逐个发射（★ `definition_tool`）、动态工具提示（★
      `echo_dynamic_tool`）、暴露工具名（★ `echo_lru_tools`）；
     - 主动 RAG（最后一条标准消息为 user 时检索，前置 `SystemMessage` 注入，★ `echo_system_inject`）；
-6. 工具调用执行 `HitlToolCallExecutor.execute`（开头 ★ `echo_progress("工具调用中...")`，结果回填 ★ `echo_tool`、`tool`）；
+6. 工具调用执行 `HitlToolCallExecutor.execute`（开头 ★ `echo_progress("工具调用中...")`，`ToolManager.callTool`
+   可经控制面拦截器拦截，结果回填 ★ `echo_tool`、`tool`）；
 7. 历史回收 `HitlHistoryCompactor.recycleToolMessage`（★ `echo_recycle_map`）；
 8. 工具执行后安全边界投递队列（★ `echo_interject`）；
 9. `mergeTopSystemMessage` 合并置顶 system（`<system_scope>` 包裹）；
@@ -271,6 +278,9 @@ id，命中 assistant 停止）：
     - **外部预执行结果**：`toolPreCalledResultList` 同 id 命中直接采用内容；
     - **结构化临时工具**：调用名匹配 `structureResultTool` 时通过 `ToolRawHelper` 直接执行；
    - 其余走 `toolManager.support` / `callTool`，结果非 `CharSequence` 时通过 `runtime.jsonSerializer()` 序列化；
+   - **控制面拦截器**：`ctx.toolCallInterceptor` 非空时，`ToolManager.callTool`
+     调用点改为 `interceptor.callTool(request, manager)`，由拦截器决定委托 `manager.callTool(request)` 或短路返回；本地工具与
+     MCP 工具统一生效；
     - 执行异常（非审批拒绝、非结构化调用）累加 `toolFailureCountMap["name##arguments"]`
       并返回错误文本占位；任务内部兜底异常也会生成占位 `ToolMessage`，避免被误判为超时；
 4. **等待与超时**：按 `toolCallMaxWaitTimeoutSeconds` 等待 `CountDownLatch`
@@ -292,13 +302,15 @@ id，命中 assistant 停止）：
     - 总结模式（`enableSummaryHistory=true`）：`compressBySummary`
       腾出位置、清空最后一条有效标准助手消息的工具调用列表并追加 `summary` 消息；后续由 `resolvedSummaryResult`
       在模型产出总结助手消息后重组历史（保留首条 system、首条 user、末条 user，追加 `summary all.`、总结 assistant
-      消息与 `continue`），并触发 `summary_done` 暂停。
+      消息与 `continue`），并默认触发 `summary_done` 暂停；`enableAutoContinueSummary=true` 时保持 `running` 自动继续。
     - 截断模式：`truncateHistory` 保留首条 system、首条 user、末条 user（按原顺序插回头部）。
-- **历史归档 `historyList`**：历史截断/总结压缩替换 `session.messageList`
+- **历史归档 `historyList`**：受控制面 `enableKeepHistoryList`（默认 `true`
+  ）控制；开启时，历史截断/总结压缩替换 `session.messageList`
   时，将其丢弃、不再保留的消息按对象身份判定后深拷贝追加到 `session.historyList`（`AiMessage.copy()`
   由各消息实现类各自深拷贝、`ToolCallRequest.copy()` 拷贝工具调用，`HitlMessage.copy()`
   委托内部 `AiMessage`，`rawMessage/rawRequest` transient 不复制），保证 `historyList + messageList`
-  为完整会话历史且尽量不重复；`resolvedSummaryResult` 重组时同样只归档丢弃消息。
+  为完整会话历史且尽量不重复；`resolvedSummaryResult` 重组时同样只归档丢弃消息。关闭时不再归档被丢弃消息，
+  `ensureRuntime` 会释放已有 `historyList` 并保持为 `null`，适用于自动化场景节省内存。
 - **引用回收 `recycleToolMessage`**：开启 `enableRecycleToolMessage` / `enableRecycleToolArgument` 时，对超出保留条数且长度超过阈值的
   tool 结果与工具参数执行 `RecycleTools.recycleArguments`，生成 `ref://xxx` 占位并写入 `session.recycleMap`
   ；回收工具 `ref_content` 从 `ToolCallContextHolder` 的 `HOLDER_KEY_SESSION` 中读取会话的 `recycleMap`
@@ -337,15 +349,15 @@ id，命中 assistant 停止）：
 
 `HitlAgentSession.RunStatus`：
 
-| 状态             | 含义            | 外部动作与恢复方式                                                                             |
-|----------------|---------------|---------------------------------------------------------------------------------------|
-| `running`      | 驱动运行中         | 无需动作（`append` 只入队）                                                                    |
-| `finish`       | 本轮正常结束        | 通过 `append` 传入新输入开启下一轮                                                                |
-| `approval`     | 等待工具审批        | `resolveApproval(session, approvals)` 或直接设置 `session.toolCallApprovalList` 后 `resume` |
-| `summary_done` | 会话总结完成、历史已重组  | 归档/输出总结后 `resume(session)` 继续                                                         |
-| `limited`      | 达到推理或工具调用次数上限 | 新输入重新 `append`                                                                        |
-| `interrupted`  | 线程中断退出        | 新输入重新 `append`                                                                        |
-| `error`        | 驱动/推理异常       | 读取 `errorMessage`，新输入重新 `append`                                                      |
+| 状态             | 含义             | 外部动作与恢复方式                                                                             |
+|----------------|----------------|---------------------------------------------------------------------------------------|
+| `running`      | 驱动运行中          | 无需动作（`append` 只入队）                                                                    |
+| `finish`       | 本轮正常结束         | 通过 `append` 传入新输入开启下一轮                                                                |
+| `approval`     | 等待工具审批         | `resolveApproval(session, approvals)` 或直接设置 `session.toolCallApprovalList` 后 `resume` |
+| `summary_done` | 会话总结完成、历史已重组   | 归档/输出总结后 `resume(session)` 继续（仅 `enableAutoContinueSummary=false`；开启时自动继续不暂停）         |
+| `limited`      | 达到推理或工具调用次数上限  | 新输入重新 `append`                                                                        |
+| `interrupted`  | 线程中断或控制面中断开关退出 | 新输入重新 `append`（调用前自动重置开关）                                                             |
+| `error`        | 驱动/推理异常        | 读取 `errorMessage`，新输入重新 `append`                                                      |
 
 - **审批暂停**：`onToolCallsApproval` 依据策略（默认 `AnyTagAllowHitlToolCallApprovalStrategy(auto)`
   ；未配置时使用）为本轮所有调用预置审批表：需审批项 `reject=true`，无需审批项 `reject=false`；会话在 `approval`
@@ -357,6 +369,9 @@ id，命中 assistant 停止）：
   获取 `data / success / message`。
 - **异常**：驱动外层捕获 `Throwable`，写入 `errorMessage`（异常类 + 消息），置 `error`，发射 `echo_error`
   与 `action_run_status(error)`；状态迁移与 `running` 复位在同一锁内完成，避免错误窗口的丢失唤醒。
+- **控制面中断**：`HitlAgentContext.interrupt` 为 `volatile` 开关，外部线程置为 `true`
+  后，驱动在下一次检查点（循环顶部或 `inferRound` 之后）以 `interrupted` 退出并发射 `action_run_status(interrupted)`
+  ；每次驱动接口调用前自动重置为 `false`。
 - **单轮清理**：每轮 `inferRound` 末尾 `clear()`
   清空审批表与预执行表，保留计数、`recycleMap`、`lruToolNames`、`structureResult`。
 
@@ -408,10 +423,11 @@ id，命中 assistant 停止）：
 
 ### 11.4 其他扩展点
 
-| 扩展点                                         | 说明                                                                                     |
-|---------------------------------------------|----------------------------------------------------------------------------------------|
-| `HitlAgentContext.toolCallApprovalStrategy` | 自定义审批策略，实现 `needApproval(call, def, ctx)`；`def == null` 或工具无 tag 时默认策略 fail-closed 需审批 |
-| 内置工具                                        | `RecycleTools`、`DynamicToolLoaderTools` 需由使用方注册进 `ToolManager`，基座不主动装载                 |
+| 扩展点                                         | 说明                                                                                                                                     |
+|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| `HitlAgentContext.toolCallApprovalStrategy` | 自定义审批策略，实现 `needApproval(call, def, ctx)`；`def == null` 或工具无 tag 时默认策略 fail-closed 需审批                                                 |
+| `HitlAgentContext.toolCallInterceptor`      | 自定义工具调用拦截器（`HitlToolCallInterceptor`）：直接拦截 `ToolManager.callTool`，统一覆盖本地工具与 MCP 工具；为 null 时直接调用 manager，可委托 `manager.callTool` 或短路返回结果 |
+| 内置工具                                        | `RecycleTools`、`DynamicToolLoaderTools` 需由使用方注册进 `ToolManager`，基座不主动装载                                                                 |
 
 工具执行线程可通过 `ToolCallContextHolder` 获取当前上下文：`HitlAgent.HOLDER_KEY_REQUEST`（请求视图）、`HOLDER_KEY_CTX`
 （控制面）、`HOLDER_KEY_MODEL_REQ`（模型请求）、`HOLDER_KEY_SESSION`（会话数据面，例如读取 `recycleMap` 或写入自定义运行态）。
@@ -435,7 +451,8 @@ id，命中 assistant 停止）：
     IO / 反序列化异常包装为 `IllegalStateException`（含 `sessionId` 与文件路径）。
 - **恢复使用**：`HitlAgentSession restored = store.load(sessionId);`
   后可直接调用 `agent.append` / `resume` / `resolveApproval`：
-    - `ensureRuntime` 会补齐 `CopyOnWriteArrayList`（`messageList` / `historyList` / `toolList` / `pendingMessageList`）、
+    - `ensureRuntime` 会补齐 `CopyOnWriteArrayList`（`messageList` / `toolList` / `pendingMessageList`；
+      `enableKeepHistoryList=true` 时也补齐 `historyList`，关闭时释放为 `null`）、
       `ConcurrentHashMap`（`recycleMap`，过滤 null
       key/value、计数表）并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`；
     - 事件消费者需要外部重新 `onEvent` 注册。
@@ -444,7 +461,7 @@ id，命中 assistant 停止）：
       `eventConsumers`、`cache`；
     - `ToolRawDefinition` 的 transient 绑定：`bindMethod` / `bindClass` / `bindTarget`
       （结构化临时工具在需要时按 `structureResultType` 自动重建）；
-  - 控制面接口 / Class 类型字段（`toolCallApprovalStrategy`、`structureResultType`、`custom` 等）无法由
+  - 控制面接口 / Class 类型字段（`toolCallApprovalStrategy`、`toolCallInterceptor`、`structureResultType`、`custom` 等）无法由
       JSON 多态还原，恢复后如需使用应由使用方重新注入配置；`toolList` 为接口列表快照，恢复后可为空，下一轮推理会重新填充。
 - **自定义存储**：使用方按自己的存储方案（数据库 / Redis / 对象存储等）实现 `HitlAgentSessionStore`
   即可接入持久化与恢复；快照字段为 `HitlAgentSession` 全部非 transient 字段。
@@ -463,3 +480,6 @@ id，命中 assistant 停止）：
 8. 历史末尾已执行的 `tool_call_id` 幂等跳过，不重复执行。
 9. 任何工具异常 / 超时 / 限额 / 拒绝都生成 `ToolMessage` 占位，不破坏 assistant/tool 配对。
 10. 运行期依赖统一经 `resolveRuntime(session)` 获取：Session 级上下文优先于 Agent 级上下文。
+11. 控制面中断开关为 `volatile`，外部置 `true` 触发 `interrupted` 退出并发射 `action_run_status(interrupted)`
+    ；每次接口调用前自动重置为 `false`。
+12. 工具调用统一经 `ToolManager.callTool`；设置 `ctx.toolCallInterceptor` 时由拦截器包裹该调用，异常生成错误占位并计入同参数失败熔断。

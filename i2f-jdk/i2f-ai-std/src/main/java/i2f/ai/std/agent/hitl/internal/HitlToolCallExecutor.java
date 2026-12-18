@@ -7,6 +7,7 @@ import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.model.AiRequest;
@@ -279,7 +280,13 @@ public class HitlToolCallExecutor {
                 if (!toolManager.support(callRequest)) {
                     throw new IllegalArgumentException("cannot found tool definition: " + callRequest.getName());
                 }
-                callRet = toolManager.callTool(callRequest);
+                // 控制面工具拦截器直接拦截 ToolManager.callTool（本地工具与 MCP 工具统一走此入口）
+                HitlToolCallInterceptor interceptor = ctx.getToolCallInterceptor();
+                if (interceptor != null) {
+                    callRet = interceptor.callTool(callRequest, toolManager);
+                } else {
+                    callRet = toolManager.callTool(callRequest);
+                }
             }
         } catch (Throwable e) {
             if (!structureCall) {

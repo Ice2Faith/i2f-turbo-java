@@ -1,6 +1,7 @@
 package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -21,6 +22,10 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // 是否合并置顶 system 系统消息
     protected boolean enableMergeTopSystemMessage = false;
 
+    // 中断开关：驱动运行中被置为 true 时，在下一次检查点退出并触发 interrupted 状态事件
+    // 使用 volatile 保证跨线程可见性；每次驱动接口调用前由 HitlAgent 自动重置为 false
+    protected volatile boolean interrupt = false;
+
     // ///////////////////////////////////////////////
     // 是否开启工具
     protected boolean enableTools = true;
@@ -36,6 +41,9 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
 
     // 工具审批判断策略
     protected HitlToolCallApprovalStrategy toolCallApprovalStrategy;
+
+    // 工具调用拦截器：直接拦截 ToolManager.callTool（本地工具与 MCP 工具统一入口）；为 null 时直接调用 manager.callTool
+    protected HitlToolCallInterceptor toolCallInterceptor;
 
     // 单工具调用次数上限（<=0 不限制）
     protected int maxSingleToolCallCount = 20;
@@ -88,10 +96,15 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
 
     // 是否开启会话截断
     protected boolean enableTruncateHistory = true;
+    // 是否保留历史归档列表 historyList（关闭后截断/总结丢弃的消息不再归档，可节省内存，适用于自动化场景）
+    protected boolean enableKeepHistoryList = true;
     // 最大对话轮次
     protected int maxHistoryCount = 30;
     // 是否开启会话总结
     protected boolean enableSummaryHistory = true;
+    // 是否在会话总结完成后自动继续运行（默认 false：暂停在 summary_done 等待外部 resume）
+    // 适用于自动化场景；线程中断与工具审批暂停仍然生效
+    protected boolean enableAutoContinueSummary = false;
 
     // ////////////////////////////////////////////
 

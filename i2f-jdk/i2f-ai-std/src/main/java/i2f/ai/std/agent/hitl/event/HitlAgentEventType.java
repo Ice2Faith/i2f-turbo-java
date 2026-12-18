@@ -124,7 +124,10 @@ public interface HitlAgentEventType {
     String ACTION_APPROVAL_REQUIRED = "action_approval_required";
 
     /**
-     * 总结轮完成，会话在 summary_done 暂停，data = HitlMessage(type=assistant，总结消息)
+     * 总结轮完成且历史已重组，data = HitlMessage(type=assistant，总结消息)
+     * <p>
+     * 默认会话在 summary_done 暂停并随后发射 action_run_status(summary_done)；
+     * 开启 enableAutoContinueSummary 时保持 running 并自动继续，不发射 summary_done 状态事件
      */
     String ACTION_SUMMARY_DONE = "action_summary_done";
 }

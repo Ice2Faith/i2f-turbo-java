@@ -48,7 +48,8 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
 
     /**
      * 历史归档消息列表：保存历史截断 / 压缩总结替换时被丢弃的消息（按对象身份去重，深拷贝、追加不覆盖），
-     * 保证 historyList + messageList 为完整的全会话消息历史，可追溯、可审计
+     * 保证 historyList + messageList 为完整的全会话消息历史，可追溯、可审计；
+     * 控制面 enableKeepHistoryList=false 时不保留（为 null）
      */
     protected List<HitlMessage> historyList;
 
@@ -205,7 +206,7 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
          */
         String finish = "finish";
         /**
-         * 线程中断退出
+         * 线程中断或控制面中断开关退出
          */
         String interrupted = "interrupted";
         /**
