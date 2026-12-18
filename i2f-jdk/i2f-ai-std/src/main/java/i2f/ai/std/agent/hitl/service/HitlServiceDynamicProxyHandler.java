@@ -1,6 +1,7 @@
 package i2f.ai.std.agent.hitl.service;
 
 import i2f.ai.std.agent.hitl.*;
+import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
@@ -31,10 +32,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.lang.invoke.MethodHandle;
-import java.lang.reflect.Array;
-import java.lang.reflect.Method;
-import java.lang.reflect.Parameter;
+import java.lang.reflect.*;
 import java.util.*;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -56,9 +56,10 @@ import java.util.function.Supplier;
  *     <li> {@code AiAgentContext} 不再维护，旧 {@code AiAgentContext.CONTEXT} ThreadLocal 不再设置；
  *          工具执行期可通过 {@code ToolCallContextHolder} 获取 {@link HitlAgent#HOLDER_KEY_SESSION} 等上下文。</li>
  *     <li> {@link AiService#enable()} 保持忽略。</li>
- *     <li> 参数注入：支持 {@link HitlAgent}、{@link HitlAgentContext}、{@link HitlRequest}、
+ *     <li> 参数注入：按方法签名声明类型优先识别，声明类型为 {@code Object} 时退化为运行时 instanceof 兜底。
+ *          支持 {@link HitlAgent}、{@link HitlAgentContext}、{@link HitlRequest}、
  *          {@link HitlRuntimeContext}、{@link HitlToolCallApprovalStrategy}、{@link HitlToolCallInterceptor}、
- *          {@link HitlServiceEventConsumer}、{@link HitlServiceSessionMutator}，
+ *          {@link HitlServiceEventConsumer}（含 {@code Consumer<HitlAgentEvent>}）、{@link HitlServiceSessionMutator}，
  *          方便调用方直接替换控制面/运行面能力、订阅事件以及驱动前修改会话。</li>
  *     <li> 返回类型不再兼容 AiAgent 类型：支持 {@code void/Void}、{@code Object}/{@link HitlAgentSession}、
  *          {@link HitlStructureResult}、{@link HitlMessage}、{@code CharSequence}，其余类型按结构化输出处理。</li>
@@ -147,41 +148,92 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
                 }
             }
 
+            String paramName = parameterNames[i];
+            Class<?> paramType = parameter.getType();
             Object arg = args[i];
-            if (arg instanceof HitlAgent) {
-                agent = (HitlAgent) arg;
-                methodUsedParameterSet.add(parameterNames[i]);
-            }
-            if (arg instanceof HitlAgentContext) {
-                agentContext = (HitlAgentContext) arg;
-                methodUsedParameterSet.add(parameterNames[i]);
-            }
-            if (arg instanceof HitlRequest) {
-                request = (HitlRequest) arg;
-                if (request.getMessageList() == null) {
-                    request.setMessageList(new ArrayList<>());
+            boolean used = false;
+            // 声明类型优先识别（包含 null 参数，声明为扩展类型即视为已消费）
+            if (HitlAgent.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    agent = (HitlAgent) arg;
                 }
-                methodUsedParameterSet.add(parameterNames[i]);
+                used = true;
+            } else if (HitlAgentContext.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    agentContext = (HitlAgentContext) arg;
+                }
+                used = true;
+            } else if (HitlRequest.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    request = (HitlRequest) arg;
+                    if (request.getMessageList() == null) {
+                        request.setMessageList(new ArrayList<>());
+                    }
+                }
+                used = true;
+            } else if (HitlRuntimeContext.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    hitlRuntimeContext = (HitlRuntimeContext) arg;
+                }
+                used = true;
+            } else if (HitlToolCallApprovalStrategy.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    toolCallApprovalStrategy = (HitlToolCallApprovalStrategy) arg;
+                }
+                used = true;
+            } else if (HitlToolCallInterceptor.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    toolCallInterceptor = (HitlToolCallInterceptor) arg;
+                }
+                used = true;
+            } else if (HitlServiceEventConsumer.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    eventConsumer = (HitlServiceEventConsumer) arg;
+                }
+                used = true;
+            } else if (isHitlAgentEventConsumerType(parameter)) {
+                if (arg != null) {
+                    eventConsumer = toHitlServiceEventConsumer(arg);
+                }
+                used = true;
+            } else if (HitlServiceSessionMutator.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    sessionMutator = (HitlServiceSessionMutator) arg;
+                }
+                used = true;
+            } else if (Object.class.equals(paramType) && arg != null) {
+                // 声明类型为 Object 时，退化为运行时 instanceof 兜底识别
+                if (arg instanceof HitlAgent) {
+                    agent = (HitlAgent) arg;
+                    used = true;
+                } else if (arg instanceof HitlAgentContext) {
+                    agentContext = (HitlAgentContext) arg;
+                    used = true;
+                } else if (arg instanceof HitlRequest) {
+                    request = (HitlRequest) arg;
+                    if (request.getMessageList() == null) {
+                        request.setMessageList(new ArrayList<>());
+                    }
+                    used = true;
+                } else if (arg instanceof HitlRuntimeContext) {
+                    hitlRuntimeContext = (HitlRuntimeContext) arg;
+                    used = true;
+                } else if (arg instanceof HitlToolCallApprovalStrategy) {
+                    toolCallApprovalStrategy = (HitlToolCallApprovalStrategy) arg;
+                    used = true;
+                } else if (arg instanceof HitlToolCallInterceptor) {
+                    toolCallInterceptor = (HitlToolCallInterceptor) arg;
+                    used = true;
+                } else if (arg instanceof HitlServiceEventConsumer) {
+                    eventConsumer = (HitlServiceEventConsumer) arg;
+                    used = true;
+                } else if (arg instanceof HitlServiceSessionMutator) {
+                    sessionMutator = (HitlServiceSessionMutator) arg;
+                    used = true;
+                }
             }
-            if (arg instanceof HitlRuntimeContext) {
-                hitlRuntimeContext = (HitlRuntimeContext) arg;
-                methodUsedParameterSet.add(parameterNames[i]);
-            }
-            if (arg instanceof HitlToolCallApprovalStrategy) {
-                toolCallApprovalStrategy = (HitlToolCallApprovalStrategy) arg;
-                methodUsedParameterSet.add(parameterNames[i]);
-            }
-            if (arg instanceof HitlToolCallInterceptor) {
-                toolCallInterceptor = (HitlToolCallInterceptor) arg;
-                methodUsedParameterSet.add(parameterNames[i]);
-            }
-            if (arg instanceof HitlServiceEventConsumer) {
-                eventConsumer = (HitlServiceEventConsumer) arg;
-                methodUsedParameterSet.add(parameterNames[i]);
-            }
-            if (arg instanceof HitlServiceSessionMutator) {
-                sessionMutator = (HitlServiceSessionMutator) arg;
-                methodUsedParameterSet.add(parameterNames[i]);
+            if (used) {
+                methodUsedParameterSet.add(paramName);
             }
         }
 
@@ -440,6 +492,40 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
         }
 
         return convertResult(session, returnType, jsonSerializer, requestToolManager);
+    }
+
+    /**
+     * 判断参数声明类型是否为事件消费者：支持 {@link HitlServiceEventConsumer} 及其子类型，
+     * 以及泛型参数为 {@link HitlAgentEvent} 的 {@link Consumer}
+     */
+    protected boolean isHitlAgentEventConsumerType(Parameter parameter) {
+        Class<?> paramType = parameter.getType();
+        if (HitlServiceEventConsumer.class.isAssignableFrom(paramType)) {
+            return true;
+        }
+        if (!Consumer.class.isAssignableFrom(paramType)) {
+            return false;
+        }
+        Type genericType = parameter.getParameterizedType();
+        if (genericType instanceof ParameterizedType) {
+            Type[] actualTypes = ((ParameterizedType) genericType).getActualTypeArguments();
+            if (actualTypes != null && actualTypes.length == 1) {
+                return HitlAgentEvent.class.equals(actualTypes[0]);
+            }
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    protected HitlServiceEventConsumer toHitlServiceEventConsumer(Object arg) {
+        if (arg == null) {
+            return null;
+        }
+        if (arg instanceof HitlServiceEventConsumer) {
+            return (HitlServiceEventConsumer) arg;
+        }
+        Consumer<HitlAgentEvent> consumer = (Consumer<HitlAgentEvent>) arg;
+        return consumer::accept;
     }
 
     /**
