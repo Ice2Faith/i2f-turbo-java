@@ -142,6 +142,11 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      */
     protected long eventSeq;
 
+    /*
+     * 用户自定义拓展参数
+     */
+    protected Map<String, Object> extensions;
+
     // ///////////////////////////////////////////////
     // 运行时接线（不参与快照）
 
@@ -269,6 +274,14 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
             }
         }
         return list;
+    }
+
+    public HitlAgentSession extension(String key, Object value) {
+        if (this.extensions == null) {
+            this.extensions = new HashMap<>();
+        }
+        this.extensions.put(key, value);
+        return this;
     }
 
     /**
