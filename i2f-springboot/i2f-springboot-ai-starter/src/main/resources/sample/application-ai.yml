@@ -92,6 +92,9 @@ i2f:
       # ai service (@AiService) dynamic proxy
       proxy:
         enable: true
+        # true: 使用 HitlAgent 声明式代理，false: 使用旧 AiAgent 代理
+        hitl:
+          enable: false
         handler:
           enable: true
         service-packages:

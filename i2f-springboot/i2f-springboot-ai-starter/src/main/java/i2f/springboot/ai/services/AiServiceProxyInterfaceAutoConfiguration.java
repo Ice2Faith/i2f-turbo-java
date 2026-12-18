@@ -38,7 +38,7 @@ import java.util.*;
  * @date 2025/7/23 14:58
  */
 @AutoConfigureAfter(AiCommonAutoConfiguration.class)
-@ConditionalOnExpression("${i2f.springboot.ai.proxy.enable:true}")
+@ConditionalOnExpression("${i2f.springboot.ai.proxy.enable:true} and !${i2f.springboot.ai.proxy.hitl.enable:false}")
 @Configuration
 @Slf4j
 @Data

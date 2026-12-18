@@ -7,3 +7,4 @@ i2f.springboot.ai.skills.GroovySkillScriptRunner
 i2f.springboot.ai.rags.AiRagsAutoConfiguration
 i2f.springboot.ai.agent.AiAgentAutoConfiguration
 i2f.springboot.ai.services.AiServiceProxyInterfaceAutoConfiguration
+i2f.springboot.ai.services.hitl.HitlServiceProxyInterfaceAutoConfiguration
