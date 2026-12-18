@@ -147,6 +147,14 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      */
     protected Map<String, Object> extensions;
 
+    /*
+     * 自定义的缓存，不参与任何的序列化和反序列化
+     * 用于提供在特定场景下，内存中的对象进行复用等场景
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient Map<String, Object> cache;
+
     // ///////////////////////////////////////////////
     // 运行时接线（不参与快照）
 

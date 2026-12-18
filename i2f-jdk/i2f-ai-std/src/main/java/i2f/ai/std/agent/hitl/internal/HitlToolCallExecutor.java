@@ -14,6 +14,7 @@ import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.tool.ToolCallContextHolder;
+import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
@@ -268,13 +269,14 @@ public class HitlToolCallExecutor {
 
             // 内部代理进行工具调用
             if (!resolved) {
-                if (!ctx.isEnableTools() || agent.getToolManager() == null) {
+                ToolManager toolManager = agent.getToolManager();
+                if (!ctx.isEnableTools() || toolManager == null) {
                     throw new IllegalStateException("current not enabled tool execute environment!");
                 }
-                if (!agent.getToolManager().support(callRequest)) {
+                if (!toolManager.support(callRequest)) {
                     throw new IllegalArgumentException("cannot found tool definition: " + callRequest.getName());
                 }
-                callRet = agent.getToolManager().callTool(callRequest);
+                callRet = toolManager.callTool(callRequest);
             }
         } catch (Throwable e) {
             if (!structureCall) {
