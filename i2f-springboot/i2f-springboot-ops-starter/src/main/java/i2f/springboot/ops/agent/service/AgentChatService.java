@@ -48,7 +48,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Agent 对话编排服务
  * <p>
- * 每 /stream 请求临时构建一个独立的 HitlAgent + Session，模型通过会话级运行期上下文
+ * 每 /stream 请求临时构建一个独立的 Session，模型通过会话级运行期上下文
+ * 如果存在已经注册的 HitlAgent 的话直接复用，不存在则新建一个实例
  * {@code HitlRuntimeContext}（委托包装 Agent 自身上下文的 {@link DelegatingHitlRuntimeContext}
  * 仅覆盖请求级模型与工具管理器）解析，工具线程池复用基座 {@code HitlAgent.SHARED_TOOL_POOL}；
  * 请求结束即丢弃，服务端不跨请求保存会话状态；仅在驱动期间保留临时 {@link AgentActiveRun}，
@@ -395,12 +396,9 @@ public class AgentChatService implements DisposableBean {
         DelegatingHitlRuntimeContext runtime = new DelegatingHitlRuntimeContext(agent.getRuntimeContext());
         runtime.withToolManager(toolWrapper);
         runtime.withModel(AgentModelFactory.create(req));
-        if (ragWorker != null) {
-            runtime.withRagWorker(ragWorker);
-        }
-        if (skillsTools != null) {
-            runtime.withSkillsTools(skillsTools);
-        }
+        runtime.withRagWorker(ragWorker);
+        runtime.withSkillsTools(skillsTools);
+
         return runtime;
     }
 

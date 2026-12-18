@@ -10,6 +10,7 @@ import i2f.ai.std.tool.ToolManager;
 import i2f.context.impl.ListableNamingContext;
 import i2f.context.std.IContext;
 import i2f.serialize.std.str.json.IJsonSerializer;
+import i2f.serialize.str.json.impl.Json2Serializer;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -25,6 +26,7 @@ import java.util.concurrent.ExecutorService;
 public class ContextHitlRuntimeContext implements HitlRuntimeContext {
     protected IContext context = new ListableNamingContext();
     protected ExecutorService toolPool = HitlAgent.SHARED_TOOL_POOL;
+    private final IJsonSerializer fallbackJsonSerializer = new Json2Serializer();
 
     public ContextHitlRuntimeContext(IContext context) {
         this.context = context;
@@ -52,7 +54,11 @@ public class ContextHitlRuntimeContext implements HitlRuntimeContext {
 
     @Override
     public IJsonSerializer jsonSerializer() {
-        return context.getBean(IJsonSerializer.class);
+        IJsonSerializer ret = context.getBean(IJsonSerializer.class);
+        if (ret != null) {
+            return ret;
+        }
+        return fallbackJsonSerializer;
     }
 
     @Override

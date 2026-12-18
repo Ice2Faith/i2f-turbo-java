@@ -7,6 +7,7 @@ import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
+import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
@@ -211,6 +212,7 @@ public class HitlContextInjector {
         }
 
         InMemoryRagEmbeddingStore store = new InMemoryRagEmbeddingStore();
+        RagEmbeddingCache embeddingCache = runtime.embeddingCache();
         Map<String, SkillDefinition> skillMap = new HashMap<>();
         for (SkillDefinition tool : skills) {
             if (tool == null) {
@@ -221,7 +223,7 @@ public class HitlContextInjector {
                 tags.addAll(tool.getTags());
             }
             String text = tool.getName() + " (" + tags + ") " + " | " + tool.getDescription();
-            RagEmbedding embedding = runtime.embeddingCache().embed(ragWorker.getModel(), text);
+            RagEmbedding embedding = embeddingCache.embed(ragWorker.getModel(), text);
             store.store(embedding);
             skillMap.put(embedding.getId(), tool);
         }

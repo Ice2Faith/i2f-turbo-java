@@ -54,6 +54,7 @@ public class RagEmbeddingCache {
                 } catch (Exception e) {
                     // 加载本地缓存失败不影响推理流程
                 }
+                // 共享嵌入缓存，启用刷盘线程，最大化复用，减小开销
                 cache.run();
                 SHARED_EMBEDDING_CACHE = cache;
             }

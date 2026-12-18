@@ -78,6 +78,13 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         if (session != null && session.getRuntimeContext() != null) {
             return session.getRuntimeContext();
         }
+        if (runtimeContext == null) {
+            synchronized (this) {
+                if (runtimeContext == null) {
+                    runtimeContext = new DefaultHitlRuntimeContext();
+                }
+            }
+        }
         return runtimeContext;
     }
 

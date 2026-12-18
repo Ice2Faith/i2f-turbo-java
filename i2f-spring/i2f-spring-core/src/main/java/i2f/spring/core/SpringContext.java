@@ -5,6 +5,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.support.BeanDefinitionRegistry;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.context.ApplicationContext;
@@ -55,7 +56,7 @@ public class SpringContext implements IWritableNamingContext, ApplicationContext
     public <T> T getBean(String name) {
         try {
             return (T) applicationContext.getBean(name);
-        } catch (Exception e) {
+        } catch (NoSuchBeanDefinitionException e) {
             // ignore, missing bean
         }
         return null;
@@ -75,7 +76,7 @@ public class SpringContext implements IWritableNamingContext, ApplicationContext
     public <T> T getBean(Class<T> clazz) {
         try {
             return applicationContext.getBean(clazz);
-        } catch (Exception e) {
+        } catch (NoSuchBeanDefinitionException e) {
             // ignore, missing bean
         }
         return null;
