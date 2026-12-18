@@ -102,8 +102,6 @@ public class HitlContextInjector {
                 tools.addAll(managerTools);
             }
         }
-        // 合并请求级附加工具，同名以 extra 覆盖
-        tools = mergeExtraTools(tools, ctx.getExtraToolList());
 
         // 过滤工具
         filterTools(tools, session);
@@ -131,28 +129,6 @@ public class HitlContextInjector {
             }
             HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_LRU_TOOLS, exposedToolNames);
         }
-    }
-
-    protected List<ToolDefinition> mergeExtraTools(List<ToolDefinition> baseTools, List<ToolDefinition> extraTools) {
-        if (extraTools == null || extraTools.isEmpty()) {
-            return baseTools;
-        }
-        Map<String, ToolDefinition> merged = new LinkedHashMap<>();
-        if (baseTools != null) {
-            for (ToolDefinition tool : baseTools) {
-                if (tool == null) {
-                    continue;
-                }
-                merged.put(tool.getName(), tool);
-            }
-        }
-        for (ToolDefinition tool : extraTools) {
-            if (tool == null) {
-                continue;
-            }
-            merged.put(tool.getName(), tool);
-        }
-        return new ArrayList<>(merged.values());
     }
 
     protected void injectPositiveRag(HitlAgentSession session, AiRequest modelReq) {

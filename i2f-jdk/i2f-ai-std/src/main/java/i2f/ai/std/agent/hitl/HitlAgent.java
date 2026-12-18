@@ -680,14 +680,6 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 }
             }
         }
-        // 请求级附加工具同名覆盖
-        if (ctx.getExtraToolList() != null) {
-            for (ToolDefinition def : ctx.getExtraToolList()) {
-                if (def != null) {
-                    tools.put(def.getName(), def);
-                }
-            }
-        }
 
         boolean requireApproval = false;
         for (ToolCallRequest toolCall : toolCalls) {

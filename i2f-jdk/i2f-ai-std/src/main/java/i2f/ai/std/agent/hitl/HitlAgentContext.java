@@ -1,12 +1,9 @@
 package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
-import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-
-import java.util.List;
 
 /**
  * HitlAgent 控制面（配置 / 开关 / 策略 / 限额阈值）
@@ -39,9 +36,6 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
 
     // 工具审批判断策略
     protected HitlToolCallApprovalStrategy toolCallApprovalStrategy;
-
-    // 请求级/服务级附加工具定义（与 toolManager.listTools() 合并，同名以 extra 覆盖）
-    protected List<ToolDefinition> extraToolList;
 
     // 单工具调用次数上限（<=0 不限制）
     protected int maxSingleToolCallCount = 20;

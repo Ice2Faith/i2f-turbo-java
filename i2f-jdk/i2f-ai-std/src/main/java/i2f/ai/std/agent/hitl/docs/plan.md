@@ -55,7 +55,7 @@ HitlRuntimeContext（运行期依赖上下文）
   └─ DelegatingHitlRuntimeContext：委托包装器（非空覆盖，否则委托父上下文）
 
 HitlAgentContext（控制面，会话创建时注入）
-  └─ 只放配置、开关、策略、限额阈值、extraToolList、custom
+  └─ 只放配置、开关、策略、限额阈值、custom
 
 HitlAgentSession（单会话数据面）
   ├─ sessionId / 历史消息 / 历史归档 historyList / 工具快照 / 控制面引用 / runtimeContext / runStatus / errorMessage
@@ -89,7 +89,7 @@ i2f.ai.std.agent.hitl
 │       └─ ContextHitlRuntimeContext      基于 IContext 的按类型解析实现
 ├─ internal/
 │   ├─ HitlToolCallExecutor    工具执行：审批/预执行/结构化/并行/超时/顺序对齐/单工具限额/工具事件
-│   ├─ HitlContextInjector     技能推荐与清单/工具合并过滤与 LRU 裁剪/主动 RAG 注入及对应系统消息事件
+│   ├─ HitlContextInjector     技能推荐与清单/工具过滤与 LRU 裁剪/主动 RAG 注入及对应系统消息事件
 │   ├─ HitlHistoryCompactor    截断/总结/总结结果重组/历史回收/头部未配对 tool 裁剪/置顶 system 合并
 │   ├─ HitlModelInvoker        单轮模型推理调用：普通 AiModel 走 generate；StreamAiModel 走流式并逐分片发射 echo_assistant_delta，结束后合并完整消息
 │   └─ HitlEventEmitter        事件构造（填充 timestamp）并调用 session.fireEvent（seq/分发/隔离由会话实现）
@@ -282,7 +282,6 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 | `enableEchoRequestPayload`              | `false` | 是否发射 `ECHO_REQUEST_PAYLOAD`（调试用）                                          |
 | `maxSingleToolCallCount`                | `20`    | 单个工具名调用次数上限（`<=0` 不限制），超限返回工具错误文本占位                                       |
 | `maxSingleToolSameArgumentFailureCount` | `3`     | 同工具同参数失败次数上限（`<=0` 不限制），达到后直接返回错误占位不再执行                                   |
-| `extraToolList`                         | `null`  | 会话/请求级附加工具定义（与 `toolManager.listTools()` 合并，同名以 extra 覆盖；供上层代理/请求级工具注入使用） |
 
 ### 5.3 HitlRequest 与 RunStatus
 
@@ -443,8 +442,6 @@ drive(session):
 ### 6.6 上层代理接入能力
 
 - `HitlAgent.complete(request, ctx)`：一次性阻塞调用，等价 `createSession + append`；
-- `HitlAgentContext.extraToolList`：请求级工具定义注入（`@AiTools` 声明的 bean / 类 / 自省工具由代理解析后放入），与
-  `toolManager` 工具合并；
 - `HitlAgentContext.enableSkills` + `skillsTools()` 可做方法级技能开关；
 - 结构化返回：`ctx.enableStructureResult=true` + `structureResultType=方法返回类型`，完成后从
   `session.structureResult().getData()` 取结果，代理侧再反序列化/转换；
@@ -469,7 +466,7 @@ drive(session):
       b. 技能清单：convertSkillDefinitionsAsSystemPrompt → add(0, ...)
                                                                   ★ ECHO_SKILL
 6)  工具：enableTools 时
-      a. 合并 runtime.toolManager().listTools() + ctx.extraToolList（同名 extra 覆盖）
+      a. 收集 runtime.toolManager().listTools()
       b. filterTools()：LRU 保留/推荐/淘汰 + 框架固定工具（LinkedHashSet 去重）
       c. 逐个发射暴露工具定义                                  ★ DEFINITION_TOOL × N
       d. enableLruTools 时 SYSTEM_PROMPT add(0, ...)           ★ ECHO_DYNAMIC_TOOL
@@ -544,12 +541,11 @@ drive(session):
 8. 事件：seq 递增、消费者异常隔离、事件顺序与状态一致；
 9. 结构化输出：内部续跑直到取到 `structureResult`；`enableStructureResult=false` 行为；
 10. `RunStatus.error`：模型抛异常 → `echo_error` + `action_run_status(error)` + `errorMessage`；
-11. `extraToolList` 合并与同名覆盖；
-12. 历史：`trimHeadUnpairedToolCalls` 边界、主动 RAG 前置 SystemMessage、`recommendSkills` 无 ragWorker 不 NPE、`ref://`
+11. 历史：`trimHeadUnpairedToolCalls` 边界、主动 RAG 前置 SystemMessage、`recommendSkills` 无 ragWorker 不 NPE、`ref://`
     回收映射与 `ECHO_RECYCLE_MAP`、`historyList` 归档完整性；
-13. 流式模型：`StreamAiModel` 走 `stream` 回调发射 `ECHO_ASSISTANT_DELTA`（仅含 finishReason / usage 的空分片不发射），合并结果与
+12. 流式模型：`StreamAiModel` 走 `stream` 回调发射 `ECHO_ASSISTANT_DELTA`（仅含 finishReason / usage 的空分片不发射），合并结果与
     `generate` 一致；普通 `AiModel` 不发射；
-14. 运行期上下文：`DefaultHitlRuntimeContext` 默认值与回退、`ContextHitlRuntimeContext` 容器解析与回退、
+13. 运行期上下文：`DefaultHitlRuntimeContext` 默认值与回退、`ContextHitlRuntimeContext` 容器解析与回退、
     `DelegatingHitlRuntimeContext` 非空覆盖、`resolveRuntime(session)` 的 Session 优先规则与懒创建。
 
 ---

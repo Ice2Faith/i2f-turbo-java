@@ -21,4 +21,4 @@
 - [ ] 工具异步任务扩展点
 - [ ] 前端 / 后端双通道适配（基于 `HitlAgentSessionStore` 抽象）
 - [ ] 标签过滤链、工具拦截器、中断开关
-- [ ] `AiServiceDynamicProxyHandler` 基于 `HitlAgent` 基座重写（`complete` / `extraToolList` / 结构化返回）
+- [ ] `AiServiceDynamicProxyHandler` 基于 `HitlAgent` 基座重写（`complete` / 结构化返回）

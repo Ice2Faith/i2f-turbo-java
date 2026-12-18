@@ -423,7 +423,6 @@ System.out.println(session.last().toAiMessage().text());
 | `toolCallMaxWaitTimeoutSeconds`                                      | `300`                          | 单轮工具调用最大等待秒数，超时生成占位结果                        |
 | `enableAlignToolCallResultOrder`                                     | `true`                         | 工具结果按调用序对齐回填，保证事件与消息顺序一致                     |
 | `toolCallApprovalStrategy`                                           | `null`（默认 `AnyTagAllow(auto)`） | 工具审批策略                                       |
-| `extraToolList`                                                      | `null`                         | 会话/请求级附加工具定义，同名覆盖 `toolManager` 中的定义         |
 | `maxSingleToolCallCount`                                             | `20`                           | 单工具调用次数上限（`<=0` 不限制）                         |
 | `maxSingleToolSameArgumentFailureCount`                              | `3`                            | 单工具同参数失败次数上限（`<=0` 不限制）                      |
 | `enableEchoRequestPayload`                                           | `false`                        | 模型调用前发射 `echo_request_payload`（调试用）          |
@@ -497,8 +496,6 @@ HitlAgentContext ctx = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_CTX);
 可读取 `session.getRecycleMap()`、`session.getStructureResult()`、`ctx.getCustom()` 等；`RecycleTools.ref_content`
 即通过该方式读取会话回收映射。
 
-如需额外工具仅在当前会话/请求生效，使用 `ctx.setExtraToolList(...)` 注入 `ToolDefinition` 即可，无需修改 `ToolManager`。
-
 ---
 
 ## 12. 会话持久化（可选）
@@ -537,7 +534,7 @@ if (restored != null) {
   注册）。
 - 不随快照保留：`runtimeContext` / `running` / `mutex` / `eventConsumers` / `pendingMessageActionMap` / `cache`、
   `ToolRawDefinition` 的绑定字段，
-  以及控制面中的接口/Class 字段（`toolCallApprovalStrategy`、`extraToolList`、`structureResultType`、`custom` 等），
+  以及控制面中的接口/Class 字段（`toolCallApprovalStrategy`、`structureResultType`、`custom` 等），
   恢复后如需这些能力请由使用方重新注入配置；`toolList` 快照为接口列表，恢复后可为空，下一轮推理会重新填充。
 - 自定义存储：实现 `HitlAgentSessionStore` 的 `store(HitlAgentSession)` 与 `load(String sessionId)`
   即可按自己的方案（数据库 / Redis / 对象存储等）接入持久化与恢复。

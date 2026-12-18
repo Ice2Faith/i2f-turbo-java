@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
  * <p>
  * 注意：运行时接线字段（running / mutex / eventConsumers / pendingMessageActionMap）与
  * {@code ToolRawDefinition} 的绑定字段（bindMethod / bindClass / bindTarget）为 transient，
- * 不随文件保留；控制面中的接口/Class 类型字段（如 toolCallApprovalStrategy、extraToolList、
- * structureResultType）无法由 JSON 还原，恢复后如需使用这些能力，应由使用方重新注入配置。
+ * 不随文件保留；控制面中的接口/Class 类型字段（如 toolCallApprovalStrategy、
+ * structureResultType、custom）无法由 JSON 还原，恢复后如需使用这些能力，应由使用方重新注入配置。
  * 恢复后的集合/映射容器类型由驱动入口的 {@code ensureRuntime} 归一化。
  *
  * @author Ice2Faith
