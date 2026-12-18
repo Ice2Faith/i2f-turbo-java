@@ -36,9 +36,7 @@ public class HttpOpenAiStreamAiModel implements StreamAiModel {
 
     @Override
     public void stream(AiRequest req, Consumer<Reference<AssistantMessageChunk>> consumer) {
-        OpenAiCompletionReqDto reqDto = OpenAiMessageHelper.toOpenAiCompletionReqDto(req);
-        reqDto.setModel(streamApi.getModel());
-        reqDto.setStream(true);
+        OpenAiCompletionReqDto reqDto = convertRequest(req);
 
         streamApi.completionSse(reqDto, ref -> {
             if (ref.isFinish()) {
@@ -51,6 +49,13 @@ public class HttpOpenAiStreamAiModel implements StreamAiModel {
 
             consumer.accept(Reference.of(chunk));
         });
+    }
+
+    protected OpenAiCompletionReqDto convertRequest(AiRequest req) {
+        OpenAiCompletionReqDto reqDto = OpenAiMessageHelper.toOpenAiCompletionReqDto(req);
+        reqDto.setModel(streamApi.getModel());
+        reqDto.setStream(true);
+        return reqDto;
     }
 
     public AssistantMessageChunk convertChunk(OpenAiCompletionChunkRespDto dto) {
@@ -70,7 +75,8 @@ public class HttpOpenAiStreamAiModel implements StreamAiModel {
                 if (fallback == null) {
                     fallback = item;
                 }
-                if (item.getIndex() == 0) {
+                if (item.getIndex() != null
+                        && item.getIndex() == 0) {
                     choice = item;
                     break;
                 }
@@ -96,16 +102,16 @@ public class HttpOpenAiStreamAiModel implements StreamAiModel {
                             if (call == null) {
                                 continue;
                             }
+                            OpenAiToolCallFunction func = call.getFunction();
+                            if (func == null) {
+                                continue;
+                            }
                             ToolCallRequestChunk item = new ToolCallRequestChunk();
                             item.setIndex(call.getIndex());
                             item.setId(call.getId());
 
-                            OpenAiToolCallFunction func = call.getFunction();
-
-                            if (func != null) {
-                                item.setName(func.getName());
-                                item.setArguments(func.getArguments());
-                            }
+                            item.setName(func.getName());
+                            item.setArguments(func.getArguments());
 
                             if (chunk.getToolCallRequestList() == null) {
                                 chunk.setToolCallRequestList(new ArrayList<>());

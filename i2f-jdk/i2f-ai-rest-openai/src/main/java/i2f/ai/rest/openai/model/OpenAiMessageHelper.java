@@ -127,9 +127,6 @@ public class OpenAiMessageHelper {
             OpenAiUserContentText textContent = new OpenAiUserContentText(content);
             richUser.getContent().add(textContent);
 
-
-            List<Map<String, Object>> fileList = new ArrayList<>();
-
             for (AiFile file : files) {
                 String fileName = file.getFileName();
                 String suffix = "";
@@ -139,27 +136,13 @@ public class OpenAiMessageHelper {
                 }
                 if (Arrays.asList(".png", ".jpg", ".jpeg", ".webp", ".bmp").contains(suffix)) {
                     richUser.getContent().add(new OpenAiUserContentImageUrl(file.getUrl()));
-
-                    Map<String, Object> map = new HashMap<>();
-                    // 将消息的位置添加到附件内容中，为了模型能够对应图片
-                    map.put("imageIndex", richUser.getContent().size());
-                    map.put("fileName", file.getFileName());
-                    map.put("contentType", file.getContentType());
-                    map.put("sizeInBytes", file.getSizeInBytes());
-                    map.put("url", file.getUrl());
-                    fileList.add(map);
                 } else {
-                    // todo 其他非图片类型的文件，归集收集处理
+                    // TODO 其他类型的文件，在 OpenAi 协议中，暂时无法处理
+                    //  目前，使用方应该只提供图片文件，其他类型文件应该预处理或者通过工具调用方式处理
+                    // richUser.getContent().add(new OpenAiUserContentImageUrl(file.getUrl()));
                 }
             }
 
-            if (!fileList.isEmpty()) {
-                // 如果有上传文件，则动态追加到用户消息中
-                String appendText = "\n\n<upload_files>\n"
-                        + json2Serializer.serialize(fileList)
-                        + "\n</upload_files>";
-                textContent.setText(textContent + "\n\n" + appendText);
-            }
             return richUser;
         }
         return new OpenAiUserMessage(msg.getText());

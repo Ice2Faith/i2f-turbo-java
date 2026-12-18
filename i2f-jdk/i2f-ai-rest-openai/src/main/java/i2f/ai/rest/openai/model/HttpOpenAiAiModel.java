@@ -43,11 +43,15 @@ public class HttpOpenAiAiModel implements AiModel, BaseMutator<HttpOpenAiAiModel
     @Override
     public AssistantMessage generate(AiRequest req) {
 
-        OpenAiCompletionReqDto reqDto = OpenAiMessageHelper.toOpenAiCompletionReqDto(req);
-        reqDto.setModel(model);
+        OpenAiCompletionReqDto reqDto = convertRequest(req);
 
         OpenAiCompletionRespDto resp = completion(reqDto);
 
+        AssistantMessage ret = convertResult(resp);
+        return ret;
+    }
+
+    protected AssistantMessage convertResult(OpenAiCompletionRespDto resp) {
         List<OpenAiCompletionChoice> choiceList = resp.getChoices();
         OpenAiCompletionChoice choice = choiceList.get(0);
 
@@ -55,6 +59,12 @@ public class HttpOpenAiAiModel implements AiModel, BaseMutator<HttpOpenAiAiModel
         OpenAiCompletionUsage usage = resp.getUsage();
         AssistantMessage ret = OpenAiMessageHelper.fromOpenAiAssistantMessage(message, usage);
         return ret;
+    }
+
+    protected OpenAiCompletionReqDto convertRequest(AiRequest req) {
+        OpenAiCompletionReqDto reqDto = OpenAiMessageHelper.toOpenAiCompletionReqDto(req);
+        reqDto.setModel(model);
+        return reqDto;
     }
 
     public OpenAiCompletionRespDto completion(OpenAiCompletionReqDto req) {
