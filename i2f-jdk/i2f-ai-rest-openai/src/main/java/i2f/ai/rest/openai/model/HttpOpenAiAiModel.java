@@ -4,7 +4,6 @@ import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.impl.AssistantMessage;
-import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import i2f.net.http.consts.HttpMethodConstants;
 import i2f.net.http.data.HttpHeaders;
@@ -12,12 +11,12 @@ import i2f.net.http.rest.IRestClient;
 import i2f.net.http.rest.data.RestHttpRequest;
 import i2f.net.http.rest.data.RestHttpResponse;
 import i2f.net.http.rest.impl.HttpProcessorRestClient;
-import i2f.reflect.ReflectResolver;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.io.IOException;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
 
 /**
  * @author Ice2Faith
@@ -44,23 +43,8 @@ public class HttpOpenAiAiModel implements AiModel, BaseMutator<HttpOpenAiAiModel
     @Override
     public AssistantMessage generate(AiRequest req) {
 
-        OpenAiCompletionReqDto reqDto = new OpenAiCompletionReqDto();
-        // 不开启流
-        reqDto.setStream(null);
-        reqDto.setStream_options(null);
+        OpenAiCompletionReqDto reqDto = OpenAiMessageHelper.toOpenAiCompletionReqDto(req);
         reqDto.setModel(model);
-        reqDto.setTools(new ArrayList<>());
-        reqDto.setMessages(new ArrayList<>());
-
-        List<ToolDefinition> toolList = req.getToolList();
-        if (toolList != null) {
-            for (ToolDefinition tool : toolList) {
-                OpenAiToolsDefinition def = new OpenAiToolsDefinition(tool.getJsonSchema());
-                reqDto.getTools().add(def);
-            }
-        }
-
-        reqDto.getMessages().addAll(OpenAiMessageHelper.toOpenAiMessages(req.getMessageList()));
 
         OpenAiCompletionRespDto resp = completion(reqDto);
 
@@ -78,29 +62,9 @@ public class HttpOpenAiAiModel implements AiModel, BaseMutator<HttpOpenAiAiModel
             // 不开启流
             req.setStream(null);
             req.setStream_options(null);
-            // openai 标准有强制的字段校验，因此空字段需要移除掉
-            Map<String, Object> reqMap = new HashMap<>();
-            ReflectResolver.bean2map(req, reqMap);
-            Set<String> removeKeys = new HashSet<>();
-            for (Map.Entry<String, Object> entry : reqMap.entrySet()) {
-                Object value = entry.getValue();
-                if (value == null) {
-                    removeKeys.add(entry.getKey());
-                } else if (value instanceof Collection) {
-                    Collection<?> col = (Collection<?>) value;
-                    if (col.isEmpty()) {
-                        removeKeys.add(entry.getKey());
-                    }
-                } else if (value instanceof Map) {
-                    Map<?, ?> map = (Map<?, ?>) value;
-                    if (map.isEmpty()) {
-                        removeKeys.add(entry.getKey());
-                    }
-                }
-            }
-            for (String key : removeKeys) {
-                reqMap.remove(key);
-            }
+
+            Map<String, Object> reqMap = OpenAiMessageHelper.toOpenAiTransportCompletionData(req);
+
             RestHttpResponse<OpenAiCompletionRespDto> resp = restClient.rest(new RestHttpRequest().toMutator()
                             .set(u -> u::setUrl, getChatCompletionsUrl())
                             .set(u -> u::setMethod, HttpMethodConstants.POST)

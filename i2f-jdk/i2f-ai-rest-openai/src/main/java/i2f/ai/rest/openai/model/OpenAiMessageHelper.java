@@ -1,6 +1,7 @@
 package i2f.ai.rest.openai.model;
 
 import i2f.ai.rest.openai.model.data.*;
+import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.file.AiFile;
 import i2f.ai.std.model.message.impl.AssistantMessage;
@@ -9,6 +10,8 @@ import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.model.message.usage.AiUsage;
+import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.reflect.ReflectResolver;
 import i2f.serialize.str.json.impl.Json2Serializer;
 
 import java.util.*;
@@ -20,6 +23,56 @@ import java.util.*;
  */
 public class OpenAiMessageHelper {
     public static final Json2Serializer json2Serializer = new Json2Serializer();
+
+    public static OpenAiCompletionReqDto toOpenAiCompletionReqDto(AiRequest req) {
+        OpenAiCompletionReqDto reqDto = new OpenAiCompletionReqDto();
+        // 不开启流
+        reqDto.setStream(null);
+        reqDto.setStream_options(null);
+        reqDto.setModel(null);
+        reqDto.setTools(new ArrayList<>());
+        reqDto.setMessages(new ArrayList<>());
+
+        List<ToolDefinition> toolList = req.getToolList();
+        if (toolList != null) {
+            for (ToolDefinition tool : toolList) {
+                OpenAiToolsDefinition def = new OpenAiToolsDefinition(tool.getJsonSchema());
+                reqDto.getTools().add(def);
+            }
+        }
+
+        reqDto.getMessages().addAll(OpenAiMessageHelper.toOpenAiMessages(req.getMessageList()));
+
+        return reqDto;
+    }
+
+    public static Map<String, Object> toOpenAiTransportCompletionData(OpenAiCompletionReqDto req) {
+        // openai 标准有强制的字段校验，因此空字段需要移除掉
+        Map<String, Object> reqMap = new HashMap<>();
+        ReflectResolver.bean2map(req, reqMap);
+        Set<String> removeKeys = new HashSet<>();
+        for (Map.Entry<String, Object> entry : reqMap.entrySet()) {
+            Object value = entry.getValue();
+            if (value == null) {
+                removeKeys.add(entry.getKey());
+            } else if (value instanceof Collection) {
+                Collection<?> col = (Collection<?>) value;
+                if (col.isEmpty()) {
+                    removeKeys.add(entry.getKey());
+                }
+            } else if (value instanceof Map) {
+                Map<?, ?> map = (Map<?, ?>) value;
+                if (map.isEmpty()) {
+                    removeKeys.add(entry.getKey());
+                }
+            }
+        }
+        for (String key : removeKeys) {
+            reqMap.remove(key);
+        }
+        return reqMap;
+    }
+
     public static List<OpenAiMessage> toOpenAiMessages(List<AiMessage> messageList) {
         List<OpenAiMessage> ret = new ArrayList<>();
         if (messageList == null) {

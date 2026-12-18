@@ -11,7 +11,6 @@ import i2f.net.http.data.HttpRequest;
 import i2f.net.http.impl.HttpUrlConnectProcessor;
 import i2f.net.http.interfaces.IHttpProcessor;
 import i2f.reference.Reference;
-import i2f.reflect.ReflectResolver;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
 import lombok.Data;
@@ -179,29 +178,8 @@ public class HttpOpenAiModelStreamApi implements BaseMutator<HttpOpenAiModelStre
             req.setStream_options(new HashMap<>());
             req.getStream_options().put("include_usage", true);
 
-            // openai 标准有强制的字段校验，因此空字段需要移除掉
-            Map<String, Object> reqMap = new HashMap<>();
-            ReflectResolver.bean2map(req, reqMap);
-            Set<String> removeKeys = new HashSet<>();
-            for (Map.Entry<String, Object> entry : reqMap.entrySet()) {
-                Object value = entry.getValue();
-                if (value == null) {
-                    removeKeys.add(entry.getKey());
-                } else if (value instanceof Collection) {
-                    Collection<?> col = (Collection<?>) value;
-                    if (col.isEmpty()) {
-                        removeKeys.add(entry.getKey());
-                    }
-                } else if (value instanceof Map) {
-                    Map<?, ?> map = (Map<?, ?>) value;
-                    if (map.isEmpty()) {
-                        removeKeys.add(entry.getKey());
-                    }
-                }
-            }
-            for (String key : removeKeys) {
-                reqMap.remove(key);
-            }
+            Map<String, Object> reqMap = OpenAiMessageHelper.toOpenAiTransportCompletionData(req);
+
 
             httpProcessor.http(HttpRequest.doPost(getChatCompletionsUrl())
                             .set(u -> u::json)

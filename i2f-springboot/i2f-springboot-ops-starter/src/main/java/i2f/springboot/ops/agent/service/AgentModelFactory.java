@@ -2,6 +2,7 @@ package i2f.springboot.ops.agent.service;
 
 import i2f.ai.rest.openai.model.HttpOpenAiModelStreamApi;
 import i2f.ai.rest.openai.model.HttpOpenAiStreamAiModel;
+import i2f.ai.rest.openai.model.OpenAiMessageHelper;
 import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChoiceChunk;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
@@ -16,7 +17,6 @@ import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.model.message.usage.AiUsage;
 import i2f.ai.std.model.stream.data.AssistantMessageChunk;
 import i2f.ai.std.model.stream.data.ToolCallRequestChunk;
-import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.reference.Reference;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 
@@ -102,24 +102,9 @@ public class AgentModelFactory {
 
         @Override
         public void stream(AiRequest req, Consumer<Reference<AssistantMessageChunk>> consumer) {
-            OpenAiCompletionReqDto reqDto = new OpenAiCompletionReqDto();
+            OpenAiCompletionReqDto reqDto = OpenAiMessageHelper.toOpenAiCompletionReqDto(req);
+            reqDto.setModel(streamApi.getModel());
             reqDto.setStream(true);
-            reqDto.setStream_options(null);
-            reqDto.setModel(getStreamApi().getModel());
-            reqDto.setTools(new ArrayList<>());
-            reqDto.setMessages(new ArrayList<>());
-
-            List<ToolDefinition> toolList = req.getToolList();
-            if (toolList != null) {
-                for (ToolDefinition tool : toolList) {
-                    if (tool == null) {
-                        continue;
-                    }
-                    reqDto.getTools().add(new OpenAiToolsDefinition(tool.getJsonSchema()));
-                }
-            }
-
-            reqDto.getMessages().addAll(toOpenAiMessages(req.getMessageList()));
 
             getStreamApi().completionSse(reqDto, ref -> {
                 if (ref.isFinish()) {
