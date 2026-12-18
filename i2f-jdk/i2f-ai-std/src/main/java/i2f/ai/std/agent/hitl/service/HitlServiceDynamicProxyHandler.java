@@ -59,8 +59,9 @@ import java.util.function.Supplier;
  *     <li> 参数注入：按方法签名声明类型优先识别，声明类型为 {@code Object} 时退化为运行时 instanceof 兜底。
  *          支持 {@link HitlAgent}、{@link HitlAgentContext}、{@link HitlRequest}、
  *          {@link HitlRuntimeContext}、{@link HitlToolCallApprovalStrategy}、{@link HitlToolCallInterceptor}、
- *          {@link HitlServiceEventConsumer}（含 {@code Consumer<HitlAgentEvent>}）、{@link HitlServiceSessionMutator}，
- *          方便调用方直接替换控制面/运行面能力、订阅事件以及驱动前修改会话。</li>
+ *          {@link HitlPromptInjector}、{@link HitlServiceEventConsumer}（含 {@code Consumer<HitlAgentEvent>}）、
+ *          {@link HitlServiceSessionMutator}，
+ *          方便调用方直接替换控制面/运行面能力、注入额外系统提示词、订阅事件以及驱动前修改会话。</li>
  *     <li> 返回类型不再兼容 AiAgent 类型：支持 {@code void/Void}、{@code Object}/{@link HitlAgentSession}、
  *          {@link HitlStructureResult}、{@link HitlMessage}、{@code CharSequence}，其余类型按结构化输出处理。</li>
  *     <li> 技能/RAG 工具自动补齐：基座 ToolManager 未提供同名（含 provider 前缀后缀）工具时自动补齐。</li>
@@ -122,6 +123,7 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
         HitlRuntimeContext hitlRuntimeContext = null;
         HitlToolCallApprovalStrategy toolCallApprovalStrategy = null;
         HitlToolCallInterceptor toolCallInterceptor = null;
+        HitlPromptInjector promptInjector = null;
         HitlServiceEventConsumer eventConsumer = null;
         HitlServiceSessionMutator sessionMutator = null;
         Set<String> includeToolTags = new LinkedHashSet<>();
@@ -186,6 +188,11 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
                     toolCallInterceptor = (HitlToolCallInterceptor) arg;
                 }
                 used = true;
+            } else if (HitlPromptInjector.class.isAssignableFrom(paramType)) {
+                if (arg != null) {
+                    promptInjector = (HitlPromptInjector) arg;
+                }
+                used = true;
             } else if (HitlServiceEventConsumer.class.isAssignableFrom(paramType)) {
                 if (arg != null) {
                     eventConsumer = (HitlServiceEventConsumer) arg;
@@ -223,6 +230,9 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
                     used = true;
                 } else if (arg instanceof HitlToolCallInterceptor) {
                     toolCallInterceptor = (HitlToolCallInterceptor) arg;
+                    used = true;
+                } else if (arg instanceof HitlPromptInjector) {
+                    promptInjector = (HitlPromptInjector) arg;
                     used = true;
                 } else if (arg instanceof HitlServiceEventConsumer) {
                     eventConsumer = (HitlServiceEventConsumer) arg;
@@ -472,6 +482,10 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
         }
         session.setRuntimeContext(delegatingRuntime);
 
+        // 额外系统提示词注入器：每轮推理前由上下文注入器回调
+        if (promptInjector != null) {
+            session.setPromptInjector(promptInjector);
+        }
         // 事件订阅：在驱动前挂载，便于调用方观测运行过程
         if (eventConsumer != null) {
             session.onEvent(eventConsumer);
