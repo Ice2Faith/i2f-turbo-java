@@ -1,9 +1,6 @@
 package i2f.ai.std.agent.hitl.internal;
 
-import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentSession;
-import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
@@ -63,9 +60,37 @@ public class HitlContextInjector {
      */
     public void inject(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
+        // 系统提示词注入，这里是逆序的，先执行的排在后面
+        // 为了更好的利用现代LLM的KVCache,因此越稳定的内容，应该越在后面执行
+        // 外部额外提示词通常随会话/请求动态变化，最先执行从而排在注入区末尾、最靠近对话消息
+        injectPrompt(session, modelReq);
+        injectPositiveRag(session, modelReq);
         injectSkills(session, modelReq);
         injectTools(session, modelReq);
-        injectPositiveRag(session, modelReq);
+    }
+
+    /**
+     * 注入外部通过 {@link HitlAgentSession#getPromptInjector()} 提供的额外系统提示词
+     */
+    protected void injectPrompt(HitlAgentSession session, AiRequest modelReq) {
+        HitlPromptInjector injector = session.getPromptInjector();
+        if (injector == null) {
+            return;
+        }
+        List<String> prompts = injector.inject(session);
+        if (prompts == null || prompts.isEmpty()) {
+            return;
+        }
+        // 逆序插入，保证返回列表中的提示词顺序与最终 system 消息顺序一致
+        for (int i = prompts.size() - 1; i >= 0; i--) {
+            String content = prompts.get(i);
+            if (content == null || content.trim().isEmpty()) {
+                continue;
+            }
+            SystemMessage sysMsg = new SystemMessage(content);
+            modelReq.getMessageList().add(0, sysMsg);
+            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_SYSTEM_INJECT, HitlMessage.fromAiMessage(sysMsg));
+        }
     }
 
     protected void injectSkills(HitlAgentSession session, AiRequest modelReq) {

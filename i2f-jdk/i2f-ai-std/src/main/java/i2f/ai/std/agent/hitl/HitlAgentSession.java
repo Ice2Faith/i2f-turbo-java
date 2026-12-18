@@ -190,6 +190,14 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
     protected transient List<Consumer<HitlAgentEvent>> eventConsumers;
 
     /**
+     * 会话级系统提示词注入器（不参与序列化）：
+     * 每轮推理构建模型请求时回调，用于注入额外临时系统提示词
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient HitlPromptInjector promptInjector;
+
+    /**
      * 待投递消息与追加时携带的 action 关联（投递时写入 activeAction，按对象身份匹配）
      */
     @EqualsAndHashCode.Exclude
@@ -299,6 +307,14 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
             this.extensions = new HashMap<>();
         }
         this.extensions.put(key, value);
+        return this;
+    }
+
+    /**
+     * 设置会话级系统提示词注入器（返回当前会话便于链式）
+     */
+    public HitlAgentSession promptInjector(HitlPromptInjector promptInjector) {
+        this.promptInjector = promptInjector;
         return this;
     }
 
