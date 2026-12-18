@@ -41,16 +41,15 @@ import javax.servlet.http.HttpServletRequest;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Agent 对话编排服务
  * <p>
- * 每 /stream 请求临时构建一个独立的 Session，并优先复用容器中已注册的 HitlAgent Bean，
- * 未注册时新建实例并挂载容器可用的 HitlRuntimeContext Bean；请求级模型与工具管理器通过会话级
- * {@link DelegatingHitlRuntimeContext} 覆盖（委托 Agent 自身上下文），工具线程池复用基座
+ * 每 /stream 请求临时构建一个独立的 Session，并复用容器中由基座 {@code AiAgentAutoConfiguration}
+ * 注册的 HitlAgent Bean（请求级模型与工具管理器通过会话级
+ * {@link DelegatingHitlRuntimeContext} 覆盖，委托 Agent 自身上下文），工具线程池复用基座
  * {@code HitlAgent.SHARED_TOOL_POOL}；请求结束即丢弃，服务端不跨请求保存会话状态；仅在驱动期间保留临时
  * {@link AgentActiveRun}，用于支持运行中的 /interject 与 /cancel。
  * <p>
@@ -58,9 +57,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <ul>
  *     <li>入参解密与校验（必填字段、sessionId 格式、消息上限、单条文本长度上限）</li>
  *     <li>请求级上下文准备（recycleMap/sessionRecordsMap/memoryBucket）与种子消息转换</li>
- *     <li>构建控制面、工具包装器、提示注入、临时 session（含 extensions）与事件桥接</li>
+ *     <li>构建控制面、工具包装器、提示注入器、临时 session（含 extensions）与事件桥接</li>
  *     <li>在共享驱动线程池执行驱动（审批回填 / 预置插话 / 普通恢复），收尾回显与 [DONE]</li>
- *     <li>/interject 运行中入队、/cancel 中断驱动线程</li>
+ *     <li>/interject 运行中入队、/cancel 置位控制面中断开关</li>
  * </ul>
  *
  * @author Ice2Faith
@@ -143,12 +142,6 @@ public class AgentChatService implements DisposableBean {
      */
     @Autowired(required = false)
     protected RecycleTools recycleTools;
-
-    /**
-     * 基座自动配置的运行期上下文默认实现 Bean（作为会话级委托上下文的父上下文）
-     */
-    @Autowired(required = false)
-    protected HitlRuntimeContext hitlRuntimeContext;
 
     @Autowired
     protected OpenAiOpsProperties properties;
@@ -259,12 +252,11 @@ public class AgentChatService implements DisposableBean {
         String sessionId = resolveSessionId(req);
         AgentActiveRun run = null;
         try {
-            // 清理线程复用可能残留的上下文与中断标记
+            // 清理线程复用可能残留的工具上下文
             AgentToolContextAdapter.clear();
             OpsTimeCounter.begin();
             run = buildRun(rawJson, req, httpRequest, writer, sessionId);
             AgentActiveRunRegistry.register(run);
-            run.setDriverThread(Thread.currentThread());
             AgentToolContextAdapter.begin(run);
 
             writer.sendObject(PROGRESS_REQUEST_HANDLING, AgentEventTypes.ECHO_PROGRESS);
@@ -280,7 +272,6 @@ public class AgentChatService implements DisposableBean {
         } finally {
             if (run != null) {
                 AgentActiveRunRegistry.unregister(sessionId, run);
-                run.markFinished();
             }
             AgentToolContextAdapter.clear();
             ToolCallContextHolder.clear();
@@ -288,7 +279,7 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 构建本次请求的运行上下文（Session 与事件桥接按请求新建，HitlAgent 优先复用已注册实例）
+     * 构建本次请求的运行上下文（Session 与事件桥接按请求新建，HitlAgent 复用基座自动配置实例）
      */
     protected AgentActiveRun buildRun(String rawJson,
                                       AgentOperateDto req,
@@ -308,7 +299,7 @@ public class AgentChatService implements DisposableBean {
         AtomicBoolean hasAttachFiles = new AtomicBoolean(false);
         List<HitlMessage> seedMessages = convertSeedMessages(rawJson, req, converter, hasAttachFiles);
 
-        // 3. 请求级工具包装器与固定工具集合（用于 LRU 前置保护；优先复用基座自动配置的本地工具 Bean）
+        // 3. 请求级工具包装器与固定工具集合（用于 LRU 前置保护；复用基座自动配置的本地工具 Bean）
         AgentToolManagerWrapper toolWrapper = new AgentToolManagerWrapper(
                 toolManager, req, collectLocalToolBeans());
         LinkedHashSet<String> fixedToolNames = AgentToolManagerWrapper.collectFixedToolNames(
@@ -330,15 +321,15 @@ public class AgentChatService implements DisposableBean {
         // 会话优先：委托包装 Agent 自身上下文，仅覆盖请求级模型与请求级工具包装器
         session.setRuntimeContext(buildSessionRuntime(agent, toolWrapper, req));
 
-        // 6. 创建运行态并绑定工具包装器
+        // 6. 创建运行态，并挂接工具调用结果拦截器（基座 HitlToolCallInterceptor）
         AgentActiveRun run = new AgentActiveRun(
-                sessionId, req, agent, session, writer, httpRequest, sessionRecordsMap, recycleMap);
+                sessionId, req, agent, session, writer, httpRequest, sessionRecordsMap);
         run.getHasAttachFiles().set(hasAttachFiles.get());
-        toolWrapper.bindRun(run);
+        ctx.setToolCallInterceptor(new AgentToolResultInterceptor(run));
 
-        // 7. 系统提示词注入（插入种子头部）并同步回 session
-        promptInjector.inject(run, seedMessages);
-        session.setMessageList(new CopyOnWriteArrayList<>(seedMessages));
+        // 7. 系统提示词注入：通过基座 HitlPromptInjector 按轮注入（不写入 Session 历史）
+        boolean needInjectSystemPrompt = promptInjector.needInjectSystemPrompt(seedMessages);
+        session.promptInjector(promptInjector.forRequest(req, needInjectSystemPrompt));
 
         // 8. 预置会话运行态：回收映射/固定LRU工具/预执行工具结果
         session.setRecycleMap(recycleMap);
@@ -353,9 +344,7 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 收集基座自动配置的本地工具 Bean，供工具包装器优先复用
-     * <p>
-     * 未注入时由 {@link AgentToolManagerWrapper} 在本地补齐同名工具实例。
+     * 收集基座自动配置的本地工具 Bean，供工具包装器复用
      */
     protected List<Object> collectLocalToolBeans() {
         List<Object> ret = new ArrayList<>();
@@ -369,18 +358,14 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 获取本次请求使用的 HitlAgent：优先复用已注册实例，否则新建并挂载基座自动配置的运行期上下文 Bean；
+     * 获取本次请求使用的 HitlAgent：直接复用基座 {@code AiAgentAutoConfiguration} 注册的实例；
      * 请求级模型与工具管理器由会话级委托上下文覆盖（见 {@link #buildSessionRuntime}）
      */
     protected HitlAgent createAgent() {
-        if (hitlAgent != null) {
-            return hitlAgent;
+        if (hitlAgent == null) {
+            throw new IllegalStateException("HitlAgent bean not found, please enable i2f.springboot.ai.agent.hitl.enable=true");
         }
-        HitlAgent agent = new HitlAgent();
-        if (hitlRuntimeContext != null) {
-            agent.setRuntimeContext(hitlRuntimeContext);
-        }
-        return agent;
+        return hitlAgent;
     }
 
     /**
@@ -450,7 +435,7 @@ public class AgentChatService implements DisposableBean {
             throw new IllegalArgumentException("interject message must not be null!");
         }
         AgentActiveRun run = AgentActiveRunRegistry.get(req.getSessionId());
-        if (run == null || !run.isRunning()) {
+        if (run == null || run.getSession() == null || !run.getSession().isRunning()) {
             return buildResult(false, "session is not running!");
         }
         if (run.isSummaryHistoryAction()) {
@@ -470,7 +455,7 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 取消运行中的请求：中断驱动线程（基座在每轮推理前检查中断状态）
+     * 取消运行中的请求：置位控制面中断开关（基座在下一检查点退出并触发 interrupted 状态事件）
      */
     public boolean cancel(String sessionId) {
         if (!AgentActiveRunRegistry.isValidSessionId(sessionId)) {
@@ -480,7 +465,10 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 运行中入队插话消息：在会话锁内确认 running 后只写入待投递队列
+     * 运行中入队插话消息：在会话锁内确认 running 后经基座 append 入待投递队列
+     * <p>
+     * 运行态下基座 append 只入队并立即返回，由运行中的驱动者在安全边界按 FIFO 投递，
+     * 不会在 /interject 线程触发驱动。
      */
     protected boolean enqueueInterject(AgentActiveRun run, HitlMessage msg) {
         HitlAgentSession session = run.getSession();
@@ -488,10 +476,9 @@ public class AgentChatService implements DisposableBean {
             if (!session.isRunning()) {
                 return false;
             }
-            if (session.getPendingMessageList() == null) {
-                session.setPendingMessageList(new CopyOnWriteArrayList<>());
-            }
-            session.getPendingMessageList().add(msg);
+            HitlRequest append = new HitlRequest();
+            append.add(msg);
+            run.getAgent().append(session, append);
             return true;
         }
     }

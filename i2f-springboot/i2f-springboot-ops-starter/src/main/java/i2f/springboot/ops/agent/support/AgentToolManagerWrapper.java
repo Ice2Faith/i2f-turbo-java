@@ -12,9 +12,7 @@ import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
-import i2f.springboot.ops.agent.service.AgentActiveRun;
 import i2f.springboot.ops.agent.util.AgentJsonUtil;
-import i2f.springboot.ops.openai.async.AsyncTaskMessage;
 import i2f.springboot.ops.openai.tool.impl.LoopEngineeringTools;
 import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
@@ -26,19 +24,18 @@ import java.util.*;
  * Agent 请求级工具管理器包装器
  * <p>
  * 每个 /stream 请求临时创建一个实例，在共享的 Spring {@link ToolManager}（通常是
- * {@code ContextMcpToolGatewayManager}，工具名带 provider 前缀）之外，补齐基座所需的
- * 本地工具（{@link RecycleTools}、{@link DynamicToolLoaderTools}：优先复用基座
- * {@code AiToolsAutoConfiguration} 自动配置的 Bean，未提供时本地补齐），并完成以下适配：
+ * {@code ContextMcpToolGatewayManager}，工具名带 provider 前缀）之外，复用基座
+ * {@code AiToolsAutoConfiguration} 自动配置的本地工具 Bean（{@link RecycleTools}、
+ * {@link DynamicToolLoaderTools}），并完成以下适配：
  * <ul>
  *     <li>按请求开关过滤工具（Memories/Truth/Skills/Rags/LruTools/Recycle）</li>
  *     <li>本地工具调用通过 {@link ToolRawHelper#invokeTool} 执行</li>
- *     <li>拦截工具特殊返回值：{@link TmpFileTools.FileAttachMessage}、{@link AsyncTaskMessage}，
- *     收集到 {@link AgentActiveRun} 并返回其 content 作为工具结果</li>
  *     <li>计算固定工具集合，供 LRU 前置保护使用</li>
  * </ul>
  * <p>
- * 说明：包装器在构造时仅依赖请求参数与共享 delegate，先于 {@link AgentActiveRun} 创建；
- * 创建 ActiveRun 后通过 {@link #bindRun(AgentActiveRun)} 绑定，用于收集工具特殊返回值。
+ * 说明：工具特殊返回值（{@code FileAttachMessage}/{@code AsyncTaskMessage}）的拦截
+ * 已迁移至基座 {@code HitlToolCallInterceptor}（见 {@link AgentToolResultInterceptor}），
+ * 本包装器仅负责工具暴露过滤与本地/delegate 调用。
  *
  * @author Ice2Faith
  * @date 2026/12/16
@@ -71,15 +68,9 @@ public class AgentToolManagerWrapper implements ToolManager {
     private final List<ToolDefinition> tools;
 
     /**
-     * 本次请求运行期上下文（创建 ActiveRun 后绑定，用于收集附件/异步任务消息）
-     */
-    private volatile AgentActiveRun run;
-
-    /**
      * @param delegate       共享的 Spring 工具管理器（可为空，为空时仅暴露本地工具）
      * @param req            本次请求参数（非空）
-     * @param localToolBeans 基座自动配置提供的本地工具 bean（可为空；未提供
-     *                       {@link RecycleTools} / {@link DynamicToolLoaderTools} 时自动本地补齐）
+     * @param localToolBeans 基座自动配置提供的本地工具 bean（可为空）
      */
     public AgentToolManagerWrapper(ToolManager delegate, AgentOperateDto req, Collection<Object> localToolBeans) {
         if (req == null) {
@@ -90,38 +81,14 @@ public class AgentToolManagerWrapper implements ToolManager {
         this.recycleEnabled = req.isEnableRecycleToolMessage() || req.isEnableRecycleToolArgument();
 
         Map<String, ToolRawDefinition> localMap = new LinkedHashMap<>();
-        boolean hasBaseRecycle = false;
-        boolean hasBaseDynamicLoader = false;
         if (localToolBeans != null) {
             for (Object bean : localToolBeans) {
                 if (bean == null) {
                     continue;
                 }
-                if (bean instanceof RecycleTools) {
-                    hasBaseRecycle = true;
-                }
-                if (bean instanceof DynamicToolLoaderTools) {
-                    hasBaseDynamicLoader = true;
-                }
                 Map<String, ToolRawDefinition> parsed = ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, bean);
                 localMap.putAll(parsed);
             }
-        }
-
-        // 基座自动配置可能未注册 DynamicToolLoaderTools Bean（如关闭开关）：本地补齐，
-        // 默认委托 delegate（保留 MCP provider 网关能力），delegate 为空时委托自身，仅能列出本地工具
-        if (!hasBaseDynamicLoader) {
-            ToolManager loaderDelegate = delegate != null ? delegate : this;
-            DynamicToolLoaderTools dynamicToolLoaderTools = new DynamicToolLoaderTools(loaderDelegate);
-            Map<String, ToolRawDefinition> parsed = ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, dynamicToolLoaderTools);
-            localMap.putAll(parsed);
-        }
-        // 基座自动配置可能未注册 RecycleTools Bean（如关闭开关）：本地补齐，读取
-        // ToolCallContextHolder 中的回收映射（基座历史回收时会写入）
-        if (!hasBaseRecycle) {
-            RecycleTools recycleTools = new RecycleTools();
-            Map<String, ToolRawDefinition> parsed = ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, recycleTools);
-            localMap.putAll(parsed);
         }
         this.localToolMap = Collections.unmodifiableMap(localMap);
 
@@ -153,13 +120,6 @@ public class AgentToolManagerWrapper implements ToolManager {
         this.tools = Collections.unmodifiableList(new ArrayList<>(merged.values()));
     }
 
-    /**
-     * 绑定本次请求运行期上下文（用于收集工具返回的附件/异步任务消息）
-     */
-    public void bindRun(AgentActiveRun run) {
-        this.run = run;
-    }
-
     @Override
     public List<ToolDefinition> listTools() {
         return tools;
@@ -184,17 +144,14 @@ public class AgentToolManagerWrapper implements ToolManager {
         }
 
         ToolRawDefinition localRaw = localToolMap.get(name);
-        Object ret;
         if (localRaw != null) {
             Map<String, Object> argumentsMap = parseArguments(request.getArguments());
-            ret = ToolRawHelper.invokeTool(localRaw, argumentsMap);
-        } else {
-            if (delegate == null || !delegate.support(request)) {
-                throw new IllegalArgumentException("cannot found tool definition: " + name);
-            }
-            ret = delegate.callTool(request);
+            return ToolRawHelper.invokeTool(localRaw, argumentsMap);
         }
-        return interceptResult(ret);
+        if (delegate == null || !delegate.support(request)) {
+            throw new IllegalArgumentException("cannot found tool definition: " + name);
+        }
+        return delegate.callTool(request);
     }
 
     /**
@@ -210,29 +167,6 @@ public class AgentToolManagerWrapper implements ToolManager {
         } catch (Throwable e) {
             throw new IllegalArgumentException("parse tool arguments error: " + e.getMessage(), e);
         }
-    }
-
-    /**
-     * 拦截工具特殊返回值：收集附件/异步任务消息，并返回其 content 作为工具结果
-     */
-    protected Object interceptResult(Object ret) {
-        if (ret instanceof TmpFileTools.FileAttachMessage) {
-            TmpFileTools.FileAttachMessage msg = (TmpFileTools.FileAttachMessage) ret;
-            AgentActiveRun current = this.run;
-            if (current != null) {
-                current.getToolFileMessages().add(msg);
-            }
-            return msg.getContent();
-        }
-        if (ret instanceof AsyncTaskMessage) {
-            AsyncTaskMessage msg = (AsyncTaskMessage) ret;
-            AgentActiveRun current = this.run;
-            if (current != null) {
-                current.getAsyncTaskMessages().add(msg);
-            }
-            return msg.getContent();
-        }
-        return ret;
     }
 
     /**
@@ -266,15 +200,6 @@ public class AgentToolManagerWrapper implements ToolManager {
             return false;
         }
         return true;
-    }
-
-    /**
-     * 计算本次请求的固定工具集合（实例方法，读取已绑定的 ActiveRun 附件标记）
-     */
-    public LinkedHashSet<String> collectFixedToolNames() {
-        AgentActiveRun current = this.run;
-        boolean hasAttachFiles = current != null && current.getHasAttachFiles().get();
-        return collectFixedToolNames(req, hasAttachFiles, tools);
     }
 
     /**

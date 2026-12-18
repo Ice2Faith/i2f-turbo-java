@@ -1,6 +1,7 @@
 package i2f.springboot.ops.agent.service;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
@@ -84,25 +85,10 @@ public class AgentActiveRun {
     private final Map<String, String> sessionRecordsMap;
 
     /**
-     * 回收引用映射（与 session.recycleMap 共享同一实例）
-     */
-    private final Map<String, String> recycleMap;
-
-    /**
      * 插话消息与原始前端消息 VO 的映射（按对象身份匹配，用于 ECHO_INTERJECT 回显原始内容）
      */
     private final Map<HitlMessage, OpenAiMessageVo> interjectMessageMap =
             Collections.synchronizedMap(new IdentityHashMap<>());
-
-    /**
-     * 本次请求的驱动线程（用于 /cancel 中断）
-     */
-    private volatile Thread driverThread;
-
-    /**
-     * 运行标记
-     */
-    private volatile boolean running = false;
 
     /**
      * 请求开始时间（毫秒）
@@ -115,8 +101,7 @@ public class AgentActiveRun {
                           HitlAgentSession session,
                           SseSecureWriter writer,
                           HttpServletRequest httpRequest,
-                          Map<String, String> sessionRecordsMap,
-                          Map<String, String> recycleMap) {
+                          Map<String, String> sessionRecordsMap) {
         this.sessionId = sessionId;
         this.req = req;
         this.agent = agent;
@@ -124,7 +109,6 @@ public class AgentActiveRun {
         this.writer = writer;
         this.httpRequest = httpRequest;
         this.sessionRecordsMap = sessionRecordsMap;
-        this.recycleMap = recycleMap;
     }
 
     public boolean isSummaryHistoryAction() {
@@ -151,34 +135,18 @@ public class AgentActiveRun {
         return interjectMessageMap.get(msg);
     }
 
-    public void setDriverThread(Thread driverThread) {
-        this.driverThread = driverThread;
-    }
-
     /**
-     * 中断驱动线程
+     * 取消本次运行：置位控制面中断开关（协作式，由基座在下一检查点退出并发射 interrupted 状态事件）
      *
-     * @return true 表示已发起中断
+     * @return true 表示已发起取消
      */
-    public boolean interruptDriver() {
-        Thread thread = this.driverThread;
-        if (thread == null) {
+    public boolean cancel() {
+        HitlAgentContext ctx = session == null ? null : session.getContext();
+        if (ctx == null) {
             return false;
         }
-        thread.interrupt();
+        ctx.setInterrupt(true);
         return true;
-    }
-
-    public boolean isRunning() {
-        return running;
-    }
-
-    public void markRunning() {
-        this.running = true;
-    }
-
-    public void markFinished() {
-        this.running = false;
     }
 
     /**

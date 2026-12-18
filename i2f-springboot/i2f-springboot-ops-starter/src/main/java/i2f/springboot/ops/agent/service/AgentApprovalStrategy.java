@@ -14,9 +14,8 @@ import java.util.Set;
 /**
  * Agent 工具调用审批策略
  * <p>
- * 审批判定语义：
+ * 审批判定语义（全量放行由基座 {@code FullAccessHitlToolCallApprovalStrategy} 承担）：
  * <ol>
- *     <li>{@code enableFullAccess=true}：全部免审批</li>
  *     <li>工具定义 tags 包含 {@code auto} 且前端自动审批标签包含 {@code auto}：免审批</li>
  *     <li>工具定义 tags 非空且全部被前端自动审批标签包含：免审批</li>
  *     <li>其余情况（含工具定义不存在、tags 为空）：需要审批</li>
@@ -29,17 +28,11 @@ import java.util.Set;
 public class AgentApprovalStrategy implements HitlToolCallApprovalStrategy {
 
     /**
-     * 全量放行开关
-     */
-    protected final boolean fullAccess;
-
-    /**
      * 前端配置的自动审批工具标签集合（非空，不可变）
      */
     protected final Set<String> autoApprovalToolTags;
 
-    public AgentApprovalStrategy(boolean fullAccess, Collection<String> autoApprovalToolTags) {
-        this.fullAccess = fullAccess;
+    public AgentApprovalStrategy(Collection<String> autoApprovalToolTags) {
         Set<String> tags = new LinkedHashSet<>();
         if (autoApprovalToolTags != null) {
             for (String tag : autoApprovalToolTags) {
@@ -53,9 +46,6 @@ public class AgentApprovalStrategy implements HitlToolCallApprovalStrategy {
 
     @Override
     public boolean needApproval(ToolCallRequest call, ToolDefinition def, HitlAgentContext ctx) {
-        if (fullAccess) {
-            return false;
-        }
         if (def == null) {
             return true;
         }
@@ -74,10 +64,6 @@ public class AgentApprovalStrategy implements HitlToolCallApprovalStrategy {
             }
         }
         return false;
-    }
-
-    public boolean isFullAccess() {
-        return fullAccess;
     }
 
     public Set<String> getAutoApprovalToolTags() {

@@ -1,6 +1,7 @@
 package i2f.springboot.ops.agent.service;
 
 import i2f.ai.std.agent.hitl.HitlAgentContext;
+import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 
 /**
@@ -11,7 +12,8 @@ import i2f.springboot.ops.agent.data.AgentOperateDto;
  *     <li>历史截断：maxHistoryCount=50（与前端本地截断一致），关闭基座自动总结（由前端动作驱动）</li>
  *     <li>工具回收：默认保留最近 10 条/512 长度，非正数回退默认值</li>
  *     <li>LRU：maxLruToolsCount = 前端 lruToolMaxSize（默认 20）+ 固定工具数</li>
- *     <li>审批：AgentApprovalStrategy 对齐前端 autoApprovalToolTags / enableFullAccess</li>
+ *     <li>审批：{@code enableFullAccess=true} 时直接使用基座 {@link FullAccessHitlToolCallApprovalStrategy}，
+ *     否则使用 {@link AgentApprovalStrategy} 对齐前端 autoApprovalToolTags</li>
  *     <li>模型：不在控制面配置，由会话运行期上下文 {@code HitlRuntimeContext} 提供
  *     （见 {@link AgentChatService} 会话级委托覆盖与 {@link AgentModelFactory}）</li>
  * </ul>
@@ -42,21 +44,6 @@ public class AgentContextMapper {
      */
     public static final int DEFAULT_RECYCLE_MIN_LENGTH = 512;
 
-    /**
-     * 语义推荐工具/技能个数
-     */
-    public static final int DEFAULT_RECOMMEND_COUNT = 5;
-
-    /**
-     * 最大推理次数
-     */
-    public static final int MAX_INFER_COUNT = 300;
-
-    /**
-     * 最大工具调用次数
-     */
-    public static final int MAX_TOOL_CALL_COUNT = 300;
-
     private AgentContextMapper() {
     }
 
@@ -73,15 +60,13 @@ public class AgentContextMapper {
         }
         HitlAgentContext ctx = new HitlAgentContext();
 
-        // 工具总开关与并行/顺序策略
+        // 工具总开关（并行/对齐顺序等策略使用基座默认值）
         ctx.setEnableTools(req.isEnableTools());
-        ctx.setEnableParallelToolCalls(true);
-        ctx.setEnableAlignToolCallResultOrder(true);
 
-        // 审批策略
-        ctx.setToolCallApprovalStrategy(new AgentApprovalStrategy(
-                req.isEnableFullAccess(),
-                req.getAutoApprovalToolTags()));
+        // 审批策略：全量放行直接复用基座策略，其余按前端自动审批标签判定
+        ctx.setToolCallApprovalStrategy(req.isEnableFullAccess()
+                ? new FullAccessHitlToolCallApprovalStrategy()
+                : new AgentApprovalStrategy(req.getAutoApprovalToolTags()));
 
         // 调试回显
         ctx.setEnableEchoRequestPayload(req.isEnableEchoRequestPayload());
@@ -108,30 +93,24 @@ public class AgentContextMapper {
         int lruMaxSize = normalizePositive(req.getLruToolMaxSize(), DEFAULT_LRU_TOOL_MAX_SIZE);
         ctx.setMaxLruToolsCount(lruMaxSize + Math.max(0, fixedToolCount));
         // 工具/技能推荐开关由 enableToolRecommendByIntentRecognize 控制，基座使用 embedding 语义推荐
+        // 推荐个数使用基座默认值
         boolean recommendEnable = req.isEnableToolRecommendByIntentRecognize();
         ctx.setEnableLruToolRecommend(recommendEnable);
-        ctx.setLruToolRecommendCount(DEFAULT_RECOMMEND_COUNT);
 
         // 技能：推荐开关同样受 enableToolRecommendByIntentRecognize 控制
         ctx.setEnableSkills(req.isEnableSkills());
         ctx.setEnableSkillRecommend(recommendEnable);
-        ctx.setSkillRecommendCount(DEFAULT_RECOMMEND_COUNT);
 
-        // RAG：不启用主动 RAG
+        // RAG：不启用主动 RAG（使用基座默认值）
         ctx.setEnableRags(req.isEnableRags());
-        ctx.setEnablePositiveRag(false);
 
         // 历史截断：与前端一致 50；关闭基座自动压缩总结（总结轮由前端 action 驱动）
-        ctx.setEnableTruncateHistory(true);
+        // 每请求临时会话无需归档丢弃消息，关闭 historyList 归档以节省内存
+        ctx.setEnableKeepHistoryList(false);
         ctx.setMaxHistoryCount(MAX_HISTORY_COUNT);
         ctx.setEnableSummaryHistory(false);
 
-        // 推理/工具调用上限
-        ctx.setMaxInferCount(MAX_INFER_COUNT);
-        ctx.setMaxToolCallCount(MAX_TOOL_CALL_COUNT);
-
-        // 结构输出不启用
-        ctx.setEnableStructureResult(false);
+        // 推理/工具调用上限、结构输出开关均使用基座默认值
 
         return ctx;
     }

@@ -55,7 +55,6 @@ public class AgentActiveRunRegistry {
         if (prev != null) {
             throw new IllegalStateException("session is already running: " + sessionId);
         }
-        run.markRunning();
         return run;
     }
 
@@ -80,16 +79,16 @@ public class AgentActiveRunRegistry {
     }
 
     /**
-     * 取消运行中的请求（中断驱动线程）
+     * 取消运行中的请求（置位控制面协作式中断开关）
      *
-     * @return true 表示找到了运行中的请求并发起了中断
+     * @return true 表示找到了运行中的请求并发起了取消
      */
     public static boolean cancel(String sessionId) {
         AgentActiveRun run = get(sessionId);
         if (run == null) {
             return false;
         }
-        return run.interruptDriver();
+        return run.cancel();
     }
 
     public static int size() {

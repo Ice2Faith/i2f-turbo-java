@@ -2,6 +2,7 @@ package i2f.springboot.ops.agent.support;
 
 import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
+import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
@@ -151,6 +152,13 @@ public class AgentEventBridge {
 
     protected void handleSystemInject(String eventType, Object data, SseSecureWriter writer) {
         String text = extractSystemText(data);
+        // 基座 HitlPromptInjector 统一发射 echo_system_inject，按内容映射还原前端协议细分事件
+        if (HitlAgentEventType.ECHO_SYSTEM_INJECT.equals(eventType)) {
+            String mappedType = resolvePromptEventType(text);
+            if (mappedType != null && !mappedType.isEmpty()) {
+                eventType = mappedType;
+            }
+        }
         OpenAiSystemMessage system = new OpenAiSystemMessage(text);
         OpenAiMessageVo vo = converter.buildMessageVo(eventType);
         if (HitlAgentEventType.ECHO_SYSTEM_INJECT.equals(eventType)) {
@@ -159,8 +167,37 @@ public class AgentEventBridge {
             vo.setEcho_skill(system);
         } else if (HitlAgentEventType.ECHO_DYNAMIC_TOOL.equals(eventType)) {
             vo.setEcho_dynamic_tool(system);
+        } else if (AgentEventTypes.ECHO_TRUTH_CONTENT.equals(eventType)) {
+            vo.setEcho_truth_content(system);
+        } else if (AgentEventTypes.ECHO_LOOP_ENGINEERING.equals(eventType)) {
+            vo.setEcho_loop_engineering(system);
+        } else if (AgentEventTypes.ECHO_TRUTH_PROMPT.equals(eventType)) {
+            vo.setEcho_truth_prompt(system);
         }
         writer.sendObject(vo, eventType);
+    }
+
+    /**
+     * 查找注入提示词对应的前端细分事件类型（由 {@link AgentPromptInjector} 写入 session.extensions）
+     */
+    protected String resolvePromptEventType(String text) {
+        if (text == null) {
+            return null;
+        }
+        HitlAgentSession session = run.getSession();
+        if (session == null) {
+            return null;
+        }
+        Map<String, Object> extensions = session.getExtensions();
+        if (extensions == null) {
+            return null;
+        }
+        Object eventTypes = extensions.get(AgentPromptInjector.SESSION_EXT_PROMPT_EVENT_TYPES);
+        if (!(eventTypes instanceof Map)) {
+            return null;
+        }
+        Object eventType = ((Map<?, ?>) eventTypes).get(text);
+        return eventType == null ? null : String.valueOf(eventType);
     }
 
     protected String extractSystemText(Object data) {

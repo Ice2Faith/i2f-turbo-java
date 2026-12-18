@@ -11,7 +11,6 @@ import i2f.springboot.ops.agent.service.AgentActiveRun;
 import i2f.springboot.ops.openai.async.AsyncTaskItem;
 import i2f.springboot.ops.openai.controller.HttpServletToolContextUtil;
 import i2f.springboot.ops.openai.data.OpenAiMessageVo;
-import i2f.springboot.ops.openai.data.message.OpsOpenAiConsts;
 import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
 import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
 
@@ -24,8 +23,10 @@ import java.util.Map;
  * 负责在驱动线程内为工具补齐请求级上下文（{@code req}、{@code sessionRecordsMap}、
  * {@code recycleMap}（基座 {@link RecycleTools#CONTEXT_KEY_RECYCLE_MAP}）、{@code memoryBucket}、
  * HTTP 头/参数等），并在驱动收尾阶段补发收尾事件
- * （{@code echo_truth_sync}、{@code echo_session_records_map}、{@code echo_recycle_map}、
+ * （{@code echo_truth_sync}、{@code echo_session_records_map}、
  * {@code echo_attach_files}、{@code echo_async_tasks}）。
+ * <p>
+ * 说明：{@code echo_recycle_map} 由基座历史回收阶段发射并经事件桥接转发，此处不再重复补发。
  * <p>
  * 上下文在驱动线程调用 {@link #begin(AgentActiveRun)} 注入，基座在工具执行前通过
  * {@code ToolCallContextHolder.copyOf()} 采集全部键并传播到工具线程，因此工具键可在
@@ -61,7 +62,7 @@ public class AgentToolContextAdapter {
      * <p>
      * 必须在调用基座驱动的线程上执行（与基座 prefill 相同线程），基座采集上下文快照时会包含这些键。
      * 注意：ToolCallContextHolder 不共享实例引用，因此 sessionRecordsMap 与 recycleMap 必须传入
-     * 与 ActiveRun / Session 相同的 Map 实例。
+     * 与 req / Session 相同的 Map 实例。
      * <p>
      * {@link RecycleTools} 的 ref_content 从 {@code ToolCallContextHolder} 读取回收映射
      * （{@link RecycleTools#CONTEXT_KEY_RECYCLE_MAP}），基座历史回收时会写入同一上下文键，
@@ -75,25 +76,26 @@ public class AgentToolContextAdapter {
         HttpServletToolContextUtil.fillToolContext(run.getHttpRequest());
         ToolCallContextHolder.put(TOOL_CONTEXT_KEY_REQ, req);
         ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, run.getSessionRecordsMap());
-        RecycleTools.setRecycleMap(run.getRecycleMap());
+        Map<String, String> recycleMap = run.getSession() == null ? null : run.getSession().getRecycleMap();
+        if (recycleMap != null) {
+            RecycleTools.setRecycleMap(recycleMap);
+        }
         if (req != null) {
             MemoryTools.setMemoryBucket(req.getMemoryBucket());
         }
     }
 
     /**
-     * 清理当前线程工具上下文并复位中断标记
+     * 清理当前线程工具上下文
      */
     public static void clear() {
         ToolCallContextHolder.clear();
-        // 复位中断标记，避免线程池线程复用受到上次 /cancel 中断影响
-        Thread.interrupted();
     }
 
     /**
      * 驱动收尾阶段补发收尾事件（由适配层补发，基座不产生）
      * <p>
-     * 顺序：truth_sync -> attach_files -> async_tasks -> session_records_map -> recycle_map。
+     * 顺序：truth_sync -> attach_files -> async_tasks -> session_records_map。
      */
     public static void finishEcho(AgentActiveRun run) {
         if (run == null || run.getWriter() == null || run.getWriter().isClosed()) {
@@ -106,7 +108,6 @@ public class AgentToolContextAdapter {
         echoToolAttachFiles(run, writer);
         echoAsyncTasks(run, writer);
         echoSessionRecordsMap(run, writer);
-        echoRecycleMap(run, writer);
     }
 
     protected static void echoTruthSync(AgentOperateDto req, SseSecureWriter writer) {
@@ -158,13 +159,5 @@ public class AgentToolContextAdapter {
         }
         // map 非 null 即回显（即使为空，也用于前端同步清空记录）
         writer.sendObject(sessionRecordsMap, AgentEventTypes.ECHO_SESSION_RECORDS_MAP);
-    }
-
-    protected static void echoRecycleMap(AgentActiveRun run, SseSecureWriter writer) {
-        Map<String, String> recycleMap = run.getRecycleMap();
-        if (recycleMap == null || recycleMap.isEmpty()) {
-            return;
-        }
-        writer.sendObject(recycleMap, OpsOpenAiConsts.ECHO_RECYCLE_MAP);
     }
 }

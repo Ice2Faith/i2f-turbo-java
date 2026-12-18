@@ -178,8 +178,8 @@ resources/assets/ops/agent/
       从原始 JSON 的 `completion.messages[i].assistant.reasoning_content` 提取）；
     - `new AgentToolManagerWrapper(toolManager, req, collectLocalToolBeans())`，并
       `collectFixedToolNames(req, hasAttachFiles, wrapper.listTools())`；
-    - `AgentContextMapper.map(req, fixedToolNames.size())` 与 `createAgent()`（优先复用 `hitlAgent` Bean，否则新建并挂载
-      `hitlRuntimeContext` Bean）；
+   - `AgentContextMapper.map(req, fixedToolNames.size())` 与 `createAgent()`（直接使用基座 `AiAgentAutoConfiguration` 注入的
+     `hitlAgent` Bean，缺失时抛异常提示开启 `i2f.springboot.ai.agent.hitl.enable`）；
     - `agent.createSession(seedReq, ctx)`，设置 `session.setSessionId(sessionId)`、写入扩展键
       `agent.sessionId/agent.action/agent.model/agent.sessionRecordsMap`，并
       `session.setRuntimeContext(buildSessionRuntime(agent, toolWrapper, req))`；
@@ -202,7 +202,7 @@ resources/assets/ops/agent/
 6. **收尾与清理**：
     - 正常结束：`AgentToolContextAdapter.finishEcho(run)` → `writer.sendDone()` → `writer.complete()`；
     - 异常：发送错误信封 → `sendDone` → `complete`；
-    - finally：`unregister(sessionId, run)`、`run.markFinished()`、`AgentToolContextAdapter.clear()`、
+   - finally：`unregister(sessionId, run)`（运行态由基座 `session.isRunning()` 维护）、`AgentToolContextAdapter.clear()`、
       `ToolCallContextHolder.clear()`。
 
 ### 3.4 审批流程（跨请求重建）
@@ -213,12 +213,13 @@ resources/assets/ops/agent/
 3. 后端重建 Session 后 `agent.resolveApproval(session, approvals)`；基座执行工具（拒绝项工具结果文案为
    `call tool error! class java.lang.IllegalStateException: user reject tool execute` + 拒绝原因）→ 自动继续推理。
 
-审批策略 `AgentApprovalStrategy`：
+审批策略：
 
-1. `enableFullAccess=true`：全部免审批；
-2. 工具定义 tags 包含 `auto` 且自动审批标签集合包含 `auto`：免审批；
-3. 工具定义 tags 非空且全部包含于自动审批标签集合：免审批；
-4. 其余（含工具定义不存在、tags 为空）：需要审批。
+1. `enableFullAccess=true`：使用基座 `FullAccessHitlToolCallApprovalStrategy`，全部免审批；
+2. 否则 `enableFullAccess=false`：使用 `AgentApprovalStrategy`：
+    - 工具定义 tags 包含 `auto` 且自动审批标签集合包含 `auto`：免审批；
+    - 工具定义 tags 非空且全部包含于自动审批标签集合：免审批；
+    - 其余（含工具定义不存在、tags 为空）：需要审批。
 
 > 基座 `HitlToolCallExecutor` 在工具执行末尾才清空 `toolCallApprovalList` / `toolPreCalledResultList` 容器内容，
 > 因此创建 Session 后、`resume` 前预置的审批/预执行数据在 `executeCall` 时始终有效。
@@ -236,7 +237,7 @@ resources/assets/ops/agent/
 
 - `/interject`（POST 加密信封，携带 `sessionId` + 插话消息）：
     1. 校验 `sessionId` 符合白名单格式、`interject` 非空；
-    2. 查 `AgentActiveRunRegistry` 得到活跃 `AgentActiveRun`，不存在或 `!run.isRunning()` 返回
+  2. 查 `AgentActiveRunRegistry` 得到活跃 `AgentActiveRun`，不存在或 `session.isRunning()` 为 false 返回
        `{accepted:false, message:"session is not running!"}`；总结轮返回
        `{accepted:false, message:"summary history round does not accept interject!"}`；
     3. 转换插话消息为 `HitlMessage`（不支持的消息类型抛
@@ -339,7 +340,7 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 - `HttpServletToolContextUtil.fillToolContext(httpRequest)`；
 - `ToolCallContextHolder.put("req", run.getReq())`；
 - `ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, run.getSessionRecordsMap())`；
-- `RecycleTools.setRecycleMap(run.getRecycleMap())`（与 `session.recycleMap` 同一实例）；
+- `RecycleTools.setRecycleMap(session.getRecycleMap())`（与 `session.recycleMap` 同一实例）；
 - `MemoryTools.setMemoryBucket(req.getMemoryBucket())`。
 
 驱动结束收尾（`finishEcho(run)`，按序发送）：
@@ -351,7 +352,7 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 3. `echo_async_tasks`：
    `OpenAiMessageVo{type:"echo_async_tasks", echo_async_tasks:"tool response async tasks", asyncTasks}`；
 4. `echo_session_records_map`：`sessionRecordsMap` 非 null 时发送；
-5. `echo_recycle_map`：`recycleMap` 非空时发送。
+5. `echo_recycle_map`：由基座 `HitlHistoryCompactor.recycleToolMessage` 发射 `ECHO_RECYCLE_MAP`，经桥接层转发（收尾不再重复补发）。
 
 清理（`clear()`）：`ToolCallContextHolder.clear()` 并复位线程中断状态 `Thread.interrupted()`。
 
@@ -366,8 +367,9 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
     - `RagTools`：`enableRags`；
     - `DynamicToolLoaderTools`：`enableLruTools`；
     - `RecycleTools`：`enableRecycleToolMessage || enableRecycleToolArgument`；
-- 本地工具：构造时优先复用注入的 `DynamicToolLoaderTools`/`RecycleTools` Bean（`collectLocalToolBeans()`），未提供时本地
-  new（`DynamicToolLoaderTools` 委托 `this` 作为 loaderDelegate，`RecycleTools` 无参构造）；
+- 本地工具：仅复用基座 `AiToolsAutoConfiguration` 注入的 `DynamicToolLoaderTools`/`RecycleTools`
+  Bean（`collectLocalToolBeans()`），
+  不再本地兜底 new；
 - `callTool()`：本地工具走 `ToolRawHelper.invokeTool`，其余委托原始 `ToolManager`；
 - `interceptResult()`：拦截返回值为 `TmpFileTools.FileAttachMessage` / `AsyncTaskMessage` 的结果，分别采集到
   `AgentActiveRun` 并返回其 `getContent()` 文本；
@@ -397,7 +399,7 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 | `enableMergedSystemMsg`                                                                                                                                           | `enableMergeTopSystemMessage`                                                          | 合并置顶 system               |
 | `enableRecycleToolMessage` + `recycleToolMessageLastKeepCount/MinLength`                                                                                          | `enableRecycleToolMessage`；保留条数/最小长度（非正数回退 10/512）                                     | 回收工具结果                    |
 | `enableRecycleToolArgument` + `recycleToolArgumentLastKeepCount/MinLength`                                                                                        | `enableRecycleToolArgument`；保留条数/最小长度（非正数回退 10/512）                                    | 回收工具参数                    |
-| `enableFullAccess`                                                                                                                                                | `AgentApprovalStrategy`（全部免审批）                                                         | 全量放行                      |
+| `enableFullAccess`                                                                                                                                                | 基座 `FullAccessHitlToolCallApprovalStrategy`（全部免审批）                                     | 全量放行                      |
 | `autoApprovalToolTags`                                                                                                                                            | `AgentApprovalStrategy`（自动审批标签集）                                                       | 前端自动审批标签                  |
 | `action`                                                                                                                                                          | `action == "summary-history"` 仅控制忽略插话与拒绝 `/interject`                                  | 不映射基座 summary action      |
 | `completion.model` / `meta.baseUrl` / `meta.apiKey`                                                                                                               | 会话级 `DelegatingHitlRuntimeContext.withModel(AgentModelFactory.create(req))`            | 每请求构建模型、会话级隔离             |
@@ -407,8 +409,9 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 | `toolApprovalList`                                                                                                                                                | `agent.resolveApproval(session, approvals)`（`tool_call_id→id`、`reject`、`rejectReason`） | 审批回填                      |
 | `sessionRecordsMap` / `memoryBucket` / `truthContent` / `enableTruth` / `enableMemories` / `enableLoopEngineering` / `enableAgentsMarkdown` / `enableVisionImage` | 请求级扩展状态 + 提示注入 + 工具上下文                                                                 | 见第 5 节与 feature.md 第二节    |
 
-固定默认值：`enableTruncateHistory=true`、`maxHistoryCount=50`、`enableSummaryHistory=false`、
-`maxInferCount=300`、`maxToolCallCount=300`、`enableStructureResult=false`；模型、工具包装器、RAG、技能通过会话运行期上下文注入。
+ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余配置默认沿用基座 `HitlAgentContext`
+（`enableParallelToolCalls=true`、`enableAlignToolCallResultOrder=true`、`enablePositiveRag=false`、`enableTruncateHistory=true`、
+`enableStructureResult=false`、`maxInferCount=300`、`maxToolCallCount=300`、推荐个数 5 等）；模型、工具包装器、RAG、技能通过会话运行期上下文注入。
 
 ---
 

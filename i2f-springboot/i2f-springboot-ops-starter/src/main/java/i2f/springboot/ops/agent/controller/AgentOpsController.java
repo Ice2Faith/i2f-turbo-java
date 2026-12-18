@@ -1,7 +1,8 @@
 package i2f.springboot.ops.agent.controller;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import i2f.ai.rest.openai.metadata.model.HttpOpenAiModelsApi;
+import i2f.ai.rest.openai.metadata.model.data.OpenAiModelsItem;
+import i2f.ai.rest.openai.metadata.model.data.OpenAiModelsRespDto;
 import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.resp.ApiResp;
@@ -20,28 +21,19 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.boot.web.client.RestTemplateBuilder;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.client.ResponseExtractor;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
-import java.io.*;
-import java.nio.charset.StandardCharsets;
+import java.io.File;
+import java.io.InputStream;
+import java.io.PrintWriter;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 
@@ -55,7 +47,8 @@ import java.util.concurrent.TimeUnit;
  * 安全说明：
  * <ul>
  *     <li>上传文件摘要校验算法为 SHA-256，字段名 {@code md5} 与前端协议保持一致</li>
- *     <li>所有文件流、输入流均使用 try-with-resources 释放</li>
+ *     <li>上传摘要校验直接复用 {@code MultipartFile.getInputStream()}（不落盘临时文件），
+ *     下载/内联由 {@link ServletFileUtil#responseFileAttachment} 统一输出并关闭流</li>
  *     <li>暴露地址/文件地址在使用前做基础合法性校验</li>
  * </ul>
  *
@@ -64,7 +57,6 @@ import java.util.concurrent.TimeUnit;
  * @desc Agent Ops 控制器
  */
 @ConditionalOnExpression("${i2f.springboot.ops.agent.enable:false}")
-@ConditionalOnClass(RestTemplate.class)
 @Slf4j
 @Data
 @NoArgsConstructor
@@ -105,9 +97,6 @@ public class AgentOpsController implements IOpsProvider {
     @Autowired
     protected OpsSecureTransfer transfer;
 
-    @Autowired
-    protected ObjectMapper objectMapper;
-
     @Autowired(required = false)
     protected ToolManager toolManager;
 
@@ -119,17 +108,6 @@ public class AgentOpsController implements IOpsProvider {
 
     @Autowired
     protected AgentChatService chatService;
-
-    protected RestTemplate restTemplate = createRestTemplate();
-
-    protected SecureRandom random = new SecureRandom();
-
-    protected RestTemplate createRestTemplate() {
-        return new RestTemplateBuilder()
-                .setConnectTimeout(Duration.ofSeconds(30))
-                .setReadTimeout(Duration.ofMinutes(5))
-                .build();
-    }
 
     @Override
     public List<OpsHomeMenuDto> getMenus() {
@@ -159,34 +137,12 @@ public class AgentOpsController implements IOpsProvider {
                 throw new IllegalArgumentException("meta must not be null!");
             }
             String baseUrl = requireHttpUrl(req.getMeta().getBaseUrl(), "meta.baseUrl");
-            String url = extraStandardBaseUrl(baseUrl) + "/models";
-            String apiKey = req.getMeta().getApiKey();
-            String json = restTemplate.execute(url, HttpMethod.GET, request -> {
-                if (apiKey != null && !apiKey.isEmpty()) {
-                    request.getHeaders().add("Authorization", "Bearer " + apiKey);
-                }
-                request.getHeaders().add(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
-            }, new ResponseExtractor<String>() {
-                @Override
-                public String extractData(ClientHttpResponse response) throws IOException {
-                    StringBuilder builder = new StringBuilder();
-                    try (BufferedReader reader = new BufferedReader(
-                            new InputStreamReader(response.getBody(), StandardCharsets.UTF_8))) {
-                        String line;
-                        while ((line = reader.readLine()) != null) {
-                            builder.append(line).append("\n");
-                        }
-                    }
-                    return builder.toString();
-                }
-            });
-            if (json == null || json.trim().isEmpty()) {
-                throw new IllegalStateException("empty response from models endpoint!");
-            }
-            Map<String, Object> map = objectMapper.readValue(json, new TypeReference<Map<String, Object>>() {
-            });
-            Object data = map == null ? null : map.get("data");
-            if (!(data instanceof List)) {
+            HttpOpenAiModelsApi api = new HttpOpenAiModelsApi();
+            api.setBaseUrl(extraStandardBaseUrl(baseUrl));
+            api.setApiKey(req.getMeta().getApiKey());
+            OpenAiModelsRespDto resp = api.models();
+            List<OpenAiModelsItem> data = resp == null ? null : resp.getData();
+            if (data == null) {
                 throw new IllegalStateException("invalid models response!");
             }
             return transfer.success(data);
@@ -216,21 +172,16 @@ public class AgentOpsController implements IOpsProvider {
                 throw new IllegalArgumentException("upload file digest must not be empty!");
             }
 
-            File tmpFile = File.createTempFile("upload-" + UUID.randomUUID().toString().replace("-", ""), ".tmp");
-            try {
-                String calcDigest = copyAndDigest(file, tmpFile);
-                // 字段名 md5 与前端协议一致，校验算法为 SHA-256
-                if (!calcDigest.equalsIgnoreCase(expectDigest.trim())) {
-                    throw new OpsException("file check sum error");
-                }
-                TmpFileTools.UploadTmpFileMetadata resp;
-                try (InputStream is = new FileInputStream(tmpFile)) {
-                    resp = tmpFileTools.saveFile(is, resolveUploadFileName(file));
-                }
-                return transfer.success(resp);
-            } finally {
-                deleteQuietly(tmpFile);
+            // 字段名 md5 与前端协议一致，校验算法为 SHA-256
+            String calcDigest = digestSha256(file.getInputStream());
+            if (!calcDigest.equalsIgnoreCase(expectDigest.trim())) {
+                throw new OpsException("file check sum error");
             }
+            TmpFileTools.UploadTmpFileMetadata resp;
+            try (InputStream is = file.getInputStream()) {
+                resp = tmpFileTools.saveFile(is, resolveUploadFileName(file));
+            }
+            return transfer.success(resp);
         } catch (Throwable e) {
             log.warn("agent upload tmp file error: " + e.getMessage(), e);
             return transfer.error(e);
@@ -238,17 +189,15 @@ public class AgentOpsController implements IOpsProvider {
     }
 
     /**
-     * 拷贝上传内容到临时文件并计算 SHA-256 摘要（小写十六进制）
+     * 计算输入流的 SHA-256 摘要（小写十六进制），并关闭输入流
      */
-    protected String copyAndDigest(MultipartFile file, File tmpFile) throws Exception {
+    protected String digestSha256(InputStream is) throws Exception {
         MessageDigest digest = MessageDigest.getInstance(UPLOAD_DIGEST_ALGORITHM);
-        try (InputStream is = file.getInputStream();
-             OutputStream os = new FileOutputStream(tmpFile)) {
+        try (InputStream input = is) {
             byte[] buffer = new byte[8192];
             int len;
-            while ((len = is.read(buffer)) > 0) {
+            while ((len = input.read(buffer)) > 0) {
                 digest.update(buffer, 0, len);
-                os.write(buffer, 0, len);
             }
         }
         byte[] bytes = digest.digest();
@@ -271,7 +220,6 @@ public class AgentOpsController implements IOpsProvider {
     public void downloadTmpFile(@RequestBody OpsSecureDto reqDto,
                                 HttpServletRequest request,
                                 HttpServletResponse response) throws Exception {
-        FileInputStream is = null;
         try {
             if (tmpFileTools == null) {
                 throw new IllegalStateException("manager not enable tmp file upload feature.");
@@ -287,13 +235,10 @@ public class AgentOpsController implements IOpsProvider {
             if (parsedText) {
                 realName = realName + ".parsed.txt";
             }
-            is = new FileInputStream(file);
-            ServletFileUtil.responseAsFileAttachment(is, true, realName, null, true, response);
+            ServletFileUtil.responseFileAttachment(file, realName, null, true, response);
         } catch (Throwable e) {
             log.warn("agent download tmp file error: " + e.getMessage(), e);
             writeInternalServerError(response);
-        } finally {
-            closeQuietly(is);
         }
     }
 
@@ -301,7 +246,6 @@ public class AgentOpsController implements IOpsProvider {
     public void inlineTmpFile(@RequestParam("fileUrl") String fileUrl,
                               HttpServletRequest request,
                               HttpServletResponse response) throws Exception {
-        FileInputStream is = null;
         try {
             if (tmpFileTools == null) {
                 throw new IllegalStateException("manager not enable tmp file upload feature.");
@@ -315,22 +259,20 @@ public class AgentOpsController implements IOpsProvider {
                     realName = file.getName();
                 }
             }
-            is = new FileInputStream(file);
-            ServletFileUtil.responseAsFileAttachment(is, true, realName, null, false, response);
+            ServletFileUtil.responseFileAttachment(file, realName, null, false, response);
         } catch (Throwable e) {
             log.warn("agent inline tmp file error: " + e.getMessage(), e);
             writeInternalServerError(response);
-        } finally {
-            closeQuietly(is);
         }
     }
 
     protected String resolveRealFileName(TmpFileTools tools, String fileUrl, File file) {
         String realName = null;
-        try {
-            realName = tools.getRealFileNameByUrl(fileUrl);
-        } catch (Throwable e) {
-            // ignore
+        if (tools != null && fileUrl != null && !fileUrl.isEmpty()) {
+            TmpFileTools.UploadTmpFileMetadata metadata = tools.getFileMetadataByUrl(fileUrl);
+            if (metadata != null) {
+                realName = metadata.getFileName();
+            }
         }
         if (realName == null || realName.isEmpty()) {
             realName = file == null ? null : file.getName();
@@ -477,29 +419,5 @@ public class AgentOpsController implements IOpsProvider {
             throw new IllegalArgumentException(fieldName + " must start with http:// or https://!");
         }
         return trimmed;
-    }
-
-    protected void deleteQuietly(File file) {
-        if (file == null || !file.exists()) {
-            return;
-        }
-        try {
-            if (!file.delete()) {
-                log.debug("delete tmp file failed: " + file.getAbsolutePath());
-            }
-        } catch (Throwable e) {
-            log.debug("delete tmp file error: " + e.getMessage(), e);
-        }
-    }
-
-    protected void closeQuietly(InputStream is) {
-        if (is == null) {
-            return;
-        }
-        try {
-            is.close();
-        } catch (Throwable e) {
-            log.debug("close stream error: " + e.getMessage(), e);
-        }
     }
 }
