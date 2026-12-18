@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
@@ -20,7 +21,9 @@ import java.util.function.Function;
  * @date 2024/4/22 17:36
  * @desc
  */
-public class LruMap<K, V> extends LinkedHashMap<K, V> {
+public class LruMap<K, V>
+        extends LinkedHashMap<K, V>
+        implements ConcurrentMap<K, V> {
     protected final AtomicInteger maxSize = new AtomicInteger(4096);
     protected final ReentrantLock lock = new ReentrantLock();
     @Getter
