@@ -7,7 +7,7 @@ xproc4j:
   watching-directories: classpath*:procedure/;classpath*:com/
 
 
-# ops-starter 工具开关（前缀 ai.tools；ai-starter 的 mcp-gateway / groovy-dynamic-tools 在下方 i2f.springboot.ai.tools 中）
+# ops-starter 工具开关（前缀 ai.tools；ai-starter 的 dynamic-tool-loader / groovy-dynamic-tools 在下方 i2f.springboot.ai.tools 中）
 ai:
   tools:
     file:
@@ -80,7 +80,7 @@ i2f:
     ai:
       # ai-starter: 容器工具网关与 groovy 动态工具（前缀 i2f.springboot.ai.tools）
       tools:
-        mcp-gateway:
+        dynamic-tool-loader:
           enable: true
         groovy-dynamic-tools:
           enable: false

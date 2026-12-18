@@ -1,7 +1,8 @@
 package i2f.springboot.ai.tools;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import i2f.ai.std.mcp.gateway.AbstractMcpToolGatewayManager;
+import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
+import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.mcp.gateway.impl.ContextMcpToolGatewayManager;
 import i2f.ai.std.mcp.impl.ContextAppMcpToolProvider;
 import i2f.ai.std.tool.ToolManager;
@@ -66,10 +67,16 @@ public class AiToolsAutoConfiguration implements ApplicationContextAware {
         return ret;
     }
 
-    @ConditionalOnExpression("${i2f.springboot.ai.tools.mcp-gateway.enable:true}")
+    @ConditionalOnExpression("${i2f.springboot.ai.tools.dynamic-tool-loader.enable:true}")
     @Bean
-    public McpProviderTools mcpProviderTools(@Autowired AbstractMcpToolGatewayManager manager) {
-        return new McpProviderTools(manager);
+    public DynamicToolLoaderTools dynamicToolLoaderTools(@Autowired ToolManager manager) {
+        return new DynamicToolLoaderTools(manager);
+    }
+
+    @ConditionalOnExpression("${i2f.springboot.ai.tools.recycle.enable:true}")
+    @Bean
+    public RecycleTools recycleTools() {
+        return new RecycleTools();
     }
 
 }

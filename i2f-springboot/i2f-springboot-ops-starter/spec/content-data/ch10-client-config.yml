@@ -67,7 +67,7 @@ i2f:
 
           # ai-starter 提供的工具网关开关（前缀 i2f.springboot.ai.tools）
           tools:
-            mcp-gateway:
+            dynamic-tool-loader:
               enable: true
 
 # ops-starter 自带的 ai 工具（前缀 ai.tools）

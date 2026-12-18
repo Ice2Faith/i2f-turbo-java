@@ -10,6 +10,7 @@ import i2f.ai.rest.openai.model.data.OpenAiUserMessage;
 import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
+import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolCallContextHolder;
@@ -268,6 +269,7 @@ public class AgentChatService implements DisposableBean {
         // 1. 请求级上下文：回收映射、会话记录映射（与工具共享同一实例）、记忆桶
         Map<String, String> recycleMap = normalizeRecycleMap(req.getRecycleMap());
         req.setRecycleMap(recycleMap);
+        RecycleTools.setRecycleMap(recycleMap);
         Map<String, String> sessionRecordsMap = SessionRecordTools.replaceAllInContextHolder(req.getSessionRecordsMap());
         req.setSessionRecordsMap(sessionRecordsMap);
         MemoryTools.setMemoryBucket(req.getMemoryBucket());

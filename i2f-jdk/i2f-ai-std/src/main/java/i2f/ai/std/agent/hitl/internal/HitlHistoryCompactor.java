@@ -425,6 +425,9 @@ public class HitlHistoryCompactor {
             recycleMap = new ConcurrentHashMap<>();
             session.setRecycleMap(recycleMap);
         }
+        // 设置到工具
+        RecycleTools.setRecycleMap(recycleMap);
+
         Map<String, String> beforeRecycleMap = new HashMap<>(recycleMap);
 
         int toolCount = 0;

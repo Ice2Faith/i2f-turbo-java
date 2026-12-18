@@ -369,7 +369,7 @@ i2f:
   springboot:
     ai:
       tools:
-        mcp-gateway:
+        dynamic-tool-loader:
           enable: true
 ```
 
@@ -576,7 +576,8 @@ i2f.springboot.ai.mcp.client.official.v2026.stream.StreamMcpClientV2026AutoConfi
   Spring MVC 模式的 `/mcp/tool/call` 方法不一致缺陷会影响 simple 配套调用；stdio 两套不依赖本服务端，对端是任意本地可执行
   MCP Server（如 `npx` 拉起的官方示例 Server）。
 - **`i2f-springboot-ops-starter`**：消费方。`SpringContextToolAutoConfiguration` 注册 `ContextMcpToolGatewayManager`（聚合容器内全部 `McpToolProvider`）与 `McpProviderTools`（AI 侧动态工具发现四件套），本模块注册的实例 Bean 由此接入 AI 工具链。
-- **`i2f-tools-ops`**：仓库内唯一显式依赖本模块的宿主应用（`i2f.springboot.ai.tools.mcp-gateway.enable: true`），通过配置文件接入远程
+- **`i2f-tools-ops`**：仓库内唯一显式依赖本模块的宿主应用（`i2f.springboot.ai.tools.dynamic-tool-loader.enable: true`
+  ），通过配置文件接入远程
   MCP 服务。
 - **`i2f-springboot-ai-starter`**：未包含本模块，需要 MCP 客户端能力时应单独引入本依赖。
 - **`i2f-os`**：stdio 实现使用的 `OsUtil#isWindows` 仅用于子进程启动失败时的 `cmd /c` / `sh -c` 回落判断，POM

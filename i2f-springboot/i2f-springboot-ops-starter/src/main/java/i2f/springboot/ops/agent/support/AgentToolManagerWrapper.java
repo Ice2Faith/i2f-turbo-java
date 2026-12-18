@@ -11,7 +11,6 @@ import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.springboot.ai.rags.MemoryTools;
-import i2f.springboot.ai.tools.McpProviderTools;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.service.AgentActiveRun;
 import i2f.springboot.ops.agent.util.AgentJsonUtil;
@@ -31,7 +30,6 @@ import java.util.*;
  * 本地工具（{@link RecycleTools}、{@link DynamicToolLoaderTools}），并完成以下适配：
  * <ul>
  *     <li>按请求开关过滤工具（对齐旧 {@code filterRequestTools}：Memories/Truth/Skills/Rags/LruTools），
- *     同时屏蔽旧回收工具与旧 McpProviderTools，避免与基座实现重复</li>
  *     <li>本地工具调用通过 {@link ToolRawHelper#invokeTool} 执行</li>
  *     <li>拦截工具特殊返回值：{@link TmpFileTools.FileAttachMessage}、{@link AsyncTaskMessage}，
  *     收集到 {@link AgentActiveRun} 并返回其 content 作为工具结果</li>
@@ -46,11 +44,6 @@ import java.util.*;
  * @desc Agent 请求级工具管理器包装器
  */
 public class AgentToolManagerWrapper implements ToolManager {
-
-    /**
-     * 旧 openai 包回收工具（基于 req.recycleMap），统一替换为基座 RecycleTools（基于 session.recycleMap）
-     */
-    private static final Class<?> LEGACY_RECYCLE_TOOLS_CLASS = i2f.springboot.ops.openai.tool.impl.RecycleTools.class;
 
     private final ToolManager delegate;
 
@@ -252,14 +245,6 @@ public class AgentToolManagerWrapper implements ToolManager {
         if (bindClass == null) {
             return true;
         }
-        // 旧回收工具屏蔽，统一使用基座 RecycleTools（基于 session.recycleMap）
-        if (LEGACY_RECYCLE_TOOLS_CLASS.isAssignableFrom(bindClass)) {
-            return false;
-        }
-        // 旧 McpProviderTools 屏蔽，统一使用基座 DynamicToolLoaderTools
-        if (McpProviderTools.class.isAssignableFrom(bindClass)) {
-            return false;
-        }
         if (!req.isEnableMemories() && MemoryTools.class.isAssignableFrom(bindClass)) {
             return false;
         }
@@ -304,9 +289,8 @@ public class AgentToolManagerWrapper implements ToolManager {
             return ret;
         }
         List<Set<String>> checkNameGroups = new ArrayList<>();
-        // 动态工具加载器（替换旧 McpProviderTools，工具名一致）与 SessionRecordTools 无条件固定
+        // 动态工具加载器 与 SessionRecordTools 无条件固定
         checkNameGroups.add(DynamicToolLoaderTools.toolNames());
-        checkNameGroups.add(McpProviderTools.toolNames());
         checkNameGroups.add(SessionRecordTools.toolNames());
         if (hasAttachFiles) {
             checkNameGroups.add(TmpFileTools.toolNames());

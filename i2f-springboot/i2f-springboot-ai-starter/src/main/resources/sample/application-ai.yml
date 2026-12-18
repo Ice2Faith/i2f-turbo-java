@@ -85,7 +85,7 @@ i2f:
         app:
           manager:
             enable: true
-        mcp-gateway:
+        dynamic-tool-loader:
           enable: true
         groovy-dynamic-tools:
           enable: true

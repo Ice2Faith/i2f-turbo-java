@@ -3,6 +3,9 @@ package i2f.springboot.ops.openai.controller;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import i2f.ai.rest.openai.model.data.*;
+import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
+import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
+import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.prompts.AgentsPrompt;
 import i2f.ai.std.rag.RagEmbedding;
@@ -27,7 +30,6 @@ import i2f.net.http.data.HttpRequest;
 import i2f.resp.ApiResp;
 import i2f.spring.web.rest.SpringWebHttpProcessor;
 import i2f.springboot.ai.rags.MemoryTools;
-import i2f.springboot.ai.tools.McpProviderTools;
 import i2f.springboot.ops.app.data.AppOperationDto;
 import i2f.springboot.ops.common.*;
 import i2f.springboot.ops.home.data.OpsHomeMenuDto;
@@ -40,8 +42,10 @@ import i2f.springboot.ops.openai.data.*;
 import i2f.springboot.ops.openai.data.message.EchoOpenAiToolMessage;
 import i2f.springboot.ops.openai.data.message.OpsOpenAiConsts;
 import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
-import i2f.springboot.ops.openai.rag.RagEmbeddingCache;
-import i2f.springboot.ops.openai.tool.impl.*;
+import i2f.springboot.ops.openai.tool.impl.LoopEngineeringTools;
+import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
+import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
+import i2f.springboot.ops.openai.tool.impl.TruthStoreTools;
 import i2f.springboot.ops.openai.tool.impl.a2a.AgentTools;
 import i2f.web.servlet.ServletFileUtil;
 import lombok.Data;
@@ -128,7 +132,7 @@ public class OpenAiOpsController implements IOpsProvider {
     private SkillsTools skillsTools;
 
     @Autowired(required = false)
-    private McpProviderTools mcpProviderTools;
+    private DynamicToolLoaderTools dynamicToolLoaderTools;
 
     @Autowired(required = false)
     private TmpFileTools tmpFileTools;
@@ -665,6 +669,8 @@ public class OpenAiOpsController implements IOpsProvider {
                 }
             }
             req.setRecycleMap(recycleMap);
+            // 同步到回收上下文中
+            RecycleTools.setRecycleMap(recycleMap);
 
             ExBiFunction<String, Object, String> echoJsonMessage = (obj, type) -> {
                 String emitText = objectMapper.writeValueAsString(obj);
@@ -920,9 +926,9 @@ public class OpenAiOpsController implements IOpsProvider {
 
                     if (req.isEnableTools()
                             && req.isEnableLruTools()
-                            && mcpProviderTools != null
+                            && dynamicToolLoaderTools != null
                             && needInjectSystemPrompt) {
-                        String content = McpProviderTools.SYSTEM_PROMPT;
+                        String content = DynamicToolLoaderTools.SYSTEM_PROMPT;
                         OpenAiSystemMessage system = new OpenAiSystemMessage(content);
                         completion.getMessages().add(0, system);
 
@@ -997,7 +1003,7 @@ public class OpenAiOpsController implements IOpsProvider {
                                     }
                                     CountDownLatch latch = new CountDownLatch(calls.size());
                                     for (OpenAiToolCall call : calls) {
-                                        if (req.isEnableLruTools() && mcpProviderTools != null) {
+                                        if (req.isEnableLruTools() && dynamicToolLoaderTools != null) {
                                             if (req.getLruToolNames() == null) {
                                                 req.setLruToolNames(new ArrayList<>());
                                             }
@@ -1220,7 +1226,7 @@ public class OpenAiOpsController implements IOpsProvider {
 
                     if (req.isEnableTools()
                             && req.isEnableLruTools()
-                            && mcpProviderTools != null) {
+                            && dynamicToolLoaderTools != null) {
                         Integer keepSize = req.getLruToolMaxSize();
                         if (keepSize == null || keepSize < 1) {
                             keepSize = 20;
@@ -1236,7 +1242,7 @@ public class OpenAiOpsController implements IOpsProvider {
                                 }
                             }
                         }
-                        List<ToolDefinition> loadedTools = McpProviderTools.getLoadedTools();
+                        List<ToolDefinition> loadedTools = DynamicToolLoaderTools.getLoadedTools();
                         if (loadedTools != null) {
                             for (ToolDefinition item : loadedTools) {
                                 if (unqToolNames.contains(item.getName())) {
@@ -1442,7 +1448,7 @@ public class OpenAiOpsController implements IOpsProvider {
                             FunctionJsonSchema function = e.getFunction();
                             String name = function.getName();
                             if (true) {
-                                Set<String> checkNames = McpProviderTools.toolNames();
+                                Set<String> checkNames = DynamicToolLoaderTools.toolNames();
                                 for (String checkName : checkNames) {
                                     if (name.contains(checkName)) {
                                         return true;
@@ -1577,7 +1583,7 @@ public class OpenAiOpsController implements IOpsProvider {
                                 toolCount++;
                             }
 
-                            if(req.isEnableRecycleToolMessage()) {
+                            if (req.isEnableRecycleToolMessage()) {
                                 if (toolCount > recycleToolMessageLastKeepCount) {
                                     if (msg instanceof OpenAiToolMessage) {
                                         OpenAiToolMessage toolMsg = (OpenAiToolMessage) msg;
@@ -1595,7 +1601,7 @@ public class OpenAiOpsController implements IOpsProvider {
                                 }
                             }
 
-                            if(req.isEnableRecycleToolArgument()) {
+                            if (req.isEnableRecycleToolArgument()) {
                                 if (toolCount > recycleToolArgumentLastKeepCount) {
                                     if (msg instanceof OpenAiAssistantMessage) {
                                         OpenAiAssistantMessage assMsg = (OpenAiAssistantMessage) msg;
@@ -1799,7 +1805,7 @@ public class OpenAiOpsController implements IOpsProvider {
                     .filter(e -> {
                         ToolRawDefinition rawTool = ToolRawHelper.extractRawDefinition(e);
                         if (rawTool != null) {
-                            if (McpProviderTools.class.isAssignableFrom(rawTool.getBindClass())) {
+                            if (DynamicToolLoaderTools.class.isAssignableFrom(rawTool.getBindClass())) {
                                 return false;
                             }
                         }

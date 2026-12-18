@@ -167,7 +167,7 @@ flowchart TD
 | `#appMcpToolProvider`                      | `...tools.mcp.app.enable:true` + `@ConditionalOnMissingBean(ContextAppMcpToolProvider)`        | 开     | 应用内工具供应商                                                                       |
 | `#mcpToolGatewayManager`                   | `...tools.mcp.manager.enable:true` + `@ConditionalOnMissingBean(ToolManager)`                  | 开     | MCP 网关                                                                         |
 | `#appToolManager`                          | `...tools.app.manager.enable:true` + `@ConditionalOnMissingBean(ToolManager)`                  | 开     | 与上一条**互斥二选一**，默认被网关占据（有意设计）                                                    |
-| `#mcpProviderTools`                        | `...tools.mcp-gateway.enable:true`                                                             | 开     | 强依赖 `AbstractMcpToolGatewayManager` Bean（默认由网关提供）                              |
+| `#mcpProviderTools`                        | `...tools.dynamic-tool-loader.enable:true`                                                     | 开     | 强依赖 `AbstractMcpToolGatewayManager` Bean（默认由网关提供）                              |
 | `GroovyDynamicToolProvider`                | `...tools.groovy-dynamic-tools.enable:true` + `@ConditionalOnClass(GroovyScript, GroovyShell)` | 开     | `@Component` + 导入列表双重身份                                                        |
 | `AiSkillsAutoConfiguration`                | `${i2f.springboot.ai.skills.enable:true}`                                                      | 开     | 技能层总开关                                                                         |
 | `#skillsTools`                             | `...skills.tool.enable:true`                                                                   | 开     | 4 个技能工具                                                                        |
@@ -197,7 +197,7 @@ flowchart TD
 > **`ToolManager` 二选一是刻意设计**：`mcpToolGatewayManager` 与 `appToolManager`
 > 共用 `@ConditionalOnMissingBean(ToolManager.class)`，容器内只保留一个实例，默认落在 MCP 网关。若应用只要应用内 `@Tools`
 > Bean、不要 MCP 网关，把 `tools.mcp.manager.enable` 置 `false`、`tools.app.manager.enable` 保持 `true` 即完成换向；*
-*同时必须关 `tools.mcp-gateway.enable`**，因为 `McpProviderTools` 强依赖 `AbstractMcpToolGatewayManager`。
+*同时必须关 `tools.dynamic-tool-loader.enable`**，因为 `McpProviderTools` 强依赖 `AbstractMcpToolGatewayManager`。
 
 ### 包结构
 
@@ -451,7 +451,7 @@ i2f:
         app:
           manager:
             enable: true           # 启用应用内工具管理器
-        mcp-gateway:
+        dynamic-tool-loader:
           enable: false            # McpProviderTools 强依赖网关 Manager，必须同步关
 ```
 
@@ -549,7 +549,7 @@ setMemoryBucket("user-1024");   // 放在请求线程内，隔离记忆域
 | `...ai.tools.mcp.app.enable`                                                                                                                                 | `true`                                                | `app_context` 供应商                                                      |
 | `...ai.tools.mcp.manager.enable`                                                                                                                             | `true`                                                | MCP 网关 Manager                                                         |
 | `...ai.tools.app.manager.enable`                                                                                                                             | `true`                                                | `ContextAppToolManager`，需先关 `tools.mcp.manager.enable` 才能生效            |
-| `...ai.tools.mcp-gateway.enable`                                                                                                                             | `true`                                                | `McpProviderTools`                                                     |
+| `...ai.tools.dynamic-tool-loader.enable`                                                                                                                     | `true`                                                | `McpProviderTools`                                                     |
 | `...ai.tools.groovy-dynamic-tools.enable`                                                                                                                    | `true`                                                | Groovy 动态工具热扫                                                          |
 | `...ai.skills.enable`                                                                                                                                        | `true`                                                | 技能层总开关                                                                 |
 | `...ai.skills.tool.enable`                                                                                                                                   | `true`                                                | `SkillsTools`                                                          |
@@ -801,7 +801,7 @@ toolInterceptor((proxy, invokable, args) ->{...}));
    ），随后 `AiAgent.java:336`、`AiAgent.java:459` 解析 schema 即 NPE。
 3. **`mcpProviderTools` 强绑具体 Manager**：`AiToolsAutoConfiguration.java:69-73`
    以 `@Autowired AbstractMcpToolGatewayManager` 构造。按 §7.1 换向（关 `tools.mcp.manager.enable`
-   ），或宿主自定义的 `ToolManager` 不是该抽象类子类时，默认开启的 `tools.mcp-gateway.enable`
+   ），或宿主自定义的 `ToolManager` 不是该抽象类子类时，默认开启的 `tools.dynamic-tool-loader.enable`
    会直接导致启动期 `NoSuchBeanDefinitionException`。
 4. **`rags.embedding.enable-load-docs` 是死配置**：`AiRagsEmbeddingModelProperties.java:21`
    定义，`AiRagsAutoConfiguration.java:92-99` 在 `ragWorker` Bean 构造时无条件起线程、3s 后执行 `loadDocs`
@@ -835,7 +835,8 @@ toolInterceptor((proxy, invokable, args) ->{...}));
 15. **~~配置元数据严重不全且与代码矛盾~~（已修复）**：`additional-spring-configuration-metadata.json` 已按源码重写为 11
     groups / 49 properties，`i2f.springboot.ai.model.dashscope.enable` 默认值已更正为 `false`
     （与 `AiModelAutoConfiguration.java:58`
-    一致），补齐 `tools.*`（含 `groovy-dynamic-tools.enable`、`mcp-gateway.enable`）、`skills.*`（含 `runner.groovy.enable`）、
+    一致），补齐 `tools.*`（含 `groovy-dynamic-tools.enable`、`dynamic-tool-loader.enable`）、`skills.*`（含
+    `runner.groovy.enable`）、
     `rags.*`（含 `embedding` 全字段）、`proxy.service-packages`
     ，并删除 `server.servlet.jsp.*`、`server.tomcat.accesslog.encoding` 噪声 hints。
 16. **两处类以「组件注解 + 自动配置导入」双重身份存在**：`GroovyDynamicToolProvider`、`GroovySkillScriptRunner`

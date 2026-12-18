@@ -525,13 +525,6 @@
       "defaultValue": true
     },
     {
-      "name": "ai.tools.recycle.enable",
-      "type": "java.lang.Boolean",
-      "description": "enable recycle bin tools (ref:// content read).",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.RecycleTools",
-      "defaultValue": true
-    },
-    {
       "name": "ai.tools.session-record.enable",
       "type": "java.lang.Boolean",
       "description": "enable session record tools.",

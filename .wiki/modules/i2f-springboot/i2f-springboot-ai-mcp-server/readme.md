@@ -328,7 +328,7 @@ i2f:
   ② 整体关闭 `i2f.springboot.ai.tools.enable=false`，回到仅本模块扫描 `@Tool` 的形态；
   ③ 自行提供一个 `ToolManager` Bean 接管（两边同时退让）。
   反之，若希望在 MCP 侧同时看到网关内所有 provider 的工具（带前缀），保持默认即可。
-  注：`i2f.springboot.ai.tools.mcp-gateway.enable` 只控制 AI 侧 `McpProviderTools`（动态发现工具）是否注册，
+  注：`i2f.springboot.ai.tools.dynamic-tool-loader.enable` 只控制 AI 侧 `McpProviderTools`（动态发现工具）是否注册，
   **不改变 `ToolManager` 归属、也不影响前缀**。
 - **Bean 覆盖**：所有自动装配 Bean 均带 `@ConditionalOnMissingBean`，可完全接管。
 

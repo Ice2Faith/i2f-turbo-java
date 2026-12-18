@@ -251,7 +251,7 @@
                   ['<code>appMcpToolProvider</code>', '<code>ContextAppMcpToolProvider</code>', '<code>i2f.springboot.ai.tools.mcp.app.enable</code>', '将 Spring 容器中所有 @Tool/@Tools Bean 包装为名为 app_context 的工具提供者'],
                   ['<code>mcpToolGatewayManager</code>', '<code>ContextMcpToolGatewayManager</code>', '<code>i2f.springboot.ai.tools.mcp.manager.enable</code>', '聚合所有 McpToolProvider Bean（本地 + 远程），实现统一工具路由'],
                   ['<code>appToolManager</code>', '<code>ContextAppToolManager</code>', '<code>i2f.springboot.ai.tools.app.manager.enable</code>', '直接管理 @Tool/@Tools Bean，不经过 MCP 聚合层；与网关同类型，<b>先注册者生效</b>'],
-                  ['<code>mcpProviderTools</code>', '<code>McpProviderTools</code>', '<code>i2f.springboot.ai.tools.mcp-gateway.enable</code>', '提供 4 个动态工具发现 / 检索 / 加载的元工具（ai-starter 内装配）']
+                  ['<code>mcpProviderTools</code>', '<code>McpProviderTools</code>', '<code>i2f.springboot.ai.tools.dynamic-tool-loader.enable</code>', '提供 4 个动态工具发现 / 检索 / 加载的元工具（ai-starter 内装配）']
                 ],
                 schemaRows: [
                     ['<code>String / char</code>', '<span class="tag t-t">string</span>', '直接映射'],

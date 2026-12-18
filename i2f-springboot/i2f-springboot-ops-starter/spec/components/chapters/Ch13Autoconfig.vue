@@ -108,7 +108,7 @@
                   ['<code>…tools.mcp.app.enable</code>', '<code>appMcpToolProvider</code>', '应用内 MCP 工具供应商'],
                   ['<code>…tools.mcp.manager.enable</code>', '<code>mcpToolGatewayManager</code>', 'MCP 网关 ToolManager（聚合远程 <code>McpToolProvider</code>）'],
                   ['<code>…tools.app.manager.enable</code>', '<code>appToolManager</code>', '应用内 <code>@Tool</code> 扫描 ToolManager；与上者同为 <code>@ConditionalOnMissingBean</code>，先注册者生效'],
-                  ['<code>…tools.mcp-gateway.enable</code>', '<code>mcpProviderTools</code>', '四个 MCP 元工具（目录 / 翻页 / 检索 / 装载）'],
+                  ['<code>…tools.dynamic-tool-loader.enable</code>', '<code>mcpProviderTools</code>', '四个 MCP 元工具（目录 / 翻页 / 检索 / 装载）'],
                   ['<code>…tools.groovy-dynamic-tools.enable</code>', '<code>GroovyDynamicToolProvider</code>', '扫描 <code>./tools/**/*.groovy</code>，15 秒增量重编译（需 Groovy 依赖）'],
                   ['<code>…skills.enable</code>', '<code>AiSkillsAutoConfiguration</code>', '技能系统 + 30 秒热扫描'],
                   ['<code>…skills.tool.enable</code>', '<code>SkillsTools</code>', '技能四件套工具'],

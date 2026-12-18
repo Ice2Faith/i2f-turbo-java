@@ -355,9 +355,9 @@
       "defaultValue": true
     },
     {
-      "name": "i2f.springboot.ai.tools.mcp-gateway.enable",
+      "name": "i2f.springboot.ai.tools.dynamic-tool-loader.enable",
       "type": "java.lang.Boolean",
-      "description": "create the McpProviderTools bean bridging the AbstractMcpToolGatewayManager.",
+      "description": "create the DynamicToolLoaderTools bean bridging the ToolManager.",
       "sourceType": "i2f.springboot.ai.tools.AiToolsAutoConfiguration",
       "defaultValue": true
     },

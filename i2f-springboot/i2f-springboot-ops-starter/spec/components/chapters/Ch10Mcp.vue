@@ -38,7 +38,7 @@
       </SpecTable>
 
       <BodyText size="13.5px">这四个元工具由 <code>i2f-springboot-ai-starter</code> 的 <code>AiToolsAutoConfiguration.mcpProviderTools</code>
-        装配（开关 <code>i2f.springboot.ai.tools.mcp-gateway.enable</code>），ops-starter 只负责把它们接进控制台会话。工具池有两路来源：<code>ContextMcpToolGatewayManager</code>
+        装配（开关 <code>i2f.springboot.ai.tools.dynamic-tool-loader.enable</code>），ops-starter 只负责把它们接进控制台会话。工具池有两路来源：<code>ContextMcpToolGatewayManager</code>
         聚合的远程 <code>McpToolProvider</code>，以及 <code>ContextAppToolManager</code> 扫描的本地 Bean——后者每次 <code>listTools()</code>
         都重新解析容器，因此运行期新出现的工具（例如落在
         <code>./tools</code> 下的 Groovy 脚本，15 秒热载后）无需重启即可被目录看见。

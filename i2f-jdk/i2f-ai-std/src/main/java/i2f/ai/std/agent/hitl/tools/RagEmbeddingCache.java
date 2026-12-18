@@ -19,8 +19,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * @author Ice2Faith
  * @date 2026/11/13 9:45
- * @desc
+ * @desc 适用于固定的，少量的数据进行缓存的 embedding 缓存
+ * 使用场景，在一个工程中，针对 工具、技能 等不频繁变化或总数总是有限的进行 embedding 使用
+ * 建议开始自动保存的线程，以方便在进程重启后，也能享受到从文件恢复缓存的能力
+ * 从而避免进程重启之后，就需要重新 embedding 的开销
+ * 特别 embedding 是使用的付费计量的开放接口时，将会有效降低 embedding 的成本
  */
+@Data
 public class RagEmbeddingCache {
     protected final String type;
     protected final File saveFile;

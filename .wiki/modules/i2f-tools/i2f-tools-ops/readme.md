@@ -18,7 +18,7 @@
 | i2f-springboot-ops-starter        | `i2f.turbo:i2f-springboot-ops-starter`        | compile  | 否        | ops 控制台核心 Starter：OpenAI/DashScope 对话、数据源、`TmpFileTools`、`OpsConsts.BASE_URL_PROPERTY` 等 |
 | i2f-springboot-ssh-tunnel-starter | `i2f.turbo:i2f-springboot-ssh-tunnel-starter` | compile  | 否        | SSH 隧道能力（`i2f.springboot.ssh.tunnel.*`），用于穿透到内网数据源                                       |
 | i2f-springboot-xproc4j-starter    | `i2f.turbo:i2f-springboot-xproc4j-starter`    | compile  | 否        | XProc4J 存储过程引擎装配（`xproc4j.*` 配置段来源）                                                      |
-| i2f-springboot-ai-mcp-client      | `i2f.turbo:i2f-springboot-ai-mcp-client`      | compile  | 否        | AI MCP 客户端能力（配合 `i2f.springboot.ai.tools.mcp-gateway` 使用）                                |
+| i2f-springboot-ai-mcp-client      | `i2f.turbo:i2f-springboot-ai-mcp-client`      | compile  | 否        | AI MCP 客户端能力（配合 `i2f.springboot.ai.tools.dynamic-tool-loader` 使用）                        |
 | i2f-extension-browser-selenium    | `i2f.turbo:i2f-extension-browser-selenium`    | compile  | 否        | Selenium 网页搜索/抓取封装（`SeleniumWebSearchTools` 依赖）                                          |
 | i2f-extension-browser-playwright  | `i2f.turbo:i2f-extension-browser-playwright`  | compile  | 否        | Playwright 网页搜索/抓取封装（`PlaywrightWebSearchTools` 依赖）                                      |
 | lombok                            | `org.projectlombok:lombok`                    | provided | 是        | 由本模块自带 DM 治理，广泛用于 `@Data`/`@NoArgsConstructor`                                           |

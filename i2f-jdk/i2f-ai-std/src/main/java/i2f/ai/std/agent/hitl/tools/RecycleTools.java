@@ -1,7 +1,5 @@
 package i2f.ai.std.agent.hitl.tools;
 
-import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolCallContextHolder;
@@ -91,6 +89,16 @@ public class RecycleTools {
         return arguments;
     }
 
+    public static final String CONTEXT_KEY_RECYCLE_MAP = RecycleTools.class.getName() + ".recycle_map";
+
+    public static Map<String, String> getRecycleMap() {
+        return ToolCallContextHolder.getOr(CONTEXT_KEY_RECYCLE_MAP, HashMap::new);
+    }
+
+    public static void setRecycleMap(Map<String, String> map) {
+        ToolCallContextHolder.put(CONTEXT_KEY_RECYCLE_MAP, map);
+    }
+
     public static final String REF_CONTENT = "ref_content";
 
     @Tool(
@@ -104,15 +112,9 @@ public class RecycleTools {
             @ToolParam(value = "ref", description = "the ref url, for example '" + PROTOCOL + "xxx'.")
             String ref
     ) {
-        String content = null;
         // 回收映射已迁到单 Session 数据面
-        HitlAgentSession session = ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_SESSION);
-        if (session != null) {
-            Map<String, String> recycleMap = session.getRecycleMap();
-            if (recycleMap != null) {
-                content = recycleMap.get(ref);
-            }
-        }
+        Map<String, String> recycleMap = getRecycleMap();
+        String content = recycleMap.get(ref);
 
         Map<String, Object> ret = new HashMap<>();
         if (content == null) {
