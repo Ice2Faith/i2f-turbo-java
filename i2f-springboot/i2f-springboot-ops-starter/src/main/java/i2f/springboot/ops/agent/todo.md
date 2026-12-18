@@ -8,8 +8,9 @@
 
 ## 0. 当前进度快照
 
-- 当前阶段：**前端改造完成，待集成回归与验收**
-- 最近更新时间：已完成任务 2.1~2.6 与第 3 节前端复制与协议改造（模块离线编译通过），下一步进行回归与验收测试。
+- 当前阶段：**前端改造完成，已完成基座最新变更适配（编译通过），待集成回归与验收**
+- 最近更新时间：已按 `feature.md` 最后提交（`de74eca89`）之后的基座变更完成 agent 侧适配（`SHARED_TOOL_POOL`、
+  `HitlModelFactory/modelFactory`、`session.extensions/cache`、基座工具类统一/自动配置 Bean），模块离线编译通过；下一步进行回归与验收测试。
 - 已完成：
     -
     基座调研：`HitlAgent` / `HitlAgentSession` / `HitlAgentContext` / `HitlRequest` / `HitlMessage` / `HitlAgentEventType` /
@@ -26,10 +27,15 @@
       模块离线编译（`-am compile -o -q`）通过。
     - 前端复制与协议改造：`resources/assets/ops/agent/**` 已从 `open-ai`
       复制并完成加密/明文兼容、多轮占位、审批回填、`/interject`、`/cancel`、SHA-256 上传、存储 key 与路径替换。
+  - 基座变更适配：`AgentModelFactory`/`AgentContextMapper` 改为基座 `HitlModelFactory` + `session.cache`；
+    `AgentChatService` 移除自有工具线程池改用基座 `SHARED_TOOL_POOL`，创建 session 后写入 `extensions`，
+    注入基座自动配置的 `DynamicToolLoaderTools`/`RecycleTools` Bean；`AgentToolContextAdapter.begin` 注入
+    `RecycleTools.setRecycleMap`；`AgentToolManagerWrapper` 注释与复用逻辑更新。
 - 未完成：回归与验收测试。
 - 架构要点（已确定）：
-    - 每 `/stream` 请求新建 `HitlAgent` + `HttpOpenAiStreamAiModel`
-      （共享 `toolPool`/`embeddingCache`/`toolManager`/`ragWorker`/`skillsTools`）；
+    - 每 `/stream` 请求新建 `HitlAgent` + Session；模型由 `HitlAgentContext.modelFactory` 按会话解析（实例缓存
+      `session.cache`）；工具线程池默认复用基座 `HitlAgent.SHARED_TOOL_POOL`；共享 `embeddingCache` 使用基座进程级单例、
+      `toolManager`/`ragWorker`/`skillsTools` 共享；
     - 无跨请求服务端会话状态，全量 messages 重建；审批回填走 `resolveApproval`；总结轮按普通对话；
     - 仅请求驱动期间在 `AgentActiveRunRegistry` 登记临时 ActiveRun（支持 `/interject`、`/cancel`），finally 注销。
 
@@ -51,9 +57,11 @@
 - [x] `data/AgentEventTypes.java`
   ：补充扩展事件类型常量（`action_approval_required`、`action_summary_done`、`action_run_status`、`assistant_done`、`echo_error`、`[DONE]`
   等）
-- [x] `service/AgentModelFactory.java`：按 `meta.baseUrl/apiKey + completion.model`
-  构建 `HttpOpenAiStreamAiModel`/`HttpOpenAiModelStreamApi`（子类覆写 `stream()` 修正 `OpenAiMessageHelper` 第108行缺陷）
-- [x] `service/AgentContextMapper.java`：DTO → `HitlAgentContext`（开关、限额、回收 10/512、LRU + 固定工具补偿、历史 50、审批策略）
+- [x] `service/AgentModelFactory.java`：适配基座 `HitlModelFactory`，`createFactory(req)` 按会话在 `session.cache`
+  缓存模型实例（首次 `create` 构建 `HttpOpenAiStreamAiModel`/`HttpOpenAiModelStreamApi`，子类覆写 `stream()` 修正
+  `OpenAiMessageHelper` 第108行缺陷），避免基座 `effectAiModel` 每轮重建模型
+- [x] `service/AgentContextMapper.java`：DTO → `HitlAgentContext`（开关、限额、回收 10/512、LRU + 固定工具补偿、历史 50、审批策略、
+  `modelFactory` 模型工厂）
 - [x] `service/AgentApprovalStrategy.java`：对齐前端 `autoApprovalToolTags` / `enableFullAccess` 语义的审批策略
 
 ### 2.2 运行期临时上下文
@@ -87,18 +95,24 @@
 ### 2.4 工具与提示适配
 
 - [x] `support/AgentToolContextAdapter.java`：
-    - [x] 核对 openai 工具对 `ToolCallContextHolder`
-      的键依赖（SessionRecordTools/RecycleTools/LoopEngineeringTools/TruthStoreTools/WebjsTools/AgentTools/MemoryTools/TmpFileTools）
-    - [x] 每次驱动前注入旧上下文（`HttpServletToolContextUtil.fillToolContext`、`req`、sessionRecordsMap、memoryBucket 等）
+    - [x] 核对工具对 `ToolCallContextHolder`
+      的键依赖（SessionRecordTools/LoopEngineeringTools/TruthStoreTools/WebjsTools/AgentTools/MemoryTools/TmpFileTools
+      及基座
+      RecycleTools）
+    - [x] 每次驱动前注入工具上下文（`HttpServletToolContextUtil.fillToolContext`、`req`、sessionRecordsMap、
+      `RecycleTools.setRecycleMap(recycleMap)`（基座 `CONTEXT_KEY_RECYCLE_MAP`）、memoryBucket 等）
     - [x] 驱动后采集 sessionRecordsMap 变化并发送 `echo_session_records_map`；`enableTruth` 时发 `echo_truth_sync`
       ；finally 清理线程上下文
 - [x] `support/AgentToolManagerWrapper.java`：
-    - [x] 按请求开关过滤工具（对齐旧 `filterRequestTools`：Memories/Truth/Skills/Rags/LruTools；过滤旧 RecycleTools
-      避免与基座冲突）
-    - [x] 补充基座本地工具（`i2f.ai.std.agent.hitl.tools.RecycleTools`、`DynamicToolLoaderTools(delegate)`
-      ），屏蔽旧回收工具与旧 `McpProviderTools`
+    - [x] 按请求开关过滤工具（对齐旧 `filterRequestTools`：Memories/Truth/Skills/Rags/LruTools/Recycle）
+    - [x] 本地工具统一使用基座类：优先复用 `AiToolsAutoConfiguration` 自动配置的 `DynamicToolLoaderTools`/`RecycleTools`
+      Bean
+      （由 `AgentChatService.collectLocalToolBeans()` 传入），未注册时本地补齐（旧 `McpProviderTools` 与旧同名
+      `RecycleTools`
+      已随基座提交删除，不再有屏蔽逻辑）
     - [x] 
-      固定工具集合补齐（TmpFileTools/SessionRecordTools/TruthStoreTools/MemoryTools/RecycleTools/LoopEngineeringTools/动态加载器）并供前置写入 `session.lruToolNames`
+      固定工具集合补齐（TmpFileTools/SessionRecordTools/TruthStoreTools/MemoryTools/RecycleTools/LoopEngineeringTools/DynamicToolLoaderTools）并供前置写入
+      `session.lruToolNames`
     - [x] 拦截工具特殊返回值 `FileAttachMessage` / `AsyncTaskMessage`
       ，收集附件/任务并回显 `echo_attach_files`/`echo_async_tasks`
     - [x] 工具异常统一格式由基座 `HitlToolCallExecutor` 处理（`call tool error! {class}: {msg}`）
@@ -116,9 +130,13 @@
 
 - [x] `service/AgentChatService.java`：
     - [x] 入参解密与校验（必填字段、sessionId 格式、消息上限、单条长度上限）
-    - [x] 每请求临时构建 `HitlAgent`（共享 pool/cache/toolManager/ragWorker/skillsTools）+ `HitlAgentContext`
+  - [x] 每请求临时构建 `HitlAgent` + `HitlAgentContext`（`modelFactory` 按会话解析模型；工具线程池复用基座
+    `HitlAgent.SHARED_TOOL_POOL`，不再自建 `sharedToolPool`；`embeddingCache` 使用基座共享单例；不设置 `agent.model`）
+  - [x] 注入基座自动配置的 `DynamicToolLoaderTools`/`RecycleTools` Bean（`@Autowired(required=false)`）并通过
+    `collectLocalToolBeans()` 传入工具包装器
     - [x] 全量消息转种子（`AgentMessageConverter`）+ 提示注入（`AgentPromptInjector`）
-    - [x] 创建 session 并预置 recycleMap/lruToolNames/toolPreCalledResultList；注册 ActiveRun
+  - [x] 创建 session 并预置 recycleMap/lruToolNames/toolPreCalledResultList，写入 `session.extensions`
+    （`agent.sessionId`/`agent.action`/`agent.model`/`agent.sessionRecordsMap`）；注册 ActiveRun
     - [x] 驱动分支：`toolApprovalList` 非空 → `resolveApproval`；旧 `interject` 字段 → `append`；否则 `resume`
     - [x] 驱动放共享线程池执行；记录 driverThread；finally 注销 ActiveRun、清理上下文与中断状态
     - [x] 收尾回显（sessionRecordsMap/truthSync/attachFiles/asyncTasks）与 `[DONE]`，错误兜底
@@ -178,8 +196,9 @@
 ## 4. 编译与测试
 
 - [x] 
-  编译：`C:\home\maven\apache-maven-3.6.3\bin\mvn.cmd -pl i2f-springboot/i2f-springboot-ops-starter compile -DskipTests`
-  （必要时加 `-am`）
+  编译：
+  `D:\maven\apache-maven-3.9.11\bin\mvn.cmd -o -q -pl i2f-springboot/i2f-springboot-ops-starter -am compile -DskipTests`
+  （旧命令中的 `C:\home\maven\apache-maven-3.6.3` 路径已失效；基座变更适配后已重新编译通过）
 - [x] 确认未修改基座：`git status` 检查 `i2f-ai-std`、`i2f-ai-rest-openai` 无改动
 - [ ] 单测（如模块具备测试依赖）：
     - [ ] `AgentMessageConverter` 双向转换测试
@@ -211,15 +230,21 @@
 
 ## 6. 基座改造待办（不在本次实施范围，详见 feature.md）
 
-- [ ] 每请求/每会话模型解析 SPI（ModelResolver）
-- [ ] 共享 toolPool/embeddingCache 的 Builder/注入约定
+- [x] 每请求/每会话模型解析 SPI：已提供 `HitlModelFactory` + `HitlAgentContext.modelFactory`（`4a0159e4d`，agent 已适配）
+- [x] 共享 toolPool/embeddingCache 的 Builder/注入约定：已提供 `HitlAgent.SHARED_TOOL_POOL`（`960d3a520`）与基座
+  `RagEmbeddingCache`（`b8baf8185`，ops 旧类已删除）
+- [x] 会话扩展状态字段（extensions）：已提供 `HitlAgentSession.extensions`（`extension(key,value)`）与 `transient cache`
+  （`a79bcc2a7`/`4a0159e4d`，agent 已写入扩展键并用于模型缓存）
+- [x] 统一工具类命名/归属：`McpProviderTools` 由基座 `DynamicToolLoaderTools` 替代、ops 旧 `RecycleTools`/
+  `RagEmbeddingCache`
+  已删除、`RecycleTools` 回收映射统一走 `ToolCallContextHolder`（`CONTEXT_KEY_RECYCLE_MAP`）、`AiToolsAutoConfiguration`
+  默认注册 `DynamicToolLoaderTools`/`RecycleTools` Bean（`b8baf8185`，agent 已适配）
 - [ ] `ECHO_USAGE` 事件（含 usage-only 分片处理）
 - [ ] 多模态图片加载/压缩编码 SPI
 - [ ] 系统提示注入扩展点 SPI（Truth/Memory/LoopEngineering/AgentsMarkdown/自定义）
 - [ ] 工具推荐策略 SPI（embedding + LLM 意图识别）与推荐事件
 - [ ] 工具结果后处理钩子（附件/异步任务/特殊结果）
 - [ ] 事件类型扩展与自定义事件发射公开化
-- [ ] 会话扩展状态字段（extensions）
 - [ ] 协作式取消/中断能力（session cancel token）
 - [ ] 会话持久化存储接入与不可序列化字段处理
 - [ ] 动态审批策略/标签透传
@@ -256,3 +281,15 @@
   采用多轮助手占位（定稿后新建尾部占位、结束时清理空占位），`echo_attach_files`/`echo_async_tasks` 归属最后定稿助手消息；
   运行中插话改走加密 `./interject` 并乐观登记待回显列表、失败回退本地队列；右键中断增加 `./cancel`；
   总结归档仅在非挂起/非中断时执行并归档最后定稿助手消息。模块离线编译（`-am compile -o -q`）与内联脚本语法检查通过。下一步：集成回归与验收测试。
+- 基座变更核对与适配（2026-12-18）：核对 `de74eca89..HEAD`（`b8baf8185`/`960d3a520`/`a79bcc2a7`/`4a0159e4d` 及 4 个 ops
+  mixed-url-path 提交）：
+    - `AgentModelFactory` 适配 `HitlModelFactory`（`createFactory(req)`，模型实例缓存 `session.cache`）；
+      `AgentContextMapper` 设置 `ctx.modelFactory`；
+    - `AgentChatService` 移除自有 `sharedToolPool` 改用基座 `HitlAgent.SHARED_TOOL_POOL`，`createAgent` 不再创建/设置
+      `agent.model` 与 `toolPool`；注入基座自动配置的 `DynamicToolLoaderTools`/`RecycleTools` Bean 并经
+      `collectLocalToolBeans()` 传入包装器；创建 session 后写入 `session.extensions`
+      （`agent.sessionId`/`agent.action`/`agent.model`/`agent.sessionRecordsMap`）；
+    - `AgentToolContextAdapter.begin` 注入 `RecycleTools.setRecycleMap(recycleMap)`；
+      `AgentToolManagerWrapper` 更新类/方法注释与本地工具复用说明；`AgentOpsController` 无需变更；
+    - 同步更新 `feature.md`（速览表、B-01/B-09/B-11、O-04/O-07/O-08、新增第六节基座变更核对记录）、`plan.md`
+      （3.1/3.3/5.3/5.4/6/10 与模块说明）、`todo.md`；模块离线编译通过。下一步：集成回归与验收测试。

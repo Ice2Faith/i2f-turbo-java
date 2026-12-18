@@ -5,6 +5,8 @@ import i2f.ai.rest.openai.model.HttpOpenAiStreamAiModel;
 import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChoiceChunk;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
+import i2f.ai.std.agent.hitl.factory.HitlModelFactory;
+import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.file.AiFile;
@@ -18,16 +20,21 @@ import i2f.ai.std.model.stream.data.AssistantMessageChunk;
 import i2f.ai.std.model.stream.data.ToolCallRequestChunk;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.reference.Reference;
+import i2f.springboot.ops.agent.data.AgentOperateDto;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
- * 请求级临时模型工厂
+ * 请求级模型工厂（适配基座 {@link HitlModelFactory}）
  * <p>
- * 每次 /stream 请求根据请求参数构建独立的 {@link HttpOpenAiStreamAiModel}（内部持有独立
- * {@link HttpOpenAiModelStreamApi}），请求结束即丢弃，实现多会话模型隔离。
+ * 每次 /stream 请求根据请求参数构建 {@link HitlModelFactory}，由基座 {@code HitlModelInvoker}
+ * 通过 {@code HitlAgentContext.modelFactory} 在每轮推理前解析模型；工厂首次创建
+ * {@link HttpOpenAiStreamAiModel}（内部持有独立 {@link HttpOpenAiModelStreamApi}）后缓存到
+ * {@code session.cache}（transient，不参与序列化），请求结束随会话丢弃，实现多会话模型隔离。
  * <p>
  * 说明：基座 {@link i2f.ai.rest.openai.model.OpenAiMessageHelper#toOpenAiUserMessage} 存在缺陷：
  * 追加 &lt;upload_files&gt; 时使用对象 toString 而非文本内容，且忽略非图片附件。
@@ -41,7 +48,76 @@ import java.util.function.Consumer;
  */
 public class AgentModelFactory {
 
+    /**
+     * 会话缓存中模型实例的存储键（session.cache 为 transient，不参与序列化，仅用于内存复用）
+     */
+    public static final String SESSION_CACHE_MODEL_KEY = AgentModelFactory.class.getName() + ".model";
+
     private AgentModelFactory() {
+    }
+
+    /**
+     * 构建请求级模型工厂（基座 {@link HitlModelFactory}）：按会话解析并复用模型实例
+     * <p>
+     * 基座 {@code HitlModelInvoker} 每轮推理都会调用工厂 {@code create(session)}，因此本工厂将创建的
+     * 模型实例缓存到 {@code session.cache}（不参与序列化），保证同一会话多轮推理复用同一个模型实例。
+     *
+     * @param req 本次请求参数（提供 meta.baseUrl/apiKey 与 completion.model）
+     * @return 基座模型工厂
+     */
+    public static HitlModelFactory createFactory(AgentOperateDto req) {
+        if (req == null) {
+            throw new IllegalArgumentException("request must not be null!");
+        }
+        String baseUrl = req.getMeta() == null ? null : req.getMeta().getBaseUrl();
+        String apiKey = req.getMeta() == null ? null : req.getMeta().getApiKey();
+        String model = req.getCompletion() == null ? null : req.getCompletion().getModel();
+        return createFactory(baseUrl, apiKey, model);
+    }
+
+    /**
+     * 构建模型工厂：首次创建后写入 session.cache 复用，避免每轮推理重复构建模型
+     */
+    public static HitlModelFactory createFactory(String baseUrl, String apiKey, String model) {
+        validateConfig(baseUrl, model);
+        return session -> {
+            if (session == null) {
+                throw new IllegalArgumentException("session must not be null!");
+            }
+            Map<String, Object> cache = session.getCache();
+            if (cache != null) {
+                Object cached = cache.get(SESSION_CACHE_MODEL_KEY);
+                if (cached instanceof AiModel) {
+                    return (AiModel) cached;
+                }
+            }
+            synchronized (session) {
+                cache = session.getCache();
+                if (cache == null) {
+                    cache = new ConcurrentHashMap<>();
+                    session.setCache(cache);
+                }
+                Object cached = cache.get(SESSION_CACHE_MODEL_KEY);
+                if (cached instanceof AiModel) {
+                    return (AiModel) cached;
+                }
+                HttpOpenAiStreamAiModel created = create(baseUrl, apiKey, model);
+                cache.put(SESSION_CACHE_MODEL_KEY, created);
+                return created;
+            }
+        };
+    }
+
+    /**
+     * 校验模型配置参数
+     */
+    protected static void validateConfig(String baseUrl, String model) {
+        if (baseUrl == null || baseUrl.trim().isEmpty()) {
+            throw new IllegalArgumentException("meta.baseUrl must not be blank!");
+        }
+        if (model == null || model.trim().isEmpty()) {
+            throw new IllegalArgumentException("completion.model must not be blank!");
+        }
     }
 
     /**
@@ -53,12 +129,7 @@ public class AgentModelFactory {
      * @return 独立的流式模型实例
      */
     public static HttpOpenAiStreamAiModel create(String baseUrl, String apiKey, String model) {
-        if (baseUrl == null || baseUrl.trim().isEmpty()) {
-            throw new IllegalArgumentException("meta.baseUrl must not be blank!");
-        }
-        if (model == null || model.trim().isEmpty()) {
-            throw new IllegalArgumentException("completion.model must not be blank!");
-        }
+        validateConfig(baseUrl, model);
         HttpOpenAiModelStreamApi streamApi = new HttpOpenAiModelStreamApi();
         streamApi.setBaseUrl(baseUrl.trim());
         streamApi.setApiKey(apiKey);

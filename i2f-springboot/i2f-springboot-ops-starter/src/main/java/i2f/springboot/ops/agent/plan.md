@@ -8,6 +8,10 @@
 > **架构决策（已采纳）**：**每次 `/stream` 请求临时构建一个新的 `HitlAgent` 实例**（配置本次模型 + 共享依赖），
 > 请求结束即丢弃；服务端**不跨请求保存会话状态**，历史消息由前端全量携带重建。仅在单次请求的流式驱动期间
 > 保留临时 `ActiveRun` 上下文，用于支持 `/interject`（运行中插话）与 `/cancel`（取消）。
+>
+> **基座同步（feature.md 最后一次提交 `de74eca89` 之后）**：基座已提供 `HitlAgent.SHARED_TOOL_POOL`、
+> `HitlModelFactory` + `HitlAgentContext.modelFactory`、`HitlAgentSession.extensions/cache`，并统一了
+> `RecycleTools`/`RagEmbeddingCache`/`DynamicToolLoaderTools` 等工具类；agent 侧适配已同步（详见 `feature.md` 第六节）。
 
 ---
 
@@ -30,8 +34,8 @@ i2f/springboot/ops/agent/
 │   ├── AgentChatService.java        // 核心编排：/stream -> 临时 Agent 构建 -> 种子转换 -> 驱动 -> SSE -> 清理
 │   ├── AgentActiveRunRegistry.java  // 运行期临时注册表：sessionId -> AgentActiveRun（仅驱动期间存在）
 │   ├── AgentActiveRun.java          // 一次请求的活跃运行上下文（agent/session/driverThread/writer/扩展状态）
-│   ├── AgentModelFactory.java       // 根据 meta(baseUrl/apiKey)+model 构建 HttpOpenAiStreamAiModel
-│   ├── AgentContextMapper.java      // AgentOperateDto -> HitlAgentContext（开关/限额/审批策略/回收/LRU）
+│   ├── AgentModelFactory.java       // 根据 meta(baseUrl/apiKey)+model 构建基座 HitlModelFactory（模型实例缓存 session.cache）
+│   ├── AgentContextMapper.java      // AgentOperateDto -> HitlAgentContext（开关/限额/审批策略/回收/LRU/模型工厂）
 │   └── AgentApprovalStrategy.java   // 对齐前端 autoApprovalToolTags / enableFullAccess 语义的审批策略
 ├── support/
 │   ├── AgentMessageConverter.java   // 前端消息(OpenAiMessageVo/Ai 消息) <-> HitlMessage 双向转换
@@ -108,14 +112,21 @@ resources/assets/ops/agent/
 - **不上服务端长期会话表**：不按 sessionId 持有 `HitlAgent` / `HitlAgentSession`；每次 `/stream` 请求重新构建。
 - **无跨请求服务端状态**：历史消息、`sessionRecordsMap`、`recycleMap`、`lruToolNames`、`truthContent`、`memoryBucket`、
   `webjsToolResults`、`toolApprovalList` 等全部由前端随请求携带（与旧控制器无状态语义一致）。
-- **共享重资源，避免泄漏**：临时 `HitlAgent` 必须注入共享依赖，不得让其使用默认构造新建线程池：
-    - `toolManager`（包装后的 `AgentToolManagerWrapper`）、`ragWorker`、`skillsTools`；
-    - `toolPool`（进程级共享 `ThreadPoolExecutor`，禁止每请求 `new`，否则线程池泄漏）；
-    - `embeddingCache`（共享 `RagEmbeddingCache`，用于技能/工具语义推荐）；
+- **共享重资源，避免泄漏**：临时 `HitlAgent` 必须注入共享依赖，不得让其额外新建线程池：
+    - `toolManager`（包装后的 `AgentToolManagerWrapper`）；`DynamicToolLoaderTools`/`RecycleTools` 优先复用基座
+      `AiToolsAutoConfiguration` 自动配置的 Bean（未注册时由包装器本地补齐）；
+    - `ragWorker`、`skillsTools`；
+    - `toolPool`：基座已提供进程级共享 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` 核心/`cpus*4+2` 最大/队列 512），
+      默认 `toolPool` 即指向该共享池，临时 agent **不再显式 `setToolPool`**；
+    - `embeddingCache`：保持 null 使用基座进程级共享单例（基座 `RagEmbeddingCache`，ops 旧同名类已删除），
+      用于技能/工具语义推荐；
     - `jsonSerializer`、`restTemplate`、`objectMapper`。
-- **模型按请求创建**：`AgentModelFactory.create(req.meta.baseUrl, req.meta.apiKey, req.completion.model)`
-  构建新 `HttpOpenAiStreamAiModel`（内部 `HttpOpenAiModelStreamApi`），赋给临时 `HitlAgent`。
-- **上下文按请求创建**：`AgentContextMapper.map(req)` 构建新 `HitlAgentContext`（含审批策略）。
+- **模型按会话解析**：`AgentModelFactory.createFactory(req)` 构建基座 `HitlModelFactory`，由 `AgentContextMapper`
+  设置到 `HitlAgentContext.modelFactory`；基座 `HitlModelInvoker.effectAiModel` 每轮推理调用工厂，工厂首次创建
+  `HttpOpenAiStreamAiModel` 后缓存到 `session.cache`（transient，不序列化）复用，临时 `HitlAgent` **不再设置 `agent.model`
+  **。
+- **上下文按请求创建**：`AgentContextMapper.map(req)` 构建新 `HitlAgentContext`（含审批策略、模型工厂）。
+- **会话扩展按请求写入**：创建临时 session 后通过 `session.extension` 写入请求级扩展键（见 3.3 第 6 步）。
 - 请求处理完成（含异常）即丢弃临时 agent/session，可被 GC 回收。
 
 ### 3.2 运行期临时 ActiveRun 注册表
@@ -148,8 +159,10 @@ resources/assets/ops/agent/
     - `MemoryTools.setMemoryBucket(req.getMemoryBucket())`；
     - `sessionRecordsMap = SessionRecordTools.replaceAllInContextHolder(req.getSessionRecordsMap())`（并回写 req）。
 3. **构建临时 `HitlAgent`**：
-    - `AgentModelFactory`（本次 model） + `AgentContextMapper`（开关/限额/审批策略/回收/LRU，`maxLruToolsCount` 需加固定工具数）；
-    - 注入共享 `toolManager(wrapper)/ragWorker/skillsTools/toolPool/embeddingCache`。
+    - `AgentContextMapper`（开关/限额/审批策略/回收/LRU，`maxLruToolsCount` 需加固定工具数，并设置 `modelFactory`）；
+    - `AgentModelFactory.createFactory(req)` 提供模型工厂（模型实例缓存于 `session.cache`）；
+    - 注入共享 `toolManager(wrapper)/ragWorker/skillsTools`；`toolPool` 使用基座默认 `SHARED_TOOL_POOL`，
+      `embeddingCache` 保持 null 使用基座共享单例；不设置 `agent.model`。
 4. **全量消息 → 种子 `HitlMessage`**（`AgentMessageConverter`）：
     - 逐条转换 `completion.messages` 中标准消息（user/system/assistant/tool）；忽略 `echo_*`/`request_tool` 等展示项；
     - user 附件走旧逻辑：`enableVisionImage` 时图片压缩 + base64 data-url → `UserMessage.files` + `<upload_files>` 文本；
@@ -170,12 +183,16 @@ resources/assets/ops/agent/
 6. **创建 session 并预置状态**：
     - `HitlRequest seedReq = new HitlRequest(); seedReq.setMessageList(seedMessages);`
     - `HitlAgentSession session = agent.createSession(seedReq, ctx);`
+   - 写入 `session.extensions` 请求级扩展键：`agent.sessionId`（会话标识）、`agent.action`（前端动作）、
+     `agent.model`（模型名）、`agent.sessionRecordsMap`（与工具上下文中 sessionRecordsMap 共享同一实例）；
+     不写入 apiKey 等敏感信息；
     - 设置 `session.recycleMap`（过滤 null 的并发 Map，来自 `req.recycleMap`）；
     - 设置 `session.lruToolNames`：请求 `lruToolNames` 去重 + 固定工具名前置（见 5.4 / feature B-09）；
     - `webjsToolResults` → `session.toolPreCalledResultList`（`HitlToolPreCalledResult{id=tool_call_id, content}`）；
     - 预置插话（若 `req.interject` 存在且 `action != "summary-history"`）：作为 pending 消息由 `append` 入队。
 7. **注册 ActiveRun 并驱动**（在独立线程池执行，事件经 `AgentEventBridge` 写 SSE）：
-    - 驱动线程内重新注入旧工具上下文（`req`、`sessionRecordsMap`、`memoryBucket`、HTTP 头/参数等）；
+    - 驱动线程内重新注入工具上下文（`req`、`sessionRecordsMap`、`RecycleTools.setRecycleMap(recycleMap)`、`memoryBucket`
+      、HTTP 头/参数等）；
     - 分支：
         - **审批回填**（`req.toolApprovalList`
           非空）：构造 `List<HitlToolCallApproval>`（`tool_call_id→id`、`reject`、`rejectReason`），
@@ -322,17 +339,18 @@ resources/assets/ops/agent/
 
 ### 5.3 工具上下文适配（复用旧工具的关键）
 
-旧 openai
-工具（`SessionRecordTools`、`RecycleTools`、`LoopEngineeringTools`、`TruthStoreTools`、`MemoryTools`、`WebjsTools`、`TmpFileTools`
-等）
-依赖 `ToolCallContextHolder` 中的旧键和 `HttpServletToolContextUtil`。基座 `HitlAgent.prefillToolCallContextHolder`
-只注入 `request/ctx/modelReq/session` 四个键。
+旧 openai 工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTools`、`MemoryTools`、`WebjsTools`、`TmpFileTools`
+等，以及基座 `RecycleTools`）依赖 `ToolCallContextHolder` 中的旧键和 `HttpServletToolContextUtil`。基座
+`HitlAgent.prefillToolCallContextHolder` 只注入 `request/ctx/modelReq/session` 四个键。
 
-适配层在每次 `/stream` 请求驱动前（驱动线程内、调用 `agent.resume/append/resolveApproval` 之前）注入旧上下文：
+适配层在每次 `/stream` 请求驱动前（驱动线程内、调用 `agent.resume/append/resolveApproval` 之前）注入工具上下文：
 
 - `HttpServletToolContextUtil.fillToolContext(currentRequest)`；
 - `ToolCallContextHolder.put("req", 当前 AgentOperateDto)`（`OpenAiOperateDto` 父类可满足旧工具读取）；
 - `SessionRecordTools.replaceAllInContextHolder(sessionRecordsMap)` 及 `SessionRecordTools.TOOL_CONTEXT_KEY`；
+- `RecycleTools.setRecycleMap(recycleMap)`：基座 `RecycleTools.CONTEXT_KEY_RECYCLE_MAP` 上下文键，传入与
+  `session.recycleMap` 相同的 Map 实例（基座 `HitlHistoryCompactor.recycleHistory` 回收时也会写入该上下文键，
+  基座 `RecycleTools.ref_content` 从此读取）；
 - `MemoryTools.setMemoryBucket(req.getMemoryBucket())`；
 - `recycleMap`/`lruToolNames`/`webjsToolResults` 同步到 session；
 - `/interject` 的 `appendMessage` 在请求线程执行，需保证该线程上下文同步（或仅入队，由驱动线程安全边界消费；drainPendingMessages
@@ -350,18 +368,19 @@ resources/assets/ops/agent/
 ### 5.4 工具过滤与固定工具
 
 - 复用旧控制器 `filterRequestTools`
-  语义：按 `enableTools/enableMemories/enableTruth/enableSkills/enableRags/enableLruTools` 过滤绑定类。
+  语义：按 `enableTools/enableMemories/enableTruth/enableSkills/enableRags/enableLruTools/enableRecycle*` 过滤绑定类。
 - `AgentToolManagerWrapper implements ToolManager` 包装注入的 `ToolManager`：
     - `listTools()` 基于当前请求开关过滤（依据工具的 `ToolRawDefinition.bindClass`
-      等原始定义）；包装层通过线程上下文（`ToolCallContextHolder` 中的 `req`）获取当前请求；
+      等原始定义）；包装层构造时绑定当前请求；
     - `callTool()` 委托原始 `ToolManager`，并拦截 `FileAttachMessage` / `AsyncTaskMessage` 等特殊结果：
       收集到 ActiveRun 扩展状态，返回其 `content` 文本；
-    - 旧 `RecycleTools`（openai 包）与基座 `RecycleTools` 重名/冲突处理：过滤掉旧 RecycleTools 绑定类工具，使用基座回收能力（记录
-      feature.md）。
-- 固定工具集合（旧逻辑不被 LRU 裁剪）：`McpProviderTools.toolNames()`、`SessionRecordTools.toolNames()`、
+    - 本地工具按基座最新统一类构建：`DynamicToolLoaderTools`（替代旧 `McpProviderTools`）与基座 `RecycleTools`
+      （ops 旧同名 `RecycleTools` 已删除）；`AgentChatService` 通过 `@Autowired(required=false)` 注入
+      `AiToolsAutoConfiguration` 默认注册的两个 Bean 并传给包装器复用，未注册时由包装器本地补齐同名工具实例。
+- 固定工具集合（旧逻辑不被 LRU 裁剪）：`DynamicToolLoaderTools.toolNames()`、`SessionRecordTools.toolNames()`、
   `hasAttachFiles` 时 `TmpFileTools.toolNames()`、`enableTruth` 时 `TruthStoreTools.toolNames()`、`enableMemories`
   时 `MemoryTools.toolNames()`、
-  `RecycleTools.toolNames()`（基座同名）、`enableLoopEngineering` 时 `LoopEngineeringTools.toolNames()`；
+  `RecycleTools.toolNames()`（基座类）、`enableLoopEngineering` 时 `LoopEngineeringTools.toolNames()`；
     - 绕过方案：请求驱动前把固定工具名前置写入 `session.lruToolNames`，并把 `ctx.maxLruToolsCount`
       设为 `前端 lruToolMaxSize + 固定工具数`（见 feature B-09）。
 
@@ -369,27 +388,28 @@ resources/assets/ops/agent/
 
 ## 6. 配置映射（AgentOperateDto / OpenAiOperateDto → HitlAgentContext）
 
-| 前端字段                                                                                                                                                              | HitlAgentContext                                                                                  | 说明                   |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------|----------------------|
-| `enableTools`                                                                                                                                                     | `enableTools`                                                                                     | 工具总开关                |
-| `enableSkills`                                                                                                                                                    | `enableSkills`；`enableSkillRecommend`                                                             | 技能开关                 |
-| `enableRags`                                                                                                                                                      | `enableRags`；`enablePositiveRag`(false)                                                           | RAG 开关               |
-| `enableLruTools`                                                                                                                                                  | `enableLruTools`                                                                                  | LRU                  |
-| `lruToolMaxSize`                                                                                                                                                  | `maxLruToolsCount`（+ 固定工具数）                                                                       | 默认 20                |
-| `enableToolRecommendByIntentRecognize`                                                                                                                            | `enableLruToolRecommend`（降级 embedding 推荐；意图识别见 feature B-05）                                      | 推荐策略                 |
-| `enableEchoRequestPayload`                                                                                                                                        | `enableEchoRequestPayload`                                                                        | 请求载荷回显               |
-| `enableMergedSystemMsg`                                                                                                                                           | `enableMergeTopSystemMessage`                                                                     | 合并置顶 system          |
-| `enableRecycleToolMessage` + LastKeepCount/MinLength                                                                                                              | `enableRecycleToolMessage` / `recycleToolMessageLastKeepCount` / `recycleToolMessageMinLength`    | 默认 20/512            |
-| `enableRecycleToolArgument` + LastKeepCount/MinLength                                                                                                             | `enableRecycleToolArgument` / `recycleToolArgumentLastKeepCount` / `recycleToolArgumentMinLength` | 默认 15/512（旧表单）       |
-| `enableFullAccess`                                                                                                                                                | `AgentApprovalStrategy`（全免）                                                                       | 全部免审批                |
-| `autoApprovalToolTags`（扩展字段）                                                                                                                                      | 审批策略 `AgentApprovalStrategy`                                                                      | 前端自动审批标签             |
-| `action`                                                                                                                                                          | `action == "summary-history"` 仅控制忽略插话                                                             | 不映射基座 summary action |
-| `completion.model` / `meta.baseUrl` / `meta.apiKey`                                                                                                               | 请求级临时 `HttpOpenAiStreamAiModel`                                                                   | 每请求新建                |
-| `webjsToolResults`                                                                                                                                                | `session.toolPreCalledResultList`                                                                 | 预执行结果                |
-| `recycleMap`                                                                                                                                                      | `session.recycleMap`                                                                              | 回收映射同步               |
-| `lruToolNames`                                                                                                                                                    | `session.lruToolNames`                                                                            | 同步（前置固定工具）           |
-| `toolApprovalList`                                                                                                                                                | `resolveApproval(session, approvals)`                                                             | 审批回填                 |
-| `sessionRecordsMap` / `memoryBucket` / `truthContent` / `enableTruth` / `enableMemories` / `enableLoopEngineering` / `enableAgentsMarkdown` / `enableVisionImage` | 请求级扩展状态 + 提示注入 + 工具上下文                                                                            | 见 feature.md 第 2 节   |
+| 前端字段                                                                                                                                                              | HitlAgentContext                                                                                     | 说明                   |
+|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------|----------------------|
+| `enableTools`                                                                                                                                                     | `enableTools`                                                                                        | 工具总开关                |
+| `enableSkills`                                                                                                                                                    | `enableSkills`；`enableSkillRecommend`                                                                | 技能开关                 |
+| `enableRags`                                                                                                                                                      | `enableRags`；`enablePositiveRag`(false)                                                              | RAG 开关               |
+| `enableLruTools`                                                                                                                                                  | `enableLruTools`                                                                                     | LRU                  |
+| `lruToolMaxSize`                                                                                                                                                  | `maxLruToolsCount`（+ 固定工具数）                                                                          | 默认 20                |
+| `enableToolRecommendByIntentRecognize`                                                                                                                            | `enableLruToolRecommend`（降级 embedding 推荐；意图识别见 feature B-05）                                         | 推荐策略                 |
+| `enableEchoRequestPayload`                                                                                                                                        | `enableEchoRequestPayload`                                                                           | 请求载荷回显               |
+| `enableMergedSystemMsg`                                                                                                                                           | `enableMergeTopSystemMessage`                                                                        | 合并置顶 system          |
+| `enableRecycleToolMessage` + LastKeepCount/MinLength                                                                                                              | `enableRecycleToolMessage` / `recycleToolMessageLastKeepCount` / `recycleToolMessageMinLength`       | 默认 20/512            |
+| `enableRecycleToolArgument` + LastKeepCount/MinLength                                                                                                             | `enableRecycleToolArgument` / `recycleToolArgumentLastKeepCount` / `recycleToolArgumentMinLength`    | 默认 15/512（旧表单）       |
+| `enableFullAccess`                                                                                                                                                | `AgentApprovalStrategy`（全免）                                                                          | 全部免审批                |
+| `autoApprovalToolTags`（扩展字段）                                                                                                                                      | 审批策略 `AgentApprovalStrategy`                                                                         | 前端自动审批标签             |
+| `action`                                                                                                                                                          | `action == "summary-history"` 仅控制忽略插话                                                                | 不映射基座 summary action |
+| `completion.model` / `meta.baseUrl` / `meta.apiKey`                                                                                                               | `HitlAgentContext.modelFactory`（`AgentModelFactory.createFactory(req)`，模型实例缓存 `session.cache`）       | 每请求构建工厂、按会话缓存模型实例    |
+| （请求级扩展信息）                                                                                                                                                         | `session.extensions`（`agent.sessionId` / `agent.action` / `agent.model` / `agent.sessionRecordsMap`） | 创建会话后写入，不写 apiKey    |
+| `webjsToolResults`                                                                                                                                                | `session.toolPreCalledResultList`                                                                    | 预执行结果                |
+| `recycleMap`                                                                                                                                                      | `session.recycleMap`                                                                                 | 回收映射同步               |
+| `lruToolNames`                                                                                                                                                    | `session.lruToolNames`                                                                               | 同步（前置固定工具）           |
+| `toolApprovalList`                                                                                                                                                | `resolveApproval(session, approvals)`                                                                | 审批回填                 |
+| `sessionRecordsMap` / `memoryBucket` / `truthContent` / `enableTruth` / `enableMemories` / `enableLoopEngineering` / `enableAgentsMarkdown` / `enableVisionImage` | 请求级扩展状态 + 提示注入 + 工具上下文                                                                               | 见 feature.md 第 2 节   |
 
 默认值：`maxHistoryCount` 基座默认 30，前端本地截断 50；适配层将 `maxHistoryCount` 设为 50（与前端一致），
 `enableTruncateHistory=true`，`enableSummaryHistory=false`（总结由前端动作驱动，避免与前端归档冲突）。
@@ -482,8 +502,9 @@ resources/assets/ops/agent/
 
 - **不改基座约束**：所有基座缺口必须在适配层绕过，并在 `feature.md`
   记录原生改造方案；不得修改 `i2f-ai-std` / `i2f-ai-rest-openai`。
-- **线程池泄漏风险**：`HitlAgent` 默认字段会 `createPool` 新建线程池；每请求临时实例**必须**注入共享 `toolPool`（以及
-  embeddingCache），不得使用默认构造池。
+- **线程池泄漏风险**：基座 `HitlAgent` 默认 `toolPool` 已指向进程级共享 `HitlAgent.SHARED_TOOL_POOL`（不再每请求新建，
+  `AgentChatService` 也不再自建工具线程池）；临时实例只保留自有驱动线程池 `driverPool`（Spring 销毁时关闭），
+  `embeddingCache` 保持 null 使用基座共享单例；若未来新增共享线程池，仍需统一生命周期管理。
 - **旧工具对 `ToolCallContextHolder` 的隐性依赖**：实现前逐类检索键使用，驱动前注入、finally 清理，避免线程复用污染或 NPE。
 - **多轮流式的前端复杂度**：明确“轮次定稿（`assistant_done`）/新建占位”的时序，避免重复或丢失消息；`[DONE]` 仅作收尾。
 - **临时 ActiveRun 并发安全**：注册/注销用 `ConcurrentHashMap` + 同一实例校验；`/interject` 仅运行中受理；`/stream` 同

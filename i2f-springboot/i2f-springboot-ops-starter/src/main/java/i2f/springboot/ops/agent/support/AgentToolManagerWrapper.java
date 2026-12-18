@@ -27,9 +27,10 @@ import java.util.*;
  * <p>
  * 每个 /stream 请求临时创建一个实例，在共享的 Spring {@link ToolManager}（通常是
  * {@code ContextMcpToolGatewayManager}，工具名带 provider 前缀）之外，补齐基座所需的
- * 本地工具（{@link RecycleTools}、{@link DynamicToolLoaderTools}），并完成以下适配：
+ * 本地工具（{@link RecycleTools}、{@link DynamicToolLoaderTools}：优先复用基座
+ * {@code AiToolsAutoConfiguration} 自动配置的 Bean，未提供时本地补齐），并完成以下适配：
  * <ul>
- *     <li>按请求开关过滤工具（对齐旧 {@code filterRequestTools}：Memories/Truth/Skills/Rags/LruTools），
+ *     <li>按请求开关过滤工具（对齐旧 {@code filterRequestTools}：Memories/Truth/Skills/Rags/LruTools/Recycle），
  *     <li>本地工具调用通过 {@link ToolRawHelper#invokeTool} 执行</li>
  *     <li>拦截工具特殊返回值：{@link TmpFileTools.FileAttachMessage}、{@link AsyncTaskMessage}，
  *     收集到 {@link AgentActiveRun} 并返回其 content 作为工具结果</li>
@@ -77,8 +78,8 @@ public class AgentToolManagerWrapper implements ToolManager {
     /**
      * @param delegate       共享的 Spring 工具管理器（可为空，为空时仅暴露本地工具）
      * @param req            本次请求参数（非空）
-     * @param localToolBeans 额外的本地工具 bean（可为空；基座 RecycleTools / DynamicToolLoaderTools
-     *                       未显式提供时会自动补齐）
+     * @param localToolBeans 基座自动配置提供的本地工具 bean（可为空；未提供
+     *                       {@link RecycleTools} / {@link DynamicToolLoaderTools} 时自动本地补齐）
      */
     public AgentToolManagerWrapper(ToolManager delegate, AgentOperateDto req, Collection<Object> localToolBeans) {
         if (req == null) {
@@ -107,15 +108,16 @@ public class AgentToolManagerWrapper implements ToolManager {
             }
         }
 
-        // 基座 DynamicToolLoaderTools 不是 Spring bean：默认委托 delegate（保留 MCP provider 网关能力），
-        // delegate 为空时委托自身，仅能列出本地工具
+        // 基座自动配置可能未注册 DynamicToolLoaderTools Bean（如关闭开关）：本地补齐，
+        // 默认委托 delegate（保留 MCP provider 网关能力），delegate 为空时委托自身，仅能列出本地工具
         if (!hasBaseDynamicLoader) {
             ToolManager loaderDelegate = delegate != null ? delegate : this;
             DynamicToolLoaderTools dynamicToolLoaderTools = new DynamicToolLoaderTools(loaderDelegate);
             Map<String, ToolRawDefinition> parsed = ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, dynamicToolLoaderTools);
             localMap.putAll(parsed);
         }
-        // 基座 RecycleTools 不是 Spring bean：作为本地工具注入，读取 session.recycleMap
+        // 基座自动配置可能未注册 RecycleTools Bean（如关闭开关）：本地补齐，读取
+        // ToolCallContextHolder 中的回收映射（基座历史回收时会写入）
         if (!hasBaseRecycle) {
             RecycleTools recycleTools = new RecycleTools();
             Map<String, ToolRawDefinition> parsed = ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, recycleTools);
@@ -278,7 +280,7 @@ public class AgentToolManagerWrapper implements ToolManager {
     /**
      * 计算固定工具集合：基于实际暴露的工具名，用 contains 匹配以兼容 delegate 的 provider 前缀
      * <p>
-     * 判定顺序与旧控制器保持一致：McpProvider（基座 DynamicToolLoaderTools）/SessionRecord 无条件；
+     * 判定顺序与旧控制器保持一致：DynamicToolLoaderTools（对应旧 McpProvider）/SessionRecord 无条件；
      * 其余按请求开关决定是否加入对应工具类的全部工具名。
      */
     public static LinkedHashSet<String> collectFixedToolNames(AgentOperateDto req,

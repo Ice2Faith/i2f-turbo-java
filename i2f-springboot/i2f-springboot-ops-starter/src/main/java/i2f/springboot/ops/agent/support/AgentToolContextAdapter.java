@@ -2,6 +2,7 @@ package i2f.springboot.ops.agent.support;
 
 import i2f.ai.rest.openai.model.data.OpenAiSystemMessage;
 import i2f.ai.rest.openai.model.data.OpenAiUserMessage;
+import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
@@ -20,13 +21,14 @@ import java.util.Map;
 /**
  * 工具运行上下文适配器
  * <p>
- * 负责在驱动线程内为旧工具补齐请求级上下文（{@code req}、{@code sessionRecordsMap}、
- * {@code memoryBucket}、HTTP 头/参数等），并在驱动收尾阶段补发旧协议事件
+ * 负责在驱动线程内为工具补齐请求级上下文（{@code req}、{@code sessionRecordsMap}、
+ * {@code recycleMap}（基座 {@link RecycleTools#CONTEXT_KEY_RECYCLE_MAP}）、{@code memoryBucket}、
+ * HTTP 头/参数等），并在驱动收尾阶段补发旧协议事件
  * （{@code echo_truth_sync}、{@code echo_session_records_map}、{@code echo_recycle_map}、
  * {@code echo_attach_files}、{@code echo_async_tasks}）。
  * <p>
  * 上下文在驱动线程调用 {@link #begin(AgentActiveRun)} 注入，基座在工具执行前通过
- * {@code ToolCallContextHolder.copyOf()} 采集全部键并传播到工具线程，因此旧工具键可在
+ * {@code ToolCallContextHolder.copyOf()} 采集全部键并传播到工具线程，因此工具键可在
  * 工具线程内生效；驱动结束后统一 {@link #clear()} 清理，防止线程复用串扰。
  *
  * @author Ice2Faith
@@ -36,7 +38,7 @@ import java.util.Map;
 public class AgentToolContextAdapter {
 
     /**
-     * 旧工具约定：从 ToolCallContextHolder 获取当前请求参数（TruthStoreTools/旧 RecycleTools 依赖）
+     * 旧工具约定：从 ToolCallContextHolder 获取当前请求参数（TruthStoreTools 等依赖）
      */
     public static final String TOOL_CONTEXT_KEY_REQ = "req";
 
@@ -55,11 +57,15 @@ public class AgentToolContextAdapter {
     }
 
     /**
-     * 在驱动线程内注入旧工具所需的请求级上下文
+     * 在驱动线程内注入工具所需的请求级上下文
      * <p>
      * 必须在调用基座驱动的线程上执行（与基座 prefill 相同线程），基座采集上下文快照时会包含这些键。
      * 注意：ToolCallContextHolder 不共享实例引用，因此 sessionRecordsMap 与 recycleMap 必须传入
      * 与 ActiveRun / Session 相同的 Map 实例。
+     * <p>
+     * {@link RecycleTools} 的 ref_content 从 {@code ToolCallContextHolder} 读取回收映射
+     * （{@link RecycleTools#CONTEXT_KEY_RECYCLE_MAP}），基座历史回收时会写入同一上下文键，
+     * 此处注入与 session.recycleMap 相同的实例以保持双向同步。
      */
     public static void begin(AgentActiveRun run) {
         if (run == null) {
@@ -69,6 +75,7 @@ public class AgentToolContextAdapter {
         HttpServletToolContextUtil.fillToolContext(run.getHttpRequest());
         ToolCallContextHolder.put(TOOL_CONTEXT_KEY_REQ, req);
         ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, run.getSessionRecordsMap());
+        RecycleTools.setRecycleMap(run.getRecycleMap());
         if (req != null) {
             MemoryTools.setMemoryBucket(req.getMemoryBucket());
         }
