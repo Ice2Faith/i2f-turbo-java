@@ -22,8 +22,8 @@ import java.util.function.Consumer;
  * 承载单次会话的全量历史消息、工具快照、控制面引用、运行状态、
  * 运行态计数/审批/预执行/回收/结构化结果、待投递队列、单飞控制与事件消费者接线。
  * <p>
- * 除运行时接线字段（running / mutex / eventConsumers / pendingMessageActionMap）外，
- * 其余状态均为 POJO、List、Map 通用结构，便于后续序列化实现状态外置持久化。
+ * 除运行时接线字段（runtimeContext / running / mutex / eventConsumers / pendingMessageActionMap）外，
+ * 其余状态均为 POJO、List、Map 通用结构，便于序列化实现状态外置持久化。
  *
  * @author Ice2Faith
  * @date 2026/12/7 10:01
@@ -81,7 +81,7 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
     protected List<HitlMessage> pendingMessageList;
 
     // ///////////////////////////////////////////////
-    // 运行态（原 HitlAgentContext 迁入）
+    // 运行态
 
     /**
      * 当前推理次数

@@ -7,7 +7,7 @@ package i2f.ai.std.agent.hitl.event;
  * <ul>
  *     <li>回显类：{@code echo_} 前缀</li>
  *     <li>控制类：{@code action_} 前缀</li>
- *     <li>既有 ops 协议已使用的事件值原样保留，但本模块不依赖 ops 任何类型</li>
+ *     <li>事件值命名与 ops 协议兼容，但本模块不依赖 ops 任何类型</li>
  * </ul>
  *
  * @author Ice2Faith
@@ -100,7 +100,7 @@ public interface HitlAgentEventType {
     String ECHO_ERROR = "echo_error";
 
     /**
-     * 预留：消耗统计，当前 AiModel / AssistantMessage 无 usage 字段，暂不发射
+     * 消耗统计（预留，基座当前不发射）：usage 数据由 AssistantMessage / AssistantMessageChunk 的 usage 字段携带
      */
     String ECHO_USAGE = "echo_usage";
 

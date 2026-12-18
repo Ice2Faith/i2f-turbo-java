@@ -13,7 +13,7 @@ import java.util.List;
 /**
  * @author Ice2Faith
  * @date 2026/12/7 10:19
- * @desc
+ * @desc 一轮输入请求（消息列表 / action）
  */
 @Data
 @NoArgsConstructor

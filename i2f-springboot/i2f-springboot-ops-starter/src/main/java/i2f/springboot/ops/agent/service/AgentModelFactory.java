@@ -28,16 +28,14 @@ import java.util.function.Consumer;
  * 请求级模型构建工具（适配基座 {@code HitlRuntimeContext} 模型注入）
  * <p>
  * 每次 /stream 请求根据请求参数构建 {@link HttpOpenAiStreamAiModel}（内部持有独立
- * {@link HttpOpenAiModelStreamApi}），并注入会话级运行期上下文
- * （{@code DelegatingHitlRuntimeContext.withModel(...)}），由基座 {@code HitlModelInvoker}
- * 每轮推理通过 {@code HitlRuntimeContext.model()} 获取；请求结束随会话丢弃，
+ * {@link HttpOpenAiModelStreamApi}），由 {@link AgentChatService} 通过会话级运行期上下文
+ * （{@code DelegatingHitlRuntimeContext.withModel(...)}）注入，基座 {@code HitlModelInvoker}
+ * 每轮推理通过 {@code agent.resolveRuntime(session).model()} 获取；请求结束随会话丢弃，
  * 实现多会话模型隔离。
  * <p>
- * 说明：基座 {@link i2f.ai.rest.openai.model.OpenAiMessageHelper#toOpenAiUserMessage} 存在缺陷：
- * 追加 &lt;upload_files&gt; 时使用对象 toString 而非文本内容，且忽略非图片附件。
- * 为保证不修改基座，本工具通过子类覆写 {@code stream} 使用修正后的消息转换：
- * 文本已由 {@code AgentMessageConverter} 按旧控制器协议拼接好 &lt;upload_files&gt; 清单，
- * 图片附件以 data-url 存放在 {@code UserMessage.files} 中，此处直接组装图文内容项。
+ * 消息转换由子类覆写 {@code stream} 自行完成：文本已由 {@code AgentMessageConverter}
+ * 拼好 &lt;upload_files&gt; 清单，图片附件以 data-url 存放在 {@code UserMessage.files} 中，
+ * 此处直接组装图文内容项，不依赖基座 {@link i2f.ai.rest.openai.model.OpenAiMessageHelper} 的用户消息转换。
  *
  * @author Ice2Faith
  * @date 2026/12/16
@@ -210,7 +208,7 @@ public class AgentModelFactory {
     }
 
     /**
-     * 基座消息列表转换为 OpenAI 请求消息列表（修正版）
+     * 基座消息列表转换为 OpenAI 请求消息列表
      */
     protected static List<OpenAiMessage> toOpenAiMessages(List<AiMessage> messageList) {
         List<OpenAiMessage> ret = new ArrayList<>();
@@ -230,7 +228,7 @@ public class AgentModelFactory {
     }
 
     /**
-     * 单条基座消息转换为 OpenAI 消息（修正 OpenAiMessageHelper 缺陷）
+     * 单条基座消息转换为 OpenAI 消息
      */
     protected static OpenAiMessage toOpenAiMessage(AiMessage item) {
         if (item instanceof UserMessage) {

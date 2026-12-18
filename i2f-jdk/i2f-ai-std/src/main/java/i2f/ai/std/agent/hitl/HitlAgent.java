@@ -36,11 +36,12 @@ import java.util.function.Consumer;
 /**
  * HitlAgent 通用 Agent 底座（无状态引擎 / 对外门面）
  * <p>
- * 三层模型：
+ * 三层模型与运行期依赖上下文：
  * <ul>
  *     <li>{@link HitlAgentContext} 控制面：配置 / 开关 / 策略 / 限额阈值（会话创建时注入）</li>
  *     <li>{@link HitlAgentSession} 单 Session 数据面：历史消息、运行态、待投递队列、事件消费</li>
  *     <li>{@link HitlAgent} 引擎：统一追加驱动、单飞锁、ReAct 循环与协作组件编排</li>
+ *     <li>{@link HitlRuntimeContext} 运行期依赖上下文：模型、工具管理器、RAG、技能、JSON 序列化、工具线程池与 embedding 缓存</li>
  * </ul>
  * 公开入口：{@link #createSession}、{@link #append}、{@link #appendMessage}、{@link #resume}、{@link #resolveApproval}、{@link #complete}。
  * 所有输入统一经待投递队列在安全边界投递，驱动循环只由单飞持有者执行。
@@ -58,7 +59,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
     /**
      * Agent 默认运行期依赖上下文；Session 未指定运行时上下文时使用。
-     * 可通过 setRuntimeContext 注入 Spring 默认实现 Bean，或在创建 Session 后用委托包装器覆盖部分能力。
+     * 可替换为容器解析实现（如 ContextHitlRuntimeContext）或自定义实现，
+     * 并在 Session 级通过 DelegatingHitlRuntimeContext 覆盖部分能力。
      */
     protected HitlRuntimeContext runtimeContext = new DefaultHitlRuntimeContext();
 
@@ -72,7 +74,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     }
 
     /**
-     * 解析会话生效的运行期上下文：Session 指定了运行时上下文则优先使用 Session 的，否则使用 Agent 自身的
+     * 解析会话生效的运行期上下文：Session 指定了运行时上下文则优先使用 Session 的，否则使用 Agent 自身的；
+     * Agent 自身的运行时上下文为 null 时同步双检懒创建 DefaultHitlRuntimeContext
      */
     public HitlRuntimeContext resolveRuntime(HitlAgentSession session) {
         if (session != null && session.getRuntimeContext() != null) {
@@ -257,7 +260,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 一次性阻塞调用：createSession + append
      * <p>
-     * 用于后端自动化调用与后续 AiService 代理迁移；若会话暂停在 approval / summary_done，同样会同步返回该暂停状态。
+     * 用于后端自动化调用（如 AiService 代理）；若会话暂停在 approval / summary_done，同样会同步返回该暂停状态。
      * 请求中无有效消息时不触发推理：仅初始化会话，并在 request.action 非空时写入 session.activeAction。
      *
      * @param request 请求消息，可为 null

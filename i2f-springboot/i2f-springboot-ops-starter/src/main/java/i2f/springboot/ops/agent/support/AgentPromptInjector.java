@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * 请求种子消息的系统提示词注入器
  * <p>
- * 对齐旧 OpenAiOpsController 在推理前的系统提示词注入顺序与条件：
+ * 推理前的系统提示词注入顺序与条件：
  * <ol>
  *     <li>SessionRecord 指南（不受 needInject 控制）→ {@code echo_system_inject}</li>
  *     <li>Truth 关键事实内容（不受 needInject 控制，补 {@code # 关键事实} 前缀）→ {@code echo_truth_content}</li>
@@ -36,7 +36,7 @@ import java.util.List;
 public class AgentPromptInjector {
 
     /**
-     * Truth 关键事实内容固定前缀（与旧控制器保持一致）
+     * Truth 关键事实内容固定前缀
      */
     public static final String TRUTH_CONTENT_PREFIX = "# 关键事实\n\n";
 

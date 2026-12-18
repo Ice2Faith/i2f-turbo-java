@@ -11,12 +11,12 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /**
  * SSE 安全写出器
  * <p>
- * 统一封装旧协议的响应信封：
+ * 统一封装 SSE 响应信封：
  * <ul>
  *     <li>数据事件：{@code OpsSecureReturn.success(data)} 且附带 {@code attrs.type}</li>
  *     <li>加密模式：payload 经 {@link OpsSecureTransfer#success(Object)} 加密</li>
  *     <li>明文模式：直接使用 {@link OpsSecureReturn#success(Object)}</li>
- *     <li>结束标记：统一按加密开关输出（修正旧实现 [DONE] 始终明文的问题）</li>
+ *     <li>结束标记：[DONE] 统一按加密开关输出</li>
  *     <li>错误信封：code=500，无 type 属性</li>
  * </ul>
  * 所有写操作串行化，避免多线程并发写 SseEmitter 导致交错。
@@ -59,7 +59,7 @@ public class SseSecureWriter {
     }
 
     /**
-     * 发送对象事件：先序列化为 JSON 字符串，再按旧协议包装为 data 字符串发送
+     * 发送对象事件：先序列化为 JSON 字符串，再包装为 data 字符串发送
      *
      * @param obj  事件对象
      * @param type 事件类型（写入 attrs.type，可为空）

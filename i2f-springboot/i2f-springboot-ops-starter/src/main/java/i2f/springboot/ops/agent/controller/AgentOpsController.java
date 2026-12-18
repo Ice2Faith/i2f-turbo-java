@@ -48,12 +48,13 @@ import java.util.concurrent.TimeUnit;
 /**
  * Agent Ops 控制器
  * <p>
- * 复刻旧 {@code OpenAiOpsController} 的端点与加密链路，底层改为每请求临时构建
- * {@code HitlAgent} + {@code HttpOpenAiStreamAiModel}（由 {@link AgentChatService} 编排）。
+ * 提供 Agent 模块的页面、模型、临时文件、工具标签、异步任务、SSE 对话与插话/取消端点，
+ * 遵守 ops 加密链路；底层由 {@link AgentChatService} 按每次请求编排 {@code HitlAgent} +
+ * {@code HttpOpenAiStreamAiModel} 驱动。
  * <p>
  * 安全说明：
  * <ul>
- *     <li>上传文件校验摘要由旧 MD5 升级为 SHA-256（字段名 {@code md5} 保留兼容旧前端协议）</li>
+ *     <li>上传文件摘要校验算法为 SHA-256，字段名 {@code md5} 与前端协议保持一致</li>
  *     <li>所有文件流、输入流均使用 try-with-resources 释放</li>
  *     <li>暴露地址/文件地址在使用前做基础合法性校验</li>
  * </ul>
@@ -72,12 +73,12 @@ import java.util.concurrent.TimeUnit;
 public class AgentOpsController implements IOpsProvider {
 
     /**
-     * SSE 超时时间（分钟，与旧控制器一致）
+     * SSE 超时时间（分钟）
      */
     public static final long SSE_TIMEOUT_MINUTES = 5;
 
     /**
-     * 上传校验摘要算法（安全算法，替代旧 MD5）
+     * 上传校验摘要算法（SHA-256）
      */
     public static final String UPLOAD_DIGEST_ALGORITHM = "SHA-256";
 
@@ -218,7 +219,7 @@ public class AgentOpsController implements IOpsProvider {
             File tmpFile = File.createTempFile("upload-" + UUID.randomUUID().toString().replace("-", ""), ".tmp");
             try {
                 String calcDigest = copyAndDigest(file, tmpFile);
-                // 字段名 md5 保持旧协议兼容，实际校验算法已升级为 SHA-256
+                // 字段名 md5 与前端协议一致，校验算法为 SHA-256
                 if (!calcDigest.equalsIgnoreCase(expectDigest.trim())) {
                     throw new OpsException("file check sum error");
                 }

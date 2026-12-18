@@ -17,15 +17,23 @@ import lombok.NoArgsConstructor;
 import java.util.concurrent.ExecutorService;
 
 /**
+ * 基于 {@link IContext} 的 HitlRuntimeContext 实现（按类型从容器解析依赖）
+ * <p>
+ * model / toolManager / ragWorker / skillsTools 通过 {@code context.getBean(类型)} 获取（容器中不存在时返回 null）；
+ * jsonSerializer 容器中未注册时回退 {@link Json2Serializer}；
+ * embeddingCache 容器中未注册时回退 {@link RagEmbeddingCache#sharedEmbeddingCache()}；
+ * toolPool 默认使用 {@link HitlAgent#SHARED_TOOL_POOL}，可显式替换。
+ *
  * @author Ice2Faith
  * @date 2026/12/18 14:59
- * @desc
+ * @desc 基于容器解析的运行期依赖上下文
  */
 @Data
 @NoArgsConstructor
 public class ContextHitlRuntimeContext implements HitlRuntimeContext {
     protected IContext context = new ListableNamingContext();
     protected ExecutorService toolPool = HitlAgent.SHARED_TOOL_POOL;
+    // 容器中未注册 IJsonSerializer 时使用的回退序列化器
     private final IJsonSerializer fallbackJsonSerializer = new Json2Serializer();
 
     public ContextHitlRuntimeContext(IContext context) {
@@ -58,6 +66,7 @@ public class ContextHitlRuntimeContext implements HitlRuntimeContext {
         if (ret != null) {
             return ret;
         }
+        // 容器中未注册时回退默认序列化器
         return fallbackJsonSerializer;
     }
 
@@ -72,6 +81,7 @@ public class ContextHitlRuntimeContext implements HitlRuntimeContext {
         if (cache != null) {
             return cache;
         }
+        // 容器中未注册时回退进程级共享单例
         return RagEmbeddingCache.sharedEmbeddingCache();
     }
 }

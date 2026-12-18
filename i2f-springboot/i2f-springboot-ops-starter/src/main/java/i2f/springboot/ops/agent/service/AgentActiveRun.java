@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * 单次请求运行期临时上下文
  * <p>
- * 每 /stream 请求创建一个实例，持有本次请求的临时 HitlAgent / Session / SSE 写出器，
+ * 每 /stream 请求创建一个实例，持有本次请求使用的 HitlAgent（复用已注册实例或新建）/ Session / SSE 写出器，
  * 以及跨事件/工具线程共享的请求级扩展状态。请求结束即丢弃，不做跨请求持久化。
  * 仅在该运行驱动期间登记到 {@link AgentActiveRunRegistry}，用于支持 /interject、/cancel。
  *
@@ -44,7 +44,7 @@ public class AgentActiveRun {
     private final AgentOperateDto req;
 
     /**
-     * 本次请求临时构建的 HitlAgent
+     * 本次请求使用的 HitlAgent
      */
     private final HitlAgent agent;
 

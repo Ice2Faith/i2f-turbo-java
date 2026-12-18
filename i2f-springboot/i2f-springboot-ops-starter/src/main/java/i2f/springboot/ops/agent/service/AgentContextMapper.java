@@ -6,10 +6,10 @@ import i2f.springboot.ops.agent.data.AgentOperateDto;
 /**
  * Agent 请求参数 → HitlAgentContext 映射
  * <p>
- * 对齐旧 OpenAiOpsController 的默认语义：
+ * 默认语义：
  * <ul>
  *     <li>历史截断：maxHistoryCount=50（与前端本地截断一致），关闭基座自动总结（由前端动作驱动）</li>
- *     <li>工具回收：默认保留最近 10 条/512 长度，非正数回退默认值（旧控制器语义）</li>
+ *     <li>工具回收：默认保留最近 10 条/512 长度，非正数回退默认值</li>
  *     <li>LRU：maxLruToolsCount = 前端 lruToolMaxSize（默认 20）+ 固定工具数</li>
  *     <li>审批：AgentApprovalStrategy 对齐前端 autoApprovalToolTags / enableFullAccess</li>
  *     <li>模型：不在控制面配置，由会话运行期上下文 {@code HitlRuntimeContext} 提供
@@ -33,12 +33,12 @@ public class AgentContextMapper {
     public static final int DEFAULT_LRU_TOOL_MAX_SIZE = 20;
 
     /**
-     * 旧控制器默认的回收保留最近条数
+     * 默认的回收保留最近条数
      */
     public static final int DEFAULT_RECYCLE_LAST_KEEP_COUNT = 10;
 
     /**
-     * 旧控制器默认的回收最小长度
+     * 默认的回收最小长度
      */
     public static final int DEFAULT_RECYCLE_MIN_LENGTH = 512;
 
@@ -61,7 +61,7 @@ public class AgentContextMapper {
     }
 
     /**
-     * 映射为本次请求临时 HitlAgent 的控制面配置
+     * 映射为本次请求的控制面配置
      *
      * @param req            请求参数
      * @param fixedToolCount 预先前置写入 session.lruToolNames 的固定工具数量（用于补偿总暴露上限）
@@ -89,7 +89,7 @@ public class AgentContextMapper {
         // 合并置顶 system 消息
         ctx.setEnableMergeTopSystemMessage(req.isEnableMergedSystemMsg());
 
-        // 回收工具结果（非正数回退旧默认值）
+        // 回收工具结果（非正数回退默认值）
         ctx.setEnableRecycleToolMessage(req.isEnableRecycleToolMessage());
         ctx.setRecycleToolMessageLastKeepCount(
                 normalizePositive(req.getRecycleToolMessageLastKeepCount(), DEFAULT_RECYCLE_LAST_KEEP_COUNT));
@@ -107,17 +107,17 @@ public class AgentContextMapper {
         ctx.setEnableLruTools(req.isEnableLruTools());
         int lruMaxSize = normalizePositive(req.getLruToolMaxSize(), DEFAULT_LRU_TOOL_MAX_SIZE);
         ctx.setMaxLruToolsCount(lruMaxSize + Math.max(0, fixedToolCount));
-        // 旧前端使用意图识别开关控制工具/技能推荐；基座降级为 embedding 语义推荐（意图识别见 feature.md B-05）
+        // 工具/技能推荐开关由 enableToolRecommendByIntentRecognize 控制，基座使用 embedding 语义推荐
         boolean recommendEnable = req.isEnableToolRecommendByIntentRecognize();
         ctx.setEnableLruToolRecommend(recommendEnable);
         ctx.setLruToolRecommendCount(DEFAULT_RECOMMEND_COUNT);
 
-        // 技能：推荐开关同样受 enableToolRecommendByIntentRecognize 控制（与旧控制器一致）
+        // 技能：推荐开关同样受 enableToolRecommendByIntentRecognize 控制
         ctx.setEnableSkills(req.isEnableSkills());
         ctx.setEnableSkillRecommend(recommendEnable);
         ctx.setSkillRecommendCount(DEFAULT_RECOMMEND_COUNT);
 
-        // RAG：旧控制器未启用主动 RAG
+        // RAG：不启用主动 RAG
         ctx.setEnableRags(req.isEnableRags());
         ctx.setEnablePositiveRag(false);
 
@@ -137,7 +137,7 @@ public class AgentContextMapper {
     }
 
     /**
-     * 映射为本次请求临时 HitlAgent 的控制面配置（无额外固定工具补偿）
+     * 映射为本次请求的控制面配置（无额外固定工具补偿）
      */
     public static HitlAgentContext map(AgentOperateDto req) {
         return map(req, 0);

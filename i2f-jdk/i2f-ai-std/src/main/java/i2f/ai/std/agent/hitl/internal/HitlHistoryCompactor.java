@@ -203,7 +203,7 @@ public class HitlHistoryCompactor {
             removeEffectHeadMessage(effectList, replaceMsgList.size() - trimHeadCount);
         }
 
-        // 逆序插入头部以保持替换消息原有顺序（含下标 0，修复旧实现漏插首条的 off-by-one）
+        // 逆序插入头部以保持替换消息原有顺序（含下标 0）
         for (int i = replaceMsgList.size() - 1; i >= 0; i--) {
             effectList.add(0, replaceMsgList.get(i));
         }
@@ -223,7 +223,7 @@ public class HitlHistoryCompactor {
     }
 
     /**
-     * 查找最后一个指定类型的消息下标（与既有语义一致，不检查下标 0）
+     * 查找最后一个指定类型的消息下标（不检查下标 0）
      */
     protected static int findLastIndex(List<HitlMessage> messageList, String type) {
         for (int i = messageList.size() - 1; i > 0; i--) {

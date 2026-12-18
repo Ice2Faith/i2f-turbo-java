@@ -177,7 +177,7 @@ public class HitlContextInjector {
         if (results == null || results.isEmpty()) {
             return;
         }
-        // 结果以 SystemMessage 前置注入，不再以 UserMessage 追加尾部
+        // 结果以 SystemMessage 前置注入
         SystemMessage sysMsg = new SystemMessage("search relative documents: \n\n" + runtime.jsonSerializer().serialize(result));
         modelReq.getMessageList().add(0, sysMsg);
         HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_SYSTEM_INJECT, HitlMessage.fromAiMessage(sysMsg));

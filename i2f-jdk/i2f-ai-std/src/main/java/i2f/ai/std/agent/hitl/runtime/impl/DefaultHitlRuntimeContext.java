@@ -17,8 +17,9 @@ import java.util.concurrent.ExecutorService;
 /**
  * HitlRuntimeContext 默认实现
  * <p>
- * 字段默认值与 HitlAgent 原有默认值保持一致：Json2Serializer、进程级共享工具线程池、embeddingCache 为 null 时
- * 使用懒创建进程级共享单例（启动后台刷盘线程，最大化重用）。
+ * 默认值：jsonSerializer 为 {@link Json2Serializer}，toolPool 为进程级共享工具线程池
+ * {@link HitlAgent#SHARED_TOOL_POOL}，embeddingCache 为 null 时回退进程级共享单例
+ * {@link RagEmbeddingCache#sharedEmbeddingCache()}（启用后台刷盘线程）。
  *
  * @author Ice2Faith
  * @date 2026/12/18
@@ -71,7 +72,8 @@ public class DefaultHitlRuntimeContext implements HitlRuntimeContext {
     }
 
     /**
-     * 获取 embedding 缓存：优先使用注入实例，否则懒创建进程级共享单例并仅加载一次本地缓存
+     * 获取 embedding 缓存：优先使用注入实例，否则回退进程级共享单例
+     * （{@link RagEmbeddingCache#sharedEmbeddingCache()}，启用后台刷盘线程）
      */
     @Override
     public RagEmbeddingCache embeddingCache() {

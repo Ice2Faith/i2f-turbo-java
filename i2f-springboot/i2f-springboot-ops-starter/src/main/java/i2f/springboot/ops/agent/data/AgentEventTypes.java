@@ -5,8 +5,8 @@ import i2f.springboot.ops.openai.data.message.OpsOpenAiConsts;
 /**
  * Agent 模块 SSE 事件类型常量
  * <p>
- * 复用旧 {@link OpsOpenAiConsts} 的全部事件常量，保证前端协议兼容；
- * 仅补充基座新增的扩展事件类型。
+ * 复用 {@link OpsOpenAiConsts} 的全部事件常量，保持前端协议一致；
+ * 补充扩展事件类型。
  *
  * @author Ice2Faith
  * @date 2026/12/16
@@ -25,7 +25,7 @@ public interface AgentEventTypes extends OpsOpenAiConsts {
     String ACTION_APPROVAL_REQUIRED = "action_approval_required";
 
     /**
-     * 总结轮完成（本次流程不启用基座总结机制，仅保留协议兼容）
+     * 总结轮完成（当前流程不启用基座总结机制，仅保留协议转发）
      */
     String ACTION_SUMMARY_DONE = "action_summary_done";
 

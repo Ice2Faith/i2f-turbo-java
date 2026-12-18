@@ -157,7 +157,7 @@ public class HitlSmokeTest {
         System.out.println("========== structure result ==========");
         System.out.println("runStatus=" + resp.getRunStatus());
         HitlStructureResult obj = resp.structureResult();
-        System.out.println(agent.getJsonSerializer().serialize(obj));
+        System.out.println(agent.resolveRuntime(resp).jsonSerializer().serialize(obj));
     }
 
     /**
@@ -182,7 +182,7 @@ public class HitlSmokeTest {
         System.out.println("runStatus=" + resp.getRunStatus());
         HitlStructureResult originResult = resp.structureResult();
         requireTrue(originResult != null, "original structureResult is null, runStatus=" + resp.getRunStatus());
-        String originResultJson = agent.getJsonSerializer().serialize(originResult);
+        String originResultJson = agent.resolveRuntime(resp).jsonSerializer().serialize(originResult);
         System.out.println("structureResult=" + originResultJson);
 
         DefaultHitlAgentSessionStore store = new DefaultHitlAgentSessionStore();
@@ -204,7 +204,7 @@ public class HitlSmokeTest {
                 "historyList size mismatch: origin=" + resp.historyMessages().size()
                         + ", loaded=" + loaded.historyMessages().size());
         requireTrue(loaded.structureResult() != null, "loaded structureResult is null");
-        String loadedResultJson = agent.getJsonSerializer().serialize(loaded.structureResult());
+        String loadedResultJson = agent.resolveRuntime(loaded).jsonSerializer().serialize(loaded.structureResult());
         requireTrue(originResultJson.equals(loadedResultJson),
                 "structureResult mismatch: origin=" + originResultJson + ", loaded=" + loadedResultJson);
         HitlMessage originLast = resp.last();

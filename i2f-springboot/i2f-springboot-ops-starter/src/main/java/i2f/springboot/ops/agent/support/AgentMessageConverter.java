@@ -36,7 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>
  * 前端 OpenAI 兼容结构 <-> 基座 Hitl/消息模型的双向转换：
  * <ul>
- *     <li>入参：{@link OpenAiMessageVo} → {@link HitlMessage}（user 附件/视觉图片逻辑完全对齐旧控制器）</li>
+ *     <li>入参：{@link OpenAiMessageVo} → {@link HitlMessage}（含 user 附件处理与视觉图片内嵌）</li>
  *     <li>出参：基座流式分片/完整消息 → OpenAI 兼容 chunk/消息/usage/tool_calls/tool 定义</li>
  * </ul>
  *
@@ -167,10 +167,10 @@ public class AgentMessageConverter {
     }
 
     /**
-     * 复刻旧控制器 convertOpenAiUserMessage：
+     * 前端用户消息转换：
      * <ul>
      *     <li>视觉开关开启时：遍历附件生成 filesList，图片压缩后 base64 data-url 内嵌（rich user content），写入 UserMessage.files</li>
-     *     <li>存在附件时：向用户文本追加 &lt;upload_files&gt; JSON 清单（保留旧行为：仅视觉分支填充 filesList）</li>
+     *     <li>存在附件时：向用户文本追加 &lt;upload_files&gt; JSON 清单（仅视觉分支填充 filesList）</li>
      * </ul>
      */
     protected UserMessage convertUserMessage(OpenAiMessageVo item,
@@ -238,7 +238,7 @@ public class AgentMessageConverter {
                 }
             }
 
-            // 有上传文件时，按旧逻辑动态追加到用户消息文本中
+            // 追加附件清单到用户消息文本
             String appendText = UPLOAD_FILES_PREFIX
                     + objectMapper.writerWithDefaultPrettyPrinter().writeValueAsString(filesList)
                     + UPLOAD_FILES_SUFFIX;
@@ -436,7 +436,7 @@ public class AgentMessageConverter {
     }
 
     /**
-     * 模型请求载荷 -> 兼容旧前端展示的 OpenAI completion 结构（调试回显）
+     * 模型请求载荷 -> 前端展示用 OpenAI completion 结构（调试回显）
      */
     public Map<String, Object> toRequestPayload(AiRequest request, String model) {
         Map<String, Object> ret = new LinkedHashMap<>();

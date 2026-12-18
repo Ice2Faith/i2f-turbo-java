@@ -48,12 +48,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Agent 对话编排服务
  * <p>
- * 每 /stream 请求临时构建一个独立的 Session，模型通过会话级运行期上下文
- * 如果存在已经注册的 HitlAgent 的话直接复用，不存在则新建一个实例
- * {@code HitlRuntimeContext}（委托包装 Agent 自身上下文的 {@link DelegatingHitlRuntimeContext}
- * 仅覆盖请求级模型与工具管理器）解析，工具线程池复用基座 {@code HitlAgent.SHARED_TOOL_POOL}；
- * 请求结束即丢弃，服务端不跨请求保存会话状态；仅在驱动期间保留临时 {@link AgentActiveRun}，
- * 用于支持运行中的 /interject 与 /cancel。
+ * 每 /stream 请求临时构建一个独立的 Session，并优先复用容器中已注册的 HitlAgent Bean，
+ * 未注册时新建实例并挂载容器可用的 HitlRuntimeContext Bean；请求级模型与工具管理器通过会话级
+ * {@link DelegatingHitlRuntimeContext} 覆盖（委托 Agent 自身上下文），工具线程池复用基座
+ * {@code HitlAgent.SHARED_TOOL_POOL}；请求结束即丢弃，服务端不跨请求保存会话状态；仅在驱动期间保留临时
+ * {@link AgentActiveRun}，用于支持运行中的 /interject 与 /cancel。
  * <p>
  * 职责：
  * <ul>
@@ -88,7 +87,7 @@ public class AgentChatService implements DisposableBean {
     public static final String PROGRESS_REQUEST_HANDLING = "请求处理中...";
 
     /**
-     * 驱动线程池队列长度（与旧控制器 pool 队列保持一致）
+     * 驱动线程池队列长度
      */
     protected static final int DRIVER_POOL_QUEUE_SIZE = 16;
 
@@ -155,7 +154,7 @@ public class AgentChatService implements DisposableBean {
     protected OpenAiOpsProperties properties;
 
     /**
-     * 共享驱动线程池：每个 /stream 请求任务在其中同步驱动临时 HitlAgent
+     * 共享驱动线程池：每个 /stream 请求任务在其中同步驱动 HitlAgent
      */
     protected final ExecutorService driverPool = createDriverPool();
 
@@ -289,7 +288,7 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 构建本次请求的临时运行上下文（模型工厂/Agent/Session/事件桥接均按请求新建）
+     * 构建本次请求的运行上下文（Session 与事件桥接按请求新建，HitlAgent 优先复用已注册实例）
      */
     protected AgentActiveRun buildRun(String rawJson,
                                       AgentOperateDto req,
@@ -315,7 +314,7 @@ public class AgentChatService implements DisposableBean {
         LinkedHashSet<String> fixedToolNames = AgentToolManagerWrapper.collectFixedToolNames(
                 req, hasAttachFiles.get(), toolWrapper.listTools());
 
-        // 4. 控制面配置 + 每请求临时 HitlAgent（Agent 自身上下文优先使用基座默认实现 Bean）
+        // 4. 控制面配置 + HitlAgent（优先复用已注册实例，否则新建并挂载基座自动配置的运行期上下文 Bean）
         HitlAgentContext ctx = AgentContextMapper.map(req, fixedToolNames.size());
         HitlAgent agent = createAgent();
 
@@ -370,7 +369,7 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 构建每请求临时 HitlAgent：优先使用基座自动配置的运行期上下文默认实现 Bean 作为 Agent 自身上下文；
+     * 获取本次请求使用的 HitlAgent：优先复用已注册实例，否则新建并挂载基座自动配置的运行期上下文 Bean；
      * 请求级模型与工具管理器由会话级委托上下文覆盖（见 {@link #buildSessionRuntime}）
      */
     protected HitlAgent createAgent() {
@@ -417,7 +416,7 @@ public class AgentChatService implements DisposableBean {
             return;
         }
 
-        // 兼容旧协议的请求携带 interject：入待投递队列并驱动（总结轮忽略插话）
+        // 请求携带 interject 时：入待投递队列并驱动（总结轮忽略插话）
         OpenAiMessageVo interject = req.getInterject();
         if (interject != null && !run.isSummaryHistoryAction()) {
             HitlMessage msg = toInterjectMessage(run, interject);

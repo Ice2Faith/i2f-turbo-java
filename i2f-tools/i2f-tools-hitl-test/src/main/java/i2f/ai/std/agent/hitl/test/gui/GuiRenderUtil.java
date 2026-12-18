@@ -241,11 +241,11 @@ public final class GuiRenderUtil {
             return "暂无结构化结果。\n当前 runStatus=" + session.getRunStatus()
                     + "\n若本会话未启用结构化输出，请勾选配置项后重新新建会话。";
         }
-        if (agent == null || agent.getJsonSerializer() == null) {
+        if (agent == null || agent.resolveRuntime(session).jsonSerializer() == null) {
             return String.valueOf(session.structureResult());
         }
         try {
-            return agent.getJsonSerializer().serialize(session.structureResult());
+            return agent.resolveRuntime(session).jsonSerializer().serialize(session.structureResult());
         } catch (Throwable e) {
             return String.valueOf(session.structureResult()) + "\n序列化失败: " + e.getClass().getName() + ": " + e.getMessage();
         }

@@ -30,11 +30,11 @@ import java.util.*;
  * 本地工具（{@link RecycleTools}、{@link DynamicToolLoaderTools}：优先复用基座
  * {@code AiToolsAutoConfiguration} 自动配置的 Bean，未提供时本地补齐），并完成以下适配：
  * <ul>
- *     <li>按请求开关过滤工具（对齐旧 {@code filterRequestTools}：Memories/Truth/Skills/Rags/LruTools/Recycle），
+ *     <li>按请求开关过滤工具（Memories/Truth/Skills/Rags/LruTools/Recycle）</li>
  *     <li>本地工具调用通过 {@link ToolRawHelper#invokeTool} 执行</li>
  *     <li>拦截工具特殊返回值：{@link TmpFileTools.FileAttachMessage}、{@link AsyncTaskMessage}，
  *     收集到 {@link AgentActiveRun} 并返回其 content 作为工具结果</li>
- *     <li>计算固定工具集合（对齐旧控制器固定工具判定），供 LRU 前置保护使用</li>
+ *     <li>计算固定工具集合，供 LRU 前置保护使用</li>
  * </ul>
  * <p>
  * 说明：包装器在构造时仅依赖请求参数与共享 delegate，先于 {@link AgentActiveRun} 创建；
@@ -280,7 +280,7 @@ public class AgentToolManagerWrapper implements ToolManager {
     /**
      * 计算固定工具集合：基于实际暴露的工具名，用 contains 匹配以兼容 delegate 的 provider 前缀
      * <p>
-     * 判定顺序与旧控制器保持一致：DynamicToolLoaderTools（对应旧 McpProvider）/SessionRecord 无条件；
+     * 判定规则：DynamicToolLoaderTools 与 SessionRecordTools 无条件；
      * 其余按请求开关决定是否加入对应工具类的全部工具名。
      */
     public static LinkedHashSet<String> collectFixedToolNames(AgentOperateDto req,

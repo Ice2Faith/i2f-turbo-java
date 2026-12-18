@@ -16,6 +16,12 @@ import java.util.concurrent.ExecutorService;
  * 全部为无参获取方法。
  * 解析规则：Session 指定了运行时上下文则优先使用 Session 的（通常为包装/部分覆盖 Agent 自身上下文的委托实现），
  * 否则使用 Agent 自身的运行时上下文。
+ * 常用实现：
+ * <ul>
+ *     <li>{@code DefaultHitlRuntimeContext}：字段式默认实现（默认 Json2Serializer、共享工具线程池、共享 embedding 缓存）</li>
+ *     <li>{@code ContextHitlRuntimeContext}：基于 {@code IContext} 按类型解析依赖，未注册时回退默认值</li>
+ *     <li>{@code DelegatingHitlRuntimeContext}：委托包装器，非空字段优先，否则委托父上下文</li>
+ * </ul>
  *
  * @author Ice2Faith
  * @date 2026/12/18

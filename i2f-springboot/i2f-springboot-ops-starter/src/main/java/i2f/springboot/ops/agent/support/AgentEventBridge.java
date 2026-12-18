@@ -25,13 +25,13 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 基座事件 -> 旧前端 SSE 协议桥接器
+ * 基座事件 -> 前端 SSE 协议桥接器
  * <p>
  * 每个请求创建一个实例，订阅到临时 {@code HitlAgentSession} 的事件回调上，
- * 将基座 {@link HitlAgentEventType} 事件转换为旧前端可识别的
+ * 将基座 {@link HitlAgentEventType} 事件转换为前端可识别的
  * {@code OpsSecureReturn} 加密/明文信封事件，通过 {@link SseSecureWriter} 串行写出。
  * <p>
- * 说明：旧前端与基座事件一致的部分直接透传；基座不产生的事件（如 truth_sync、attach_files）
+ * 说明：与基座事件一致的部分直接透传；基座不产生的事件（如 truth_sync、attach_files）
  * 由适配层在收尾阶段补发，避免重复。
  *
  * @author Ice2Faith

@@ -14,7 +14,7 @@ import java.util.Set;
 /**
  * Agent 工具调用审批策略
  * <p>
- * 对齐旧前端（assets/ops/open-ai/index.html）的审批判定语义：
+ * 审批判定语义：
  * <ol>
  *     <li>{@code enableFullAccess=true}：全部免审批</li>
  *     <li>工具定义 tags 包含 {@code auto} 且前端自动审批标签包含 {@code auto}：免审批</li>
@@ -63,7 +63,7 @@ public class AgentApprovalStrategy implements HitlToolCallApprovalStrategy {
         if (tags == null || tags.isEmpty()) {
             return true;
         }
-        // auto 标签快捷放行：与旧前端判定一致
+        // auto 标签快捷放行
         if (tags.contains(AiTags.AUTO_VALUE) && autoApprovalToolTags.contains(AiTags.AUTO_VALUE)) {
             return false;
         }

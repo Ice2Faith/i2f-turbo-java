@@ -112,7 +112,7 @@ public class RecycleTools {
             @ToolParam(value = "ref", description = "the ref url, for example '" + PROTOCOL + "xxx'.")
             String ref
     ) {
-        // 回收映射已迁到单 Session 数据面
+        // 从工具调用线程上下文获取会话回收映射
         Map<String, String> recycleMap = getRecycleMap();
         String content = recycleMap.get(ref);
 

@@ -1,7 +1,7 @@
 # HitlAgent 快速上手
 
 > 包路径：`i2f.ai.std.agent.hitl`（模块 `i2f-jdk/i2f-ai-std`）
-> 深入设计见 [framework.md](./framework.md)，需求与实现细节见 [plan.md](./plan.md)。
+> 深入设计见 [framework.md](./framework.md)，需求与设计说明见 [plan.md](./plan.md)。
 
 ---
 
@@ -14,16 +14,19 @@
 - 一个 `ToolManager` 实现（例如 `ContextAppToolManager`），用于工具发现与执行；
 - 可选：`RagWorker`（embedding 模型，用于技能/工具语义推荐与主动 RAG）、`SkillsTools`（技能清单）。
 
-本框架不绑定任何三方库，模型与工具的装配方式由使用方决定。
+本框架不绑定任何三方库，模型、工具与运行期依赖的装配方式由使用方决定。
 
 ---
 
 ## 2. 最小装配
 
+运行期依赖统一由 `HitlRuntimeContext` 提供。下面使用字段式默认实现 `DefaultHitlRuntimeContext` 手动装配：
+
 ```java
 import i2f.ai.rest.openai.model.HttpOpenAiAiModel;
 import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
 import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.rag.RagWorker;
@@ -41,93 +44,98 @@ IContext context = new ListableNamingContext();
 
 // 1. 工具管理器与工具 bean（示例使用 ContextAppToolManager，工具类注册为 context bean）
 ContextAppToolManager toolManager = new ContextAppToolManager();
-toolManager.
-
-setContext(context);
-toolManager.
-
-setAnnotationResolver(new JsonSchemaAnnotationResolver());
-        toolManager.
-
-setJsonSerializer(new Json2Serializer());
-        context.
-
-addBean("toolManager",toolManager);
+toolManager.setContext(context);
+toolManager.setAnnotationResolver(new JsonSchemaAnnotationResolver());
+toolManager.setJsonSerializer(new Json2Serializer());
+context.addBean("toolManager", toolManager);
 // 例如：context.addBean("datetimeTools", new DatetimeTools());
 
 // 2. 模型（以 OpenAI 兼容接口为例）
 HttpOpenAiAiModel model = new HttpOpenAiAiModel();
-model.
+model.setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
+model.setApiKey(System.getenv("DASHSCOPE_API_KEY"));
+model.setModel("deepseek-v4.1-flash-1017");
 
-setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
-        model.
+// 3. （可选）RAG / 技能能力：不配置时技能注入与语义推荐自动跳过
+RagWorker ragWorker = new RagWorker();
+HttpOpenAiRagEmbeddingModel embeddingModel = new HttpOpenAiRagEmbeddingModel();
+embeddingModel.setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
+embeddingModel.setApiKey(System.getenv("DASHSCOPE_API_KEY"));
+embeddingModel.setModel("qwen3.7-text-embedding-flash");
+ragWorker.setModel(embeddingModel);
+ragWorker.setStore(new InMemoryRagEmbeddingStore());
+ragWorker.setDocumentsStore(new InMemoryRagDocumentsStore());
 
-setApiKey(System.getenv("DASHSCOPE_API_KEY"));
-        model.
+SkillsTools skillsTools = new SkillsTools();
+skillsTools.setContext(context);
+skillsTools.setSkillDefinitionSupplier(() -> SkillsHelper.scanFileSystemSkills());
 
-setModel("deepseek-v4.1-flash-1017");
+// 4. 运行期依赖上下文 + Agent
+DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
+runtime.setModel(model);
+runtime.setToolManager(toolManager);
+runtime.setRagWorker(ragWorker);
+runtime.setSkillsTools(skillsTools);
 
-// 3. 组装 Agent
+HitlAgent agent = new HitlAgent();
+agent.setRuntimeContext(runtime);
+```
+
+也可以使用基于 `IContext` 的容器解析实现 `ContextHitlRuntimeContext`，按类型从容器中获取
+`AiModel`、`ToolManager`、`RagWorker`、`SkillsTools`、`IJsonSerializer`、`RagEmbeddingCache` Bean：
+
+```java
+import i2f.ai.std.agent.hitl.runtime.impl.ContextHitlRuntimeContext;
+
+// 需要把模型/工具等按类型注册进 context
 HitlAgent agent = new HitlAgent();
 agent.
 
-setModel(model);
-agent.
-
-setToolManager(toolManager);
-
-// 4. （可选）RAG / 技能能力：不配置时技能注入与语义推荐自动跳过
-RagWorker ragWorker = new RagWorker();
-HttpOpenAiRagEmbeddingModel embeddingModel = new HttpOpenAiRagEmbeddingModel();
-embeddingModel.
-
-setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
-        embeddingModel.
-
-setApiKey(System.getenv("DASHSCOPE_API_KEY"));
-        embeddingModel.
-
-setModel("qwen3.7-text-embedding-flash");
-ragWorker.
-
-setModel(embeddingModel);
-ragWorker.
-
-setStore(new InMemoryRagEmbeddingStore());
-        ragWorker.
-
-setDocumentsStore(new InMemoryRagDocumentsStore());
-        agent.
-
-setRagWorker(ragWorker);
-
-SkillsTools skillsTools = new SkillsTools();
-skillsTools.
-
-setContext(context);
-skillsTools.
-
-setSkillDefinitionSupplier(() ->SkillsHelper.
-
-scanFileSystemSkills());
-        agent.
-
-setSkillsTools(skillsTools);
+        setRuntimeContext(new ContextHitlRuntimeContext(context));
 ```
 
 如需引用回收（`ref://`）或动态工具加载能力，还需把内置工具注册进 `ToolManager`（基座不会自动装载）：
 
 ```java
 // 引用回收工具：ref_content
-context.addBean("recycleTools",new RecycleTools());
+context.addBean("recycleTools", new RecycleTools());
 // 动态工具发现/加载工具：tools_provider_list / list_tools_from_providers / search_tools / load_tools_by_names
-        context.
-
-addBean("dynamicToolLoaderTools",new DynamicToolLoaderTools(toolManager));
+context.addBean("dynamicToolLoaderTools", new DynamicToolLoaderTools(toolManager));
 ```
 
-> 提示：`HitlAgent` 默认创建的 `toolPool` 是非 daemon 线程池；独立进程退出前可调用 `agent.getToolPool().shutdown()`
-> （或注入自定义线程池 / 直接 `System.exit`）。
+> 提示：默认 `toolPool` 为进程级共享工具线程池 `HitlAgent.SHARED_TOOL_POOL`（非 daemon 线程）；独立进程退出前可调用
+> `HitlAgent.SHARED_TOOL_POOL.shutdown()`（或通过 `runtime.setToolPool(customPool)` 注入自定义线程池 / 直接
+`System.exit`）。
+
+### 2.1 运行期上下文实现与解析规则
+
+| 实现类                            | 说明                                                                                                                                                                                                                                                                                          |
+|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DefaultHitlRuntimeContext`    | 字段式实现：`setModel` / `setToolManager` / `setRagWorker` / `setSkillsTools` / `setJsonSerializer` / `setToolPool` / `setEmbeddingCache`；`jsonSerializer` 默认 `Json2Serializer`，`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`，`embeddingCache` 为 null 时回退 `RagEmbeddingCache.sharedEmbeddingCache()` |
+| `ContextHitlRuntimeContext`    | 按类型从 `IContext` 解析依赖；`jsonSerializer` 未注册回退 `Json2Serializer`，`embeddingCache` 未注册回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`toolPool` 默认共享线程池                                                                                                                                          |
+| `DelegatingHitlRuntimeContext` | 委托包装器：以父上下文为基础，仅覆盖非空字段；提供链式 `withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache`                                                                                                                            |
+
+解析规则：`agent.resolveRuntime(session)` 优先返回 `session.getRuntimeContext()`，为空则返回 `agent.getRuntimeContext()`（为
+null 时懒创建 `DefaultHitlRuntimeContext`）。
+请求级隔离的典型写法是在创建 Session 后以 Agent 上下文为父上下文构建委托覆盖：
+
+```java
+import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
+
+HitlAgentSession session = agent.createSession(new HitlRequest().user("你好"), new HitlAgentContext());
+DelegatingHitlRuntimeContext sessionRuntime = new DelegatingHitlRuntimeContext(agent.resolveRuntime(session))
+        .withModel(requestModel)
+        .withToolManager(requestToolManager);
+session.setRuntimeContext(sessionRuntime);
+```
+
+Spring Boot 场景由 `i2f-springboot-ai-starter` 的 `AiAgentAutoConfiguration` 自动配置：
+
+- `i2f.springboot.ai.agent.enable`（默认 `true`）为总开关；
+- `i2f.springboot.ai.agent.runtime-context.enable`（默认 `true`）：容器中无其他 `HitlRuntimeContext` 时注册
+  `ContextHitlRuntimeContext(new SpringContext(applicationContext))`；
+- `i2f.springboot.ai.agent.hitl.enable`（默认 `true`）：容器中无其他 `HitlAgent` 时注册 `HitlAgent` 并挂载可选的
+  `HitlRuntimeContext` Bean。
 
 ---
 
@@ -169,7 +177,7 @@ if (last != null && last.toAiMessage() != null) {
 
 事件里常用的有：`echo_progress`、`echo_interject`、`definition_tool`、`echo_dynamic_tool`、`echo_lru_tools`、`echo_assistant_delta`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
 
-> 打字机效果：当 `agent.model` 实现 `StreamAiModel` 时，模型推理过程中会逐分片发射 `echo_assistant_delta`
+> 打字机效果：当本轮生效的 `model` 实现 `StreamAiModel` 时，模型推理过程中会逐分片发射 `echo_assistant_delta`
 > （data = `AssistantMessageChunk`，携带本次增量的 `text` / `thinking` / `toolCallRequestList`），上层 UI
 > 按序追加即可实现打字机输出；随后的 `assistant` 事件携带合并后的完整消息，以它为准校对/落库。
 >
@@ -217,13 +225,9 @@ if (last != null && last.toAiMessage() != null) {
 `runStatus=finish` 后继续追加即可开启下一轮：
 
 ```java
-if(HitlAgentSession.RunStatus.finish.equals(session.getRunStatus())){
-        agent.
-
-append(session, new HitlRequest().
-
-user("再总结成三点"));
-        }
+if (HitlAgentSession.RunStatus.finish.equals(session.getRunStatus())) {
+    agent.append(session, new HitlRequest().user("再总结成三点"));
+}
 ```
 
 **运行中插话**：当会话正在由其他线程驱动（`running`）时，调用 `append`
@@ -269,31 +273,20 @@ import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 
 List<HitlToolCallApproval> rejections = new ArrayList<>();
 List<HitlToolCallApproval> prepared = session.getToolCallApprovalList();
-for(
-HitlToolCallApproval approval :prepared){
-        if(approval.
-
-isReject()){
-// 这里替换为真实人工决策；演示为拒绝并给出原因
-HitlToolCallApproval reject = new HitlToolCallApproval();
-        reject.
-
-setId(approval.getId());
-        reject.
-
-setReject(true);
-        reject.
-
-setRejectReason("用户未批准");
-        rejections.
-
-add(reject);
+if (prepared != null) {
+    for (HitlToolCallApproval approval : prepared) {
+        if (approval.isReject()) {
+            // 这里替换为真实人工决策；演示为拒绝并给出原因
+            HitlToolCallApproval reject = new HitlToolCallApproval();
+            reject.setId(approval.getId());
+            reject.setReject(true);
+            reject.setRejectReason("用户未批准");
+            rejections.add(reject);
+        }
     }
-            }
+}
 // 仅复制 id / reject / rejectReason；传 null 或空列表表示全部批准
-            agent.
-
-resolveApproval(session, rejections);
+agent.resolveApproval(session, rejections);
 ```
 
 也可以直接设置 `session.setToolCallApprovalList(...)` 后调用 `agent.resume(session)`。
@@ -320,41 +313,25 @@ ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy()); /
 （可经 `session.historyMessages()` / `session.getHistoryList()` 读取），保证 `historyList + messageList` 为完整会话历史：
 
 ```java
-while(true){
-String status = session.getRunStatus();
-    if(HitlAgentSession.RunStatus.approval.
-
-equals(status)){
+while (true) {
+    String status = session.getRunStatus();
+    if (HitlAgentSession.RunStatus.approval.equals(status)) {
         // 处理审批（见上节），然后 resolveApproval
-        agent.
-
-resolveApproval(session, null); // 示例：全部批准
-    }else if(HitlAgentSession.RunStatus.summary_done.
-
-equals(status)){
+        agent.resolveApproval(session, null); // 示例：全部批准
+    } else if (HitlAgentSession.RunStatus.summary_done.equals(status)) {
         // 打印/归档总结：最后一条 assistant 消息即总结内容；此时 messageList 已替换为压缩后的装配结果
-        for(
-int i = session.getMessageList().size() - 1;
-i >=0;i--){
-HitlMessage item = session.getMessageList().get(i);
-            if(HitlMessage.Type.assistant.
-
-equals(item.getType())){
-        System.out.
-
-println(item.toAiMessage().
-
-text());
+        for (int i = session.getMessageList().size() - 1; i >= 0; i--) {
+            HitlMessage item = session.getMessageList().get(i);
+            if (HitlMessage.Type.assistant.equals(item.getType())) {
+                System.out.println(item.toAiMessage().text());
+                break;
+            }
+        }
+        agent.resume(session); // 基于已重组的历史继续运行
+    } else {
         break;
-        }
-        }
-        agent.
-
-resume(session); // 基于已重组的历史继续运行
-    }else{
-            break;
-            }
-            }
+    }
+}
 ```
 
 总结轮独占：存在 `summary` 消息或 `activeAction=summary`
@@ -398,7 +375,9 @@ resolveApproval(session, null);
 HitlStructureResult result = session.structureResult();
 System.out.
 
-println(agent.getJsonSerializer().
+println(agent.resolveRuntime(session).
+
+jsonSerializer().
 
 serialize(result));
 // 形如 {"data":{"year":2026,"month":12,"day":14,"hour":22,"min":4,"sec":19},"success":true,"message":null}
@@ -408,13 +387,13 @@ serialize(result));
 
 - 临时工具名为 `result_store_<uuid>`，每次结果类型与已生成工具参数类型不匹配时会自动重建；
 - 结构化结果工具调用不参与 LRU，也不受单工具限额/失败熔断限制；
-- 最终从 `result.getData()` 取值，由调用方（或后续 AiService 代理）转换为目标类型。
+- 最终从 `result.getData()` 取值，由调用方（或上层代理）转换为目标类型。
 
 ---
 
 ## 8. 一次性阻塞调用（`complete`）
 
-适合后端自动化或无状态调用场景，等价于 `createSession + append`：
+适合后端自动化或请求级调用场景，等价于 `createSession + append`：
 
 ```java
 HitlAgentSession session = agent.complete(
@@ -423,24 +402,12 @@ HitlAgentSession session = agent.complete(
 );
 
 // 若需要审批，会话会停在 approval，同样返回
-while(HitlAgentSession.RunStatus.approval.
-
-equals(session.getRunStatus())){
-        agent.
-
-resolveApproval(session, null);
+while (HitlAgentSession.RunStatus.approval.equals(session.getRunStatus())) {
+    agent.resolveApproval(session, null);
 }
 
-        System.out.
-
-println(session.getRunStatus());
-        System.out.
-
-println(session.last().
-
-toAiMessage().
-
-text());
+System.out.println(session.getRunStatus());
+System.out.println(session.last().toAiMessage().text());
 ```
 
 边界说明：若请求中没有非 null 消息，`complete` 不会触发推理，只初始化会话并写入 `request.action`（如有）。
@@ -563,13 +530,13 @@ if (restored != null) {
 - 默认路径：`runtime/persist/agent-sessions/{sessionId}/data.json`（相对当前工作目录，UTF-8 JSON）；可用
   `new DefaultHitlAgentSessionStore(new File(customDir))` 指定根目录，或注入自定义 `IJsonSerializer`。
 - `store(session)` 覆盖写入；`sessionId` 为空时自动生成并回填；`store` / `load` 均校验 `sessionId` 仅允许 `[A-Za-z0-9_-]`
-  ，非法值抛
-  `IllegalArgumentException`（防路径穿越）。`load` 文件不存在、文件为空或反序列化结果为 null 时返回 `null`
+  ，非法值抛 `IllegalArgumentException`（防路径穿越）。`load` 文件不存在、文件为空或反序列化结果为 null 时返回 `null`
   ；读取/反序列化异常包装为 `IllegalStateException`。
 - 恢复后可直接调用 `agent.append` / `resume` / `resolveApproval`：`ensureRuntime` 会补齐 `CopyOnWriteArrayList` /
   `ConcurrentHashMap` 容器并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`（事件消费者需重新 `onEvent`
   注册）。
-- 不随快照保留：`running` / `mutex` / `eventConsumers` / `pendingMessageActionMap`、`ToolRawDefinition` 的绑定字段，
+- 不随快照保留：`runtimeContext` / `running` / `mutex` / `eventConsumers` / `pendingMessageActionMap` / `cache`、
+  `ToolRawDefinition` 的绑定字段，
   以及控制面中的接口/Class 字段（`toolCallApprovalStrategy`、`extraToolList`、`structureResultType`、`custom` 等），
   恢复后如需这些能力请由使用方重新注入配置；`toolList` 快照为接口列表，恢复后可为空，下一轮推理会重新填充。
 - 自定义存储：实现 `HitlAgentSessionStore` 的 `store(HitlAgentSession)` 与 `load(String sessionId)`
@@ -599,6 +566,8 @@ java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools
 java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar persist
 # 流式打字机分步输出（step/currStep：start → think → content，输出 ============ 分割行）
 java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar stream
+# 图形化交互验证（Swing GUI 验证台）
+java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar gui
 ```
 
 `persist` 模式使用固定 `sessionId=fixed-session-structure-001` 验证结构化输出后的序列化 / 加载 / 续跑一致性；
@@ -610,17 +579,19 @@ think / content 分割行（`============` 换行 `currStep ...`）。更多说�
 
 ## 14. 常见问题
 
-1. **调用 `append` 后进程无法退出**：默认 `toolPool` 使用非 daemon 线程；进程结束前 `agent.getToolPool().shutdown()`
-   或自定义线程池。
-2. **审批一直循环**：`resolveApproval` 只会恢复一次驱动；若下一轮模型又发起新的需审批调用，会再次进入 `approval`
+1. **调用 `append` 后进程无法退出**：默认 `toolPool` 使用进程级共享线程池 `HitlAgent.SHARED_TOOL_POOL`（非 daemon 线程）；
+   进程结束前 `HitlAgent.SHARED_TOOL_POOL.shutdown()`，或通过 `runtime.setToolPool(customPool)` 注入自定义线程池。
+2. **模型或工具管理器解析为 null**：使用 `ContextHitlRuntimeContext` 时会按类型从 `IContext` 查找 `AiModel` /
+   `ToolManager` / `RagWorker` / `SkillsTools`，请确认对应类型 Bean 已注册；也可改用 `DefaultHitlRuntimeContext` 显式设置。
+3. **审批一直循环**：`resolveApproval` 只会恢复一次驱动；若下一轮模型又发起新的需审批调用，会再次进入 `approval`
    ，循环处理时建议像示例一样加上最大轮数保护。
-3. **`summary_done` 后没有自动继续**：这是预期行为，需要外部 `resume(session)` 显式继续。
-4. **技能/工具推荐未生效**：检查 `ragWorker` 及其 `model`
+4. **`summary_done` 后没有自动继续**：这是预期行为，需要外部 `resume(session)` 显式继续。
+5. **技能/工具推荐未生效**：检查 `runtime.ragWorker()` 及其 `model`
    是否已配置，以及 `enableSkillRecommend` / `enableLruToolRecommend` 开关；未配置 embedding 时会静默跳过，不会 NPE。
-5. **`ref://` 内容取不到**：确认 `RecycleTools` 已注册进 `ToolManager`，且工具调用运行在 Agent
+6. **`ref://` 内容取不到**：确认 `RecycleTools` 已注册进 `ToolManager`，且工具调用运行在 Agent
    驱动上下文中（`HOLDER_KEY_SESSION` 存在）。
-6. **调试模型输入**：临时设置 `ctx.setEnableEchoRequestPayload(true)`，监听 `echo_request_payload` 查看完整 `AiRequest`。
-7. **提示工具调用次数超过限制**
+7. **调试模型输入**：临时设置 `ctx.setEnableEchoRequestPayload(true)`，监听 `echo_request_payload` 查看完整 `AiRequest`。
+8. **提示工具调用次数超过限制**
    ：检查 `maxSingleToolCallCount` / `maxSingleToolSameArgumentFailureCount` / `maxToolCallCount`，占位错误文本同样会回填为
    tool 消息。
-8. **`runStatus=error`**：读取 `session.getErrorMessage()`，常见原因包括模型返回 null、`toolManager` 未配置但模型调用了工具等。
+9. **`runStatus=error`**：读取 `session.getErrorMessage()`，常见原因包括模型返回 null、模型或 `toolManager` 未配置但模型调用了工具等。

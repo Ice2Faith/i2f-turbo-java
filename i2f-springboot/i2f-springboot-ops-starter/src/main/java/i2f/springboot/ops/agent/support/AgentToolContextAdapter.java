@@ -23,7 +23,7 @@ import java.util.Map;
  * <p>
  * 负责在驱动线程内为工具补齐请求级上下文（{@code req}、{@code sessionRecordsMap}、
  * {@code recycleMap}（基座 {@link RecycleTools#CONTEXT_KEY_RECYCLE_MAP}）、{@code memoryBucket}、
- * HTTP 头/参数等），并在驱动收尾阶段补发旧协议事件
+ * HTTP 头/参数等），并在驱动收尾阶段补发收尾事件
  * （{@code echo_truth_sync}、{@code echo_session_records_map}、{@code echo_recycle_map}、
  * {@code echo_attach_files}、{@code echo_async_tasks}）。
  * <p>
@@ -38,17 +38,17 @@ import java.util.Map;
 public class AgentToolContextAdapter {
 
     /**
-     * 旧工具约定：从 ToolCallContextHolder 获取当前请求参数（TruthStoreTools 等依赖）
+     * 工具上下文键：从 ToolCallContextHolder 获取当前请求参数（TruthStoreTools 等依赖）
      */
     public static final String TOOL_CONTEXT_KEY_REQ = "req";
 
     /**
-     * 工具消息回传文件后注入给模型的固定用户提示文案（与旧协议保持一致）
+     * 工具消息回传文件后注入给模型的固定用户提示文案
      */
     public static final String TOOL_RETURNS_FILE_CONTENT = "here is tool returns files";
 
     /**
-     * 回显给前端的工具附件/异步任务系统提示文案（与旧协议保持一致）
+     * 回显给前端的工具附件/异步任务系统提示文案
      */
     public static final String TOOL_RESPONSE_FILES_PROMPT = "tool response files";
     public static final String TOOL_RESPONSE_ASYNC_TASKS_PROMPT = "tool response async tasks";
@@ -91,9 +91,9 @@ public class AgentToolContextAdapter {
     }
 
     /**
-     * 驱动收尾阶段补发旧协议事件（由适配层补发，基座不产生）
+     * 驱动收尾阶段补发收尾事件（由适配层补发，基座不产生）
      * <p>
-     * 顺序对齐旧控制器：truth_sync -> attach_files -> async_tasks -> session_records_map -> recycle_map。
+     * 顺序：truth_sync -> attach_files -> async_tasks -> session_records_map -> recycle_map。
      */
     public static void finishEcho(AgentActiveRun run) {
         if (run == null || run.getWriter() == null || run.getWriter().isClosed()) {
@@ -156,7 +156,7 @@ public class AgentToolContextAdapter {
         if (sessionRecordsMap == null) {
             return;
         }
-        // 与旧控制器一致：只要 map 非 null 就回显（即使为空，也用于前端同步清空已删除记录）
+        // map 非 null 即回显（即使为空，也用于前端同步清空记录）
         writer.sendObject(sessionRecordsMap, AgentEventTypes.ECHO_SESSION_RECORDS_MAP);
     }
 

@@ -5,6 +5,7 @@ import i2f.ai.rest.openai.model.HttpOpenAiModelStreamApi;
 import i2f.ai.rest.openai.model.HttpOpenAiStreamAiModel;
 import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
 import i2f.ai.std.agent.hitl.*;
+import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
@@ -183,7 +184,7 @@ public class TestAgent {
 
         HitlStructureResult obj = resp.structureResult();
         System.out.println("===========================");
-        System.out.println(agent.getJsonSerializer().serialize(obj));
+        System.out.println(agent.resolveRuntime(resp).jsonSerializer().serialize(obj));
     }
 
 
@@ -206,11 +207,12 @@ public class TestAgent {
 
         agent = new HitlAgent();
         context.addBean("hitlAgent", agent);
+        DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
 
         AiModel aiModel = createAiModel(environment, useStreamModel);
         context.addBean("aiModel", aiModel);
 
-        agent.setModel(aiModel);
+        runtime.setModel(aiModel);
 
         RagWorker ragWorker = new RagWorker();
 
@@ -230,7 +232,7 @@ public class TestAgent {
         ragWorker.setDocumentsStore(documentsStore);
 
         context.addBean("ragWorker", ragWorker);
-        agent.setRagWorker(ragWorker);
+        runtime.setRagWorker(ragWorker);
 
         SkillsTools skillsTools = new SkillsTools();
         skillsTools.setContext(context);
@@ -239,7 +241,7 @@ public class TestAgent {
             return map;
         });
         context.addBean("skillsTools", skillsTools);
-        agent.setSkillsTools(skillsTools);
+        runtime.setSkillsTools(skillsTools);
 
         ContextAppToolManager toolManager = new ContextAppToolManager();
         toolManager.setContext(context);
@@ -247,7 +249,8 @@ public class TestAgent {
         toolManager.setJsonSerializer(new Json2Serializer());
         context.addBean("toolManager", toolManager);
 
-        agent.setToolManager(toolManager);
+        runtime.setToolManager(toolManager);
+        agent.setRuntimeContext(runtime);
 
         LocalFileTools localFileTools = new LocalFileTools();
         localFileTools.setRootPath("./ai-root");

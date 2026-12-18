@@ -33,8 +33,8 @@ import java.util.List;
 /**
  * Agent 模块 TTS 控制器（复用 openai 包的千问 TTS 与服务端播放能力）
  * <p>
- * 端点路径与旧协议保持一致（相对 /ops/agent）：/tts/qwen/generate、/tts/server/speak。
- * 旧实现中未关闭的 FileInputStream 已改为 try-with-resources。
+ * 端点路径（相对 /ops/agent）：/tts/qwen/generate、/tts/server/speak；
+ * 文件流使用 try-with-resources 释放。
  *
  * @author Ice2Faith
  * @date 2026/12/16
@@ -121,7 +121,7 @@ public class AgentTtsOpsController {
     }
 
     /**
-     * 收集可用的服务端播报器，按 prior 倒序（与旧实现一致）
+     * 收集可用的服务端播报器，按 prior 倒序
      */
     protected List<CommandTtsSpeaker> collectAvailableSpeakers() {
         List<CommandTtsSpeaker> list = new ArrayList<>();

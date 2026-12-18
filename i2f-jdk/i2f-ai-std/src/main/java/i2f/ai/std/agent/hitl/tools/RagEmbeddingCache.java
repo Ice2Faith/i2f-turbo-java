@@ -40,6 +40,9 @@ public class RagEmbeddingCache {
         this.saveFile = new File(StdConst.RUNTIME_TMP_DIR + "/embedding-cache/" + type + ".json");
     }
 
+    /**
+     * 获取进程级共享 embedding 缓存单例（懒创建）：首次创建时加载本地缓存并启动后台刷盘线程（每 30 秒落盘一次）
+     */
     public static RagEmbeddingCache sharedEmbeddingCache() {
         RagEmbeddingCache cache = SHARED_EMBEDDING_CACHE;
         if (cache != null) {
