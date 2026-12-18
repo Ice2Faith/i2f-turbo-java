@@ -5,7 +5,6 @@ import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.models.chat.completions.*;
 import com.openai.models.completions.CompletionUsage;
-import i2f.ai.std.agent.AiAgent;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
@@ -19,7 +18,6 @@ import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.extension.ai.openai.impl.OpenAiAi;
 import i2f.extension.ai.openai.tool.OpenAiToolDefinition;
 import i2f.extension.ai.openai.tool.OpenAiToolHelper;
-import i2f.extension.jackson.serializer.JacksonJsonSerializer;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -39,12 +37,6 @@ public class OpenAiModel implements AiModel {
 
     public OpenAiModel(OpenAIClient client) {
         this.client = client;
-    }
-
-    public static AiAgent agent(OpenAiModel model) {
-        return new AiAgent()
-                .model(model)
-                .jsonSerializer(JacksonJsonSerializer.INSTANCE);
     }
 
     public static Builder builder() {
@@ -172,7 +164,7 @@ public class OpenAiModel implements AiModel {
         List<ToolDefinition> toolRawList = req.getToolList();
 
         for (ToolDefinition item : toolRawList) {
-            toolList.add( OpenAiToolHelper.fromRaw(item));
+            toolList.add(OpenAiToolHelper.fromRaw(item));
         }
 
         ChatCompletionCreateParams.Builder paramsBuilder = ChatCompletionCreateParams.builder()
