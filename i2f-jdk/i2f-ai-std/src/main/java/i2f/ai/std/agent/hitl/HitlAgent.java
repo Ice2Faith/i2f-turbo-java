@@ -56,15 +56,16 @@ import java.util.function.Consumer;
 @Data
 @NoArgsConstructor
 public class HitlAgent implements BaseMutator<HitlAgent> {
+    public static ExecutorService SHARED_TOOL_POOL = createPool(Runtime.getRuntime().availableProcessors() * 2 + 2,
+            Runtime.getRuntime().availableProcessors() * 4 + 2,
+            512);
 
     protected AiModel model;
     protected ToolManager toolManager;
     protected RagWorker ragWorker;
     protected SkillsTools skillsTools;
     protected IJsonSerializer jsonSerializer = new Json2Serializer();
-    protected ExecutorService toolPool = createPool(Runtime.getRuntime().availableProcessors() * 2 + 2,
-            Runtime.getRuntime().availableProcessors() * 4 + 2,
-            512);
+    protected ExecutorService toolPool = SHARED_TOOL_POOL;
 
     /**
      * 语义推荐 embedding 缓存：可外部注入；为 null 时使用懒创建进程级共享单例（不启动后台刷盘线程）
