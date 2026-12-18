@@ -130,7 +130,7 @@ resources/assets/ops/agent/
     - `driverPool`：由 `AgentChatService` 持有，`HitlAgent.createPool(cpus*2+2, cpus*4+2, 16)`，`destroy()` 时关闭；
       不关闭 `SHARED_TOOL_POOL`。
 - **模型按请求构建、会话级隔离**：`AgentModelFactory.create(req)` 基于 `meta.baseUrl/apiKey` 与 `completion.model`
-  构建 `AgentStreamAiModel`（`HttpOpenAiStreamAiModel` 子类，独立 `HttpOpenAiModelStreamApi`，自定义消息转换）；
+  构建基座 `HttpOpenAiStreamAiModel`（独立 `HttpOpenAiModelStreamApi`）；
   基座 `HitlModelInvoker` 每轮推理通过 `agent.resolveRuntime(session).model()` 获取，请求结束随 Session 丢弃。
 - **上下文按请求创建**：`AgentContextMapper.map(req, fixedToolCount)` 构建新的 `HitlAgentContext`（不含模型配置）。
 - **会话扩展按请求写入**：创建 Session 后写入 `session.extensions` 请求级扩展键（`agent.sessionId`、`agent.action`、

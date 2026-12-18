@@ -54,8 +54,8 @@
       `new DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 包装自身上下文，依次
       `withToolManager(toolWrapper)`、`withModel(AgentModelFactory.create(req))`、`withRagWorker(ragWorker)`、
       `withSkillsTools(skillsTools)`，并 `session.setRuntimeContext(...)`；请求结束随 Session 丢弃；
-    - `AgentModelFactory` 提供 `create(req)` / `create(baseUrl, apiKey, model)`，基于 `HttpOpenAiStreamAiModel` 子类
-      `AgentStreamAiModel` 构建请求级流式模型（自定义消息转换，见 O-05），不使用 `session.cache`；
+  - `AgentModelFactory` 提供 `create(req)` / `create(baseUrl, apiKey, model)`，构建基座 `HttpOpenAiStreamAiModel`
+    （独立 `HttpOpenAiModelStreamApi`，消息转换由 `OpenAiMessageHelper` 完成，见 O-05），不使用 `session.cache`；
     - 工具线程池复用基座 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` / `cpus*4+2` / 队列 512 / `CallerRunsPolicy`），适配层
       不显式设置 `toolPool`；`embeddingCache` 不显式设置，由默认实现回退共享单例；
     - 每次 `/stream` 仅注册临时 `AgentActiveRun`，请求结束 finally 注销；
@@ -406,18 +406,13 @@
 
 ### O-05 `OpenAiMessageHelper`（`i2f.ai.rest.openai.model.OpenAiMessageHelper`）
 
-- **复用**：基座内部自动调用 `toOpenAiMessages`（Ai 消息 → OpenAI 消息）。
-- **基座缺陷**：
-    - 追加 `<upload_files>` 文本时拼接的是 `OpenAiUserContentText` 对象 `toString()` 而非 `getText()`，污染用户消息文本；
-    - 非图片文件在 `toOpenAiUserMessage` 循环中被忽略（`fileList` 仅收集图片）。
-- **适配层规避（`AgentModelFactory.AgentStreamAiModel`）**：覆写
-  `stream(AiRequest, Consumer<Reference<AssistantMessageChunk>>)`，
-  使用自定义消息转换：
-    - `UserMessage.text` 已由 `AgentMessageConverter` 按协议预拼接 `<upload_files>` 清单；
-    - `UserMessage.files` 仅放图片附件（`AiFile.url` 为压缩后的 base64 data-url），转换时直接组装
-      `OpenAiRichUserMessage`（文本项 + `image_url` 内容项），不走 `OpenAiMessageHelper` 的 `<upload_files>` 追加逻辑；
-    - 响应分片转换为 `AssistantMessageChunk`（text/thinking/finishReason/tool_calls/usage）。
-- **迁移建议**：基座修复上述缺陷并支持非图片附件/文本清单后（B-03），由基座统一处理。
+- **职责**：基座 `HttpOpenAiStreamAiModel` 通过 `toOpenAiCompletionReqDto` 组装工具定义与 OpenAI 消息，请求构造与
+  分片转换分别由 `convertRequest` / `convertChunk` 钩子完成。
+- **用户消息约定**：`UserMessage.text` 由 `AgentMessageConverter` 拼接 `<upload_files>` 清单；`UserMessage.files`
+  存放图片附件（`AiFile.url` 为压缩后的 base64 data-url）。`toOpenAiUserMessage` 把文本与图片组装为
+  `OpenAiRichUserMessage`（文本项 + `image_url` 内容项）。
+- **能力限制**：非图片文件不参与 `toOpenAiUserMessage` 转换（需预处理或通过工具调用处理），适配层依赖
+  `<upload_files>` 清单向模型说明附件信息。
 
 ### O-06 图片压缩与临时文件（`ImageCompressor`、`TmpFileTools`、`OpenAiOpsProperties.vision`）
 
