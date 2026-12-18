@@ -4,6 +4,8 @@ import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
 import i2f.ai.std.rag.RagTools;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.service.annotations.*;
@@ -54,6 +56,10 @@ import java.util.function.Supplier;
  *     <li> {@code AiAgentContext} 不再维护，旧 {@code AiAgentContext.CONTEXT} ThreadLocal 不再设置；
  *          工具执行期可通过 {@code ToolCallContextHolder} 获取 {@link HitlAgent#HOLDER_KEY_SESSION} 等上下文。</li>
  *     <li> {@link AiService#enable()} 保持忽略。</li>
+ *     <li> 参数注入：支持 {@link HitlAgent}、{@link HitlAgentContext}、{@link HitlRequest}、
+ *          {@link HitlRuntimeContext}、{@link HitlToolCallApprovalStrategy}、{@link HitlToolCallInterceptor}、
+ *          {@link HitlServiceEventConsumer}、{@link HitlServiceSessionMutator}，
+ *          方便调用方直接替换控制面/运行面能力、订阅事件以及驱动前修改会话。</li>
  *     <li> 返回类型不再兼容 AiAgent 类型：支持 {@code void/Void}、{@code Object}/{@link HitlAgentSession}、
  *          {@link HitlStructureResult}、{@link HitlMessage}、{@code CharSequence}，其余类型按结构化输出处理。</li>
  *     <li> 技能/RAG 工具自动补齐：基座 ToolManager 未提供同名（含 provider 前缀后缀）工具时自动补齐。</li>
@@ -112,6 +118,11 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
         HitlAgent agent = null;
         HitlAgentContext agentContext = null;
         HitlRequest request = new HitlRequest();
+        HitlRuntimeContext hitlRuntimeContext = null;
+        HitlToolCallApprovalStrategy toolCallApprovalStrategy = null;
+        HitlToolCallInterceptor toolCallInterceptor = null;
+        HitlServiceEventConsumer eventConsumer = null;
+        HitlServiceSessionMutator sessionMutator = null;
         Set<String> includeToolTags = new LinkedHashSet<>();
         Set<String> includeSkillTags = new LinkedHashSet<>();
 
@@ -152,10 +163,37 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
                 }
                 methodUsedParameterSet.add(parameterNames[i]);
             }
+            if (arg instanceof HitlRuntimeContext) {
+                hitlRuntimeContext = (HitlRuntimeContext) arg;
+                methodUsedParameterSet.add(parameterNames[i]);
+            }
+            if (arg instanceof HitlToolCallApprovalStrategy) {
+                toolCallApprovalStrategy = (HitlToolCallApprovalStrategy) arg;
+                methodUsedParameterSet.add(parameterNames[i]);
+            }
+            if (arg instanceof HitlToolCallInterceptor) {
+                toolCallInterceptor = (HitlToolCallInterceptor) arg;
+                methodUsedParameterSet.add(parameterNames[i]);
+            }
+            if (arg instanceof HitlServiceEventConsumer) {
+                eventConsumer = (HitlServiceEventConsumer) arg;
+                methodUsedParameterSet.add(parameterNames[i]);
+            }
+            if (arg instanceof HitlServiceSessionMutator) {
+                sessionMutator = (HitlServiceSessionMutator) arg;
+                methodUsedParameterSet.add(parameterNames[i]);
+            }
         }
 
         if (agentContext == null) {
             agentContext = new HitlAgentContext();
+        }
+        // 参数传入的审批策略/工具拦截器直接覆盖控制面
+        if (toolCallApprovalStrategy != null) {
+            agentContext.setToolCallApprovalStrategy(toolCallApprovalStrategy);
+        }
+        if (toolCallInterceptor != null) {
+            agentContext.setToolCallInterceptor(toolCallInterceptor);
         }
 
         // 得到参数名 Map
@@ -176,8 +214,8 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
             throw new HitlServiceException("cannot found HitlAgent from context!", null, this, null);
         }
 
-        // 解析基础运行时上下文
-        HitlRuntimeContext baseRuntime = agent.resolveRuntime(null);
+        // 解析基础运行时上下文：优先使用参数传入的 HitlRuntimeContext
+        HitlRuntimeContext baseRuntime = hitlRuntimeContext != null ? hitlRuntimeContext : agent.resolveRuntime(null);
         if (baseRuntime == null) {
             baseRuntime = new DefaultHitlRuntimeContext();
         }
@@ -381,6 +419,21 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
             delegatingRuntime.withSkillsTools(filteredSkillsTools);
         }
         session.setRuntimeContext(delegatingRuntime);
+
+        // 事件订阅：在驱动前挂载，便于调用方观测运行过程
+        if (eventConsumer != null) {
+            session.onEvent(eventConsumer);
+        }
+        // 驱动前会话改写：允许调用方在装备完成后、调用 agent 前调整会话
+        if (sessionMutator != null) {
+            try {
+                sessionMutator.mutate(session);
+            } catch (HitlServiceException e) {
+                throw e;
+            } catch (Throwable e) {
+                throw new HitlServiceException("HitlServiceSessionMutator failed: " + e.getMessage(), e, session, this, requestToolManager);
+            }
+        }
 
         if (validMessage) {
             agent.append(session, request);
