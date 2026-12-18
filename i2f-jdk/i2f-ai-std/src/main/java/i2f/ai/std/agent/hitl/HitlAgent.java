@@ -2,18 +2,16 @@ package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.internal.*;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
+import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.agent.hitl.tool.impl.AnyTagAllowHitlToolCallApprovalStrategy;
-import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
-import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
-import i2f.ai.std.rag.RagWorker;
-import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
@@ -25,8 +23,6 @@ import i2f.ai.std.tool.schema.method.JsonSchemaMethod;
 import i2f.ai.std.tool.schema.method.JsonSchemaParameter;
 import i2f.invokable.method.IMethod;
 import i2f.mutator.BaseMutator;
-import i2f.serialize.std.str.json.IJsonSerializer;
-import i2f.serialize.str.json.impl.Json2Serializer;
 import i2f.typeof.token.TypeToken;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -60,17 +56,11 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             Runtime.getRuntime().availableProcessors() * 4 + 2,
             512);
 
-    protected AiModel model;
-    protected ToolManager toolManager;
-    protected RagWorker ragWorker;
-    protected SkillsTools skillsTools;
-    protected IJsonSerializer jsonSerializer = new Json2Serializer();
-    protected ExecutorService toolPool = SHARED_TOOL_POOL;
-
     /**
-     * 语义推荐 embedding 缓存：可外部注入；为 null 时使用懒创建进程级共享单例（不启动后台刷盘线程）
+     * Agent 默认运行期依赖上下文；Session 未指定运行时上下文时使用。
+     * 可通过 setRuntimeContext 注入 Spring 默认实现 Bean，或在创建 Session 后用委托包装器覆盖部分能力。
      */
-    protected RagEmbeddingCache embeddingCache;
+    protected HitlRuntimeContext runtimeContext = new DefaultHitlRuntimeContext();
 
     public static ExecutorService createPool(int coreSize, int maxSize, int queueSize) {
         return new ThreadPoolExecutor(coreSize, maxSize,
@@ -82,33 +72,14 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     }
 
     /**
-     * 获取 embedding 缓存：优先使用注入实例，否则懒创建进程级共享单例并仅加载一次本地缓存
+     * 解析会话生效的运行期上下文：Session 指定了运行时上下文则优先使用 Session 的，否则使用 Agent 自身的
      */
-    public RagEmbeddingCache resolveEmbeddingCache() {
-        if (this.embeddingCache != null) {
-            return this.embeddingCache;
+    public HitlRuntimeContext resolveRuntime(HitlAgentSession session) {
+        if (session != null && session.getRuntimeContext() != null) {
+            return session.getRuntimeContext();
         }
-        RagEmbeddingCache cache = SHARED_EMBEDDING_CACHE;
-        if (cache != null) {
-            return cache;
-        }
-        synchronized (HitlAgent.class) {
-            cache = SHARED_EMBEDDING_CACHE;
-            if (cache == null) {
-                cache = new RagEmbeddingCache("dynamic-recommend");
-                try {
-                    cache.load();
-                } catch (Exception e) {
-                    // 加载本地缓存失败不影响推理流程
-                }
-                cache.run();
-                SHARED_EMBEDDING_CACHE = cache;
-            }
-            return cache;
-        }
+        return runtimeContext;
     }
-
-    protected static volatile RagEmbeddingCache SHARED_EMBEDDING_CACHE;
 
     /**
      * 创建单 Session（不触发推理）
@@ -688,6 +659,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         HitlToolCallApprovalStrategy approvalStrategy = getToolCallApprovalStrategy(ctx);
 
         Map<String, ToolDefinition> tools = new HashMap<>();
+        ToolManager toolManager = resolveRuntime(session).toolManager();
         if (toolManager != null) {
             List<ToolDefinition> list = toolManager.listTools();
             if (list != null) {

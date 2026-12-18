@@ -10,7 +10,8 @@
 
 - 当前阶段：**前端改造完成，已完成基座最新变更适配（编译通过），待集成回归与验收**
 - 最近更新时间：已按 `feature.md` 最后提交（`de74eca89`）之后的基座变更完成 agent 侧适配（`SHARED_TOOL_POOL`、
-  `HitlModelFactory/modelFactory`、`session.extensions/cache`、基座工具类统一/自动配置 Bean），模块离线编译通过；下一步进行回归与验收测试。
+  `HitlRuntimeContext`（取代 `HitlModelFactory/modelFactory`）、`session.extensions/cache`、基座工具类统一/自动配置 Bean），
+  模块离线编译（JDK8）通过；下一步进行回归与验收测试。
 - 已完成：
     -
     基座调研：`HitlAgent` / `HitlAgentSession` / `HitlAgentContext` / `HitlRequest` / `HitlMessage` / `HitlAgentEventType` /
@@ -27,15 +28,20 @@
       模块离线编译（`-am compile -o -q`）通过。
     - 前端复制与协议改造：`resources/assets/ops/agent/**` 已从 `open-ai`
       复制并完成加密/明文兼容、多轮占位、审批回填、`/interject`、`/cancel`、SHA-256 上传、存储 key 与路径替换。
-  - 基座变更适配：`AgentModelFactory`/`AgentContextMapper` 改为基座 `HitlModelFactory` + `session.cache`；
-    `AgentChatService` 移除自有工具线程池改用基座 `SHARED_TOOL_POOL`，创建 session 后写入 `extensions`，
-    注入基座自动配置的 `DynamicToolLoaderTools`/`RecycleTools` Bean；`AgentToolContextAdapter.begin` 注入
-    `RecycleTools.setRecycleMap`；`AgentToolManagerWrapper` 注释与复用逻辑更新。
+  - 基座变更适配：基座新增 `runtime` 包（`HitlRuntimeContext`/`DefaultHitlRuntimeContext`/`DelegatingHitlRuntimeContext`），
+    移除 `HitlModelFactory`/`HitlAgentContext.modelFactory`，`HitlAgent`/`HitlAgentSession` 两级持有 `runtimeContext`
+    （Session 优先，否则 Agent 自身），委托上下文规则为字段非空用本类、否则委托 parent；`AgentContextMapper` 移除模型配置；
+    `AgentModelFactory` 精简为 `create(req)`/`create(baseUrl,apiKey,model)`；`AgentChatService` 注入可选基座
+    `HitlRuntimeContext` Bean 作为 Agent 自身上下文，创建 session 后以 `DelegatingHitlRuntimeContext` 仅覆盖请求级
+    `model`/`toolManager`（及按需 `ragWorker`/`skillsTools`）并 `session.setRuntimeContext(...)`；工具线程池复用基座
+    `SHARED_TOOL_POOL`，创建 session 后写入 `extensions`，注入基座自动配置的 `DynamicToolLoaderTools`/`RecycleTools` Bean；
+    `AgentToolContextAdapter.begin` 注入 `RecycleTools.setRecycleMap`；`AgentToolManagerWrapper` 注释与复用逻辑更新；
+    `AiToolsAutoConfiguration` 以 `@ConditionalOnMissingBean` 注册默认 `HitlRuntimeContext` Bean。
 - 未完成：回归与验收测试。
 - 架构要点（已确定）：
-    - 每 `/stream` 请求新建 `HitlAgent` + Session；模型由 `HitlAgentContext.modelFactory` 按会话解析（实例缓存
-      `session.cache`）；工具线程池默认复用基座 `HitlAgent.SHARED_TOOL_POOL`；共享 `embeddingCache` 使用基座进程级单例、
-      `toolManager`/`ragWorker`/`skillsTools` 共享；
+    - 每 `/stream` 请求新建 `HitlAgent` + Session；运行期依赖由 `HitlRuntimeContext` 统一提供：Agent 自身上下文优先使用基座
+      默认实现 Bean，创建 Session 后以 `DelegatingHitlRuntimeContext` 包装并仅覆盖请求级模型与工具包装器，实现请求级隔离；
+      工具线程池默认复用基座 `HitlAgent.SHARED_TOOL_POOL`；`embeddingCache` 走基座懒创建进程级单例；
     - 无跨请求服务端会话状态，全量 messages 重建；审批回填走 `resolveApproval`；总结轮按普通对话；
     - 仅请求驱动期间在 `AgentActiveRunRegistry` 登记临时 ActiveRun（支持 `/interject`、`/cancel`），finally 注销。
 
@@ -57,11 +63,11 @@
 - [x] `data/AgentEventTypes.java`
   ：补充扩展事件类型常量（`action_approval_required`、`action_summary_done`、`action_run_status`、`assistant_done`、`echo_error`、`[DONE]`
   等）
-- [x] `service/AgentModelFactory.java`：适配基座 `HitlModelFactory`，`createFactory(req)` 按会话在 `session.cache`
-  缓存模型实例（首次 `create` 构建 `HttpOpenAiStreamAiModel`/`HttpOpenAiModelStreamApi`，子类覆写 `stream()` 修正
-  `OpenAiMessageHelper` 第108行缺陷），避免基座 `effectAiModel` 每轮重建模型
-- [x] `service/AgentContextMapper.java`：DTO → `HitlAgentContext`（开关、限额、回收 10/512、LRU + 固定工具补偿、历史 50、审批策略、
-  `modelFactory` 模型工厂）
+- [x] `service/AgentModelFactory.java`：精简为 `create(req)`/`create(baseUrl,apiKey,model)` 构建修正版流式模型
+  （`AgentStreamAiModel` 子类覆写 `stream()` 修正 `OpenAiMessageHelper` 第108行缺陷），通过会话级
+  `DelegatingHitlRuntimeContext.withModel(...)` 注入，不再作为模型工厂/不使用 `session.cache`
+- [x] `service/AgentContextMapper.java`：DTO → `HitlAgentContext`（开关、限额、回收 10/512、LRU + 固定工具补偿、历史 50、审批策略；
+  不含模型配置）
 - [x] `service/AgentApprovalStrategy.java`：对齐前端 `autoApprovalToolTags` / `enableFullAccess` 语义的审批策略
 
 ### 2.2 运行期临时上下文
@@ -130,8 +136,11 @@
 
 - [x] `service/AgentChatService.java`：
     - [x] 入参解密与校验（必填字段、sessionId 格式、消息上限、单条长度上限）
-  - [x] 每请求临时构建 `HitlAgent` + `HitlAgentContext`（`modelFactory` 按会话解析模型；工具线程池复用基座
-    `HitlAgent.SHARED_TOOL_POOL`，不再自建 `sharedToolPool`；`embeddingCache` 使用基座共享单例；不设置 `agent.model`）
+  - [x] 每请求临时构建 `HitlAgent` + `HitlAgentContext`：Agent 自身上下文优先注入基座默认 `HitlRuntimeContext` Bean；创建
+    Session 后以 `DelegatingHitlRuntimeContext` 包装并仅覆盖请求级 `model`/`toolManager`（及按需 `ragWorker`/
+    `skillsTools`）
+    后 `session.setRuntimeContext(...)`；工具线程池复用基座 `HitlAgent.SHARED_TOOL_POOL`，不再自建 `sharedToolPool`；
+    `embeddingCache` 使用基座共享单例；不设置 `agent.model`
   - [x] 注入基座自动配置的 `DynamicToolLoaderTools`/`RecycleTools` Bean（`@Autowired(required=false)`）并通过
     `collectLocalToolBeans()` 传入工具包装器
     - [x] 全量消息转种子（`AgentMessageConverter`）+ 提示注入（`AgentPromptInjector`）
@@ -198,8 +207,10 @@
 - [x] 
   编译：
   `D:\maven\apache-maven-3.9.11\bin\mvn.cmd -o -q -pl i2f-springboot/i2f-springboot-ops-starter -am compile -DskipTests`
-  （旧命令中的 `C:\home\maven\apache-maven-3.6.3` 路径已失效；基座变更适配后已重新编译通过）
-- [x] 确认未修改基座：`git status` 检查 `i2f-ai-std`、`i2f-ai-rest-openai` 无改动
+  （旧命令中的 `C:\home\maven\apache-maven-3.6.3` 路径已失效；基座变更适配后已重新编译通过；需先
+  `set JAVA_HOME=C:\Java\jdk1.8.0_201`，否则默认 JDK17 编译 `RagHelper` 会报类型推断错误）
+- [x] 基座改动范围确认：`git status` 仅 `i2f-ai-std` 的 `hitl` 运行期上下文相关文件（`runtime` 包、`HitlAgent`/
+  `HitlAgentContext`/`HitlAgentSession`/内部类、删除 `HitlModelFactory`）与 `AiToolsAutoConfiguration` 有改动，其余基座模块无改动
 - [ ] 单测（如模块具备测试依赖）：
     - [ ] `AgentMessageConverter` 双向转换测试
     - [ ] `AgentEventBridge` 事件映射测试
@@ -230,11 +241,13 @@
 
 ## 6. 基座改造待办（不在本次实施范围，详见 feature.md）
 
-- [x] 每请求/每会话模型解析 SPI：已提供 `HitlModelFactory` + `HitlAgentContext.modelFactory`（`4a0159e4d`，agent 已适配）
+- [x] 每请求/每会话模型解析：已提供 `HitlRuntimeContext.model()`（`4a0159e4d` 的 `HitlModelFactory` 已被本轮工作区调整取代：
+  删除 `HitlModelFactory`/`HitlAgentContext.modelFactory`，模型解析合并到 `HitlRuntimeContext`；agent 已适配）
 - [x] 共享 toolPool/embeddingCache 的 Builder/注入约定：已提供 `HitlAgent.SHARED_TOOL_POOL`（`960d3a520`）与基座
-  `RagEmbeddingCache`（`b8baf8185`，ops 旧类已删除）
+  `RagEmbeddingCache`（`b8baf8185`，ops 旧类已删除）；本轮新增 `DefaultHitlRuntimeContext` 统一承载并由
+  `AiToolsAutoConfiguration` 注册默认 Bean
 - [x] 会话扩展状态字段（extensions）：已提供 `HitlAgentSession.extensions`（`extension(key,value)`）与 `transient cache`
-  （`a79bcc2a7`/`4a0159e4d`，agent 已写入扩展键并用于模型缓存）
+  （`a79bcc2a7`/`4a0159e4d`，agent 已写入扩展键；模型不再使用 `cache` 缓存）
 - [x] 统一工具类命名/归属：`McpProviderTools` 由基座 `DynamicToolLoaderTools` 替代、ops 旧 `RecycleTools`/
   `RagEmbeddingCache`
   已删除、`RecycleTools` 回收映射统一走 `ToolCallContextHolder`（`CONTEXT_KEY_RECYCLE_MAP`）、`AiToolsAutoConfiguration`
@@ -293,3 +306,15 @@
       `AgentToolManagerWrapper` 更新类/方法注释与本地工具复用说明；`AgentOpsController` 无需变更；
     - 同步更新 `feature.md`（速览表、B-01/B-09/B-11、O-04/O-07/O-08、新增第六节基座变更核对记录）、`plan.md`
       （3.1/3.3/5.3/5.4/6/10 与模块说明）、`todo.md`；模块离线编译通过。下一步：集成回归与验收测试。
+- 运行期上下文收敛（2026-12-18）：移除 `HitlModelFactory` 与 `HitlAgentContext.modelFactory`，新增基座
+  `i2f.ai.std.agent.hitl.runtime` 包：
+    - `HitlRuntimeContext` 全部改为无参获取方法（
+      `model/toolManager/ragWorker/skillsTools/jsonSerializer/toolPool/embeddingCache`），
+      `DefaultHitlRuntimeContext` 默认实现（`embeddingCache()` 懒创建进程级共享单例）；
+    - `DelegatingHitlRuntimeContext` 去掉 `*Override` 标志与模型解析函数，统一规则“本类字段非空用本类的，否则委托 parent”；
+    - `HitlAgent`/`HitlAgentSession` 两级 `runtimeContext`（Session 优先，否则 Agent 自身），基座内部统一改用
+      `resolveRuntime(session)` 获取依赖；`AiToolsAutoConfiguration` 注册默认 `HitlRuntimeContext` Bean；
+    - agent 侧 `AgentModelFactory` 精简为 `create(req)`/`create(baseUrl,apiKey,model)`、`AgentContextMapper` 移除模型配置、
+      `AgentChatService` 以会话级 `DelegatingHitlRuntimeContext` 覆盖请求级模型与工具包装器；不添加 `copy`；
+    - 同步更新 `feature.md`、`plan.md`、`todo.md`；JDK8 离线编译通过（含 `i2f-ai-std`、`i2f-springboot-ai-starter`、
+      `i2f-springboot-ops-starter`）。

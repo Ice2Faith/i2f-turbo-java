@@ -12,10 +12,7 @@ import org.springframework.context.ApplicationContextAware;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * @author Ice2Faith
@@ -56,25 +53,45 @@ public class SpringContext implements IWritableNamingContext, ApplicationContext
 
     @Override
     public <T> T getBean(String name) {
-        return (T) applicationContext.getBean(name);
+        try {
+            return (T) applicationContext.getBean(name);
+        } catch (Exception e) {
+            // ignore, missing bean
+        }
+        return null;
     }
 
     @Override
     public <T> Map<String, T> getBeansMap(Class<T> clazz) {
-        return applicationContext.getBeansOfType(clazz);
+        try {
+            return applicationContext.getBeansOfType(clazz);
+        } catch (Exception e) {
+            // ignore, missing bean
+        }
+        return new HashMap<>();
     }
 
     @Override
     public <T> T getBean(Class<T> clazz) {
-        return applicationContext.getBean(clazz);
+        try {
+            return applicationContext.getBean(clazz);
+        } catch (Exception e) {
+            // ignore, missing bean
+        }
+        return null;
     }
 
     @Override
     public <T> List<T> getBeans(Class<T> clazz) {
-        Map<String, T> map = applicationContext.getBeansOfType(clazz);
-        ArrayList<T> ret = new ArrayList<>(map.values());
-        AnnotationAwareOrderComparator.sort(ret);
-        return ret;
+        try {
+            Map<String, T> map = applicationContext.getBeansOfType(clazz);
+            ArrayList<T> ret = new ArrayList<>(map.values());
+            AnnotationAwareOrderComparator.sort(ret);
+            return ret;
+        } catch (Exception e) {
+            // ignore, missing bean
+        }
+        return new ArrayList<>();
     }
 
     @Override

@@ -5,6 +5,7 @@ import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiRequest;
@@ -18,6 +19,7 @@ import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
 import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
+import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.definition.ToolDefinition;
 
 import java.util.*;
@@ -67,7 +69,8 @@ public class HitlContextInjector {
 
     protected void injectSkills(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
-        SkillsTools skillsTools = agent.getSkillsTools();
+        HitlRuntimeContext runtime = agent.resolveRuntime(session);
+        SkillsTools skillsTools = runtime.skillsTools();
         if (!ctx.isEnableSkills() || !ctx.isEnableTools() || skillsTools == null) {
             return;
         }
@@ -90,8 +93,10 @@ public class HitlContextInjector {
             return;
         }
         List<ToolDefinition> tools = new ArrayList<>();
-        if (agent.getToolManager() != null) {
-            List<ToolDefinition> managerTools = agent.getToolManager().listTools();
+        HitlRuntimeContext runtime = agent.resolveRuntime(session);
+        ToolManager toolManager = runtime.toolManager();
+        if (toolManager != null) {
+            List<ToolDefinition> managerTools = toolManager.listTools();
             if (managerTools != null) {
                 tools.addAll(managerTools);
             }
@@ -151,7 +156,8 @@ public class HitlContextInjector {
 
     protected void injectPositiveRag(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
-        RagWorker ragWorker = agent.getRagWorker();
+        HitlRuntimeContext runtime = agent.resolveRuntime(session);
+        RagWorker ragWorker = runtime.ragWorker();
         if (!ctx.isEnableRags() || !ctx.isEnablePositiveRag() || ragWorker == null) {
             return;
         }
@@ -171,7 +177,7 @@ public class HitlContextInjector {
             return;
         }
         // 结果以 SystemMessage 前置注入，不再以 UserMessage 追加尾部
-        SystemMessage sysMsg = new SystemMessage("search relative documents: \n\n" + agent.getJsonSerializer().serialize(result));
+        SystemMessage sysMsg = new SystemMessage("search relative documents: \n\n" + runtime.jsonSerializer().serialize(result));
         modelReq.getMessageList().add(0, sysMsg);
         HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_SYSTEM_INJECT, HitlMessage.fromAiMessage(sysMsg));
     }
@@ -182,8 +188,9 @@ public class HitlContextInjector {
     protected List<String> recommendSkills(HitlAgentSession session, AiRequest modelReq) {
         HitlAgentContext ctx = session.getContext();
         List<String> recommendNames = new ArrayList<>();
-        SkillsTools skillsTools = agent.getSkillsTools();
-        RagWorker ragWorker = agent.getRagWorker();
+        HitlRuntimeContext runtime = agent.resolveRuntime(session);
+        SkillsTools skillsTools = runtime.skillsTools();
+        RagWorker ragWorker = runtime.ragWorker();
         if (!ctx.isEnableSkills() || skillsTools == null) {
             return recommendNames;
         }
@@ -214,7 +221,7 @@ public class HitlContextInjector {
                 tags.addAll(tool.getTags());
             }
             String text = tool.getName() + " (" + tags + ") " + " | " + tool.getDescription();
-            RagEmbedding embedding = agent.resolveEmbeddingCache().embed(ragWorker.getModel(), text);
+            RagEmbedding embedding = runtime.embeddingCache().embed(ragWorker.getModel(), text);
             store.store(embedding);
             skillMap.put(embedding.getId(), tool);
         }
@@ -357,7 +364,8 @@ public class HitlContextInjector {
         if (!ctx.isEnableLruToolRecommend()) {
             return recommendNames;
         }
-        RagWorker ragWorker = agent.getRagWorker();
+        HitlRuntimeContext runtime = agent.resolveRuntime(session);
+        RagWorker ragWorker = runtime.ragWorker();
         if (ragWorker == null || ragWorker.getModel() == null) {
             return recommendNames;
         }
@@ -379,7 +387,7 @@ public class HitlContextInjector {
                 tags.addAll(tool.getTags());
             }
             String text = tool.getName() + " (" + tags + ") " + " | " + tool.getDescription();
-            RagEmbedding embedding = agent.resolveEmbeddingCache().embed(ragWorker.getModel(), text);
+            RagEmbedding embedding = runtime.embeddingCache().embed(ragWorker.getModel(), text);
             store.store(embedding);
             toolMap.put(embedding.getId(), tool);
         }

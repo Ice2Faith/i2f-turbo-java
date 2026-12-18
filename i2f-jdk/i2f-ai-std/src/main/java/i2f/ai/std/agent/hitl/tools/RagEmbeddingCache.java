@@ -27,6 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 @Data
 public class RagEmbeddingCache {
+    protected static volatile RagEmbeddingCache SHARED_EMBEDDING_CACHE;
+
     protected final String type;
     protected final File saveFile;
     protected final LruMap<String, RagEmbedding> cache = new LruMap<>(8192);
@@ -36,6 +38,27 @@ public class RagEmbeddingCache {
     public RagEmbeddingCache(String type) {
         this.type = type;
         this.saveFile = new File(StdConst.RUNTIME_TMP_DIR + "/embedding-cache/" + type + ".json");
+    }
+
+    public static RagEmbeddingCache sharedEmbeddingCache() {
+        RagEmbeddingCache cache = SHARED_EMBEDDING_CACHE;
+        if (cache != null) {
+            return cache;
+        }
+        synchronized (RagEmbeddingCache.class) {
+            cache = SHARED_EMBEDDING_CACHE;
+            if (cache == null) {
+                cache = new RagEmbeddingCache("dynamic-recommend");
+                try {
+                    cache.load();
+                } catch (Exception e) {
+                    // 加载本地缓存失败不影响推理流程
+                }
+                cache.run();
+                SHARED_EMBEDDING_CACHE = cache;
+            }
+            return cache;
+        }
     }
 
 

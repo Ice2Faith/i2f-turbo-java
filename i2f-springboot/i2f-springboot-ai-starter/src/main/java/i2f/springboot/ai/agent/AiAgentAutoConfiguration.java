@@ -2,11 +2,15 @@ package i2f.springboot.ai.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import i2f.ai.std.agent.AiAgent;
+import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
+import i2f.ai.std.agent.hitl.runtime.impl.ContextHitlRuntimeContext;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.extension.jackson.serializer.JacksonJsonSerializer;
 import i2f.serialize.std.str.json.IJsonSerializer;
+import i2f.spring.core.SpringContext;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,5 +60,24 @@ public class AiAgentAutoConfiguration implements ApplicationContextAware {
                 .jsonSerializer(jsonSerializer)
                 .ragWorker(ragWorker)
                 .jsonSchemaAnnotationResolver(jsonSchemaAnnotationResolver);
+    }
+
+    @ConditionalOnExpression("${i2f.springboot.ai.agent.runtime-context.enable:true}")
+    @ConditionalOnMissingBean(HitlRuntimeContext.class)
+    @Bean
+    public HitlRuntimeContext hitlRuntimeContext() {
+        return new ContextHitlRuntimeContext(new SpringContext(applicationContext));
+    }
+
+    @ConditionalOnExpression("${i2f.springboot.ai.agent.hitl.enable:true}")
+    @ConditionalOnMissingBean(HitlAgent.class)
+    @Bean
+    public HitlAgent hitlAgent(@Autowired(required = false) HitlRuntimeContext hitlRuntimeContext) {
+        HitlAgent agent = new HitlAgent();
+        if (hitlRuntimeContext == null) {
+            hitlRuntimeContext = new ContextHitlRuntimeContext(new SpringContext(applicationContext));
+        }
+        agent.setRuntimeContext(hitlRuntimeContext);
+        return agent;
     }
 }

@@ -1,10 +1,8 @@
 package i2f.ai.std.agent.hitl.internal;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
-import i2f.ai.std.agent.hitl.factory.HitlModelFactory;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.impl.AssistantMessage;
@@ -44,7 +42,7 @@ public class HitlModelInvoker {
      * @return 完整助手消息；流式模式下由全部分片合并得到
      */
     public AssistantMessage invoke(HitlAgentSession session, AiRequest modelReq) {
-        AiModel model = effectAiModel(session, agent);
+        AiModel model = agent.resolveRuntime(session).model();
         if (model == null) {
             throw new IllegalStateException("model is null, please set model!");
         }
@@ -52,18 +50,6 @@ public class HitlModelInvoker {
             return model.generate(modelReq);
         }
         return streamInvoke(session, (StreamAiModel) model, modelReq);
-    }
-
-    public AiModel effectAiModel(HitlAgentSession session, HitlAgent agent) {
-        HitlAgentContext context = session.getContext();
-        HitlModelFactory modelFactory = context.getModelFactory();
-        if (modelFactory != null) {
-            AiModel ret = modelFactory.create(session);
-            if (ret != null) {
-                return ret;
-            }
-        }
-        return agent.getModel();
     }
 
     /**

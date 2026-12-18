@@ -5,6 +5,7 @@ import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
@@ -478,13 +479,14 @@ public class HitlHistoryCompactor {
                         AssistantMessage assMsg = (AssistantMessage) msg;
                         List<ToolCallRequest> calls = assMsg.getToolCallRequestList();
                         if (calls != null && !calls.isEmpty()) {
+                            HitlRuntimeContext runtime = agent.resolveRuntime(session);
                             for (ToolCallRequest func : calls) {
                                 String arguments = func.getArguments();
                                 if (arguments != null && arguments.length() > recycleToolArgumentMinLength) {
                                     try {
-                                        Map<String, Object> argsMap = agent.getJsonSerializer().deserializeAsMap(arguments);
+                                        Map<String, Object> argsMap = runtime.jsonSerializer().deserializeAsMap(arguments);
                                         RecycleTools.recycleArguments(argsMap, recycleToolArgumentMinLength, recycleMap);
-                                        arguments = agent.getJsonSerializer().serialize(argsMap);
+                                        arguments = runtime.jsonSerializer().serialize(argsMap);
                                         func.setArguments(arguments);
                                     } catch (Exception e) {
                                         // 回收参数失败不影响主流程

@@ -12,7 +12,8 @@ import i2f.springboot.ops.agent.data.AgentOperateDto;
  *     <li>工具回收：默认保留最近 10 条/512 长度，非正数回退默认值（旧控制器语义）</li>
  *     <li>LRU：maxLruToolsCount = 前端 lruToolMaxSize（默认 20）+ 固定工具数</li>
  *     <li>审批：AgentApprovalStrategy 对齐前端 autoApprovalToolTags / enableFullAccess</li>
- *     <li>模型：通过基座 {@code HitlAgentContext.modelFactory} 按会话解析模型（见 {@link AgentModelFactory}）</li>
+ *     <li>模型：不在控制面配置，由会话运行期上下文 {@code HitlRuntimeContext} 提供
+ *     （见 {@link AgentChatService} 会话级委托覆盖与 {@link AgentModelFactory}）</li>
  * </ul>
  *
  * @author Ice2Faith
@@ -71,9 +72,6 @@ public class AgentContextMapper {
             throw new IllegalArgumentException("request must not be null!");
         }
         HitlAgentContext ctx = new HitlAgentContext();
-
-        // 模型工厂：每轮推理由基座 HitlModelInvoker 调用，模型实例缓存在 session.cache（不序列化）
-        ctx.setModelFactory(AgentModelFactory.createFactory(req));
 
         // 工具总开关与并行/顺序策略
         ctx.setEnableTools(req.isEnableTools());

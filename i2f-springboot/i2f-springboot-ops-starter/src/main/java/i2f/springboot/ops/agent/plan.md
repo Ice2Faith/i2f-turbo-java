@@ -9,8 +9,9 @@
 > 请求结束即丢弃；服务端**不跨请求保存会话状态**，历史消息由前端全量携带重建。仅在单次请求的流式驱动期间
 > 保留临时 `ActiveRun` 上下文，用于支持 `/interject`（运行中插话）与 `/cancel`（取消）。
 >
-> **基座同步（feature.md 最后一次提交 `de74eca89` 之后）**：基座已提供 `HitlAgent.SHARED_TOOL_POOL`、
-> `HitlModelFactory` + `HitlAgentContext.modelFactory`、`HitlAgentSession.extensions/cache`，并统一了
+> **基座同步（feature.md 最后一次提交 `de74eca89` 之后，含本轮工作区调整）**：基座已提供 `HitlAgent.SHARED_TOOL_POOL`、
+> `HitlAgentSession.extensions/cache`、`HitlRuntimeContext` 运行期依赖上下文（`DefaultHitlRuntimeContext` +
+> `DelegatingHitlRuntimeContext`，取代 `HitlModelFactory`/`HitlAgentContext.modelFactory`），并统一了
 > `RecycleTools`/`RagEmbeddingCache`/`DynamicToolLoaderTools` 等工具类；agent 侧适配已同步（详见 `feature.md` 第六节）。
 
 ---
@@ -34,8 +35,8 @@ i2f/springboot/ops/agent/
 │   ├── AgentChatService.java        // 核心编排：/stream -> 临时 Agent 构建 -> 种子转换 -> 驱动 -> SSE -> 清理
 │   ├── AgentActiveRunRegistry.java  // 运行期临时注册表：sessionId -> AgentActiveRun（仅驱动期间存在）
 │   ├── AgentActiveRun.java          // 一次请求的活跃运行上下文（agent/session/driverThread/writer/扩展状态）
-│   ├── AgentModelFactory.java       // 根据 meta(baseUrl/apiKey)+model 构建基座 HitlModelFactory（模型实例缓存 session.cache）
-│   ├── AgentContextMapper.java      // AgentOperateDto -> HitlAgentContext（开关/限额/审批策略/回收/LRU/模型工厂）
+│   ├── AgentModelFactory.java       // 根据 meta(baseUrl/apiKey)+model 构建修正版流式模型（注入会话级 HitlRuntimeContext）
+│   ├── AgentContextMapper.java      // AgentOperateDto -> HitlAgentContext（开关/限额/审批策略/回收/LRU）
 │   └── AgentApprovalStrategy.java   // 对齐前端 autoApprovalToolTags / enableFullAccess 语义的审批策略
 ├── support/
 │   ├── AgentMessageConverter.java   // 前端消息(OpenAiMessageVo/Ai 消息) <-> HitlMessage 双向转换
@@ -112,20 +113,30 @@ resources/assets/ops/agent/
 - **不上服务端长期会话表**：不按 sessionId 持有 `HitlAgent` / `HitlAgentSession`；每次 `/stream` 请求重新构建。
 - **无跨请求服务端状态**：历史消息、`sessionRecordsMap`、`recycleMap`、`lruToolNames`、`truthContent`、`memoryBucket`、
   `webjsToolResults`、`toolApprovalList` 等全部由前端随请求携带（与旧控制器无状态语义一致）。
-- **共享重资源，避免泄漏**：临时 `HitlAgent` 必须注入共享依赖，不得让其额外新建线程池：
+- **运行期上下文分层**：基座 `HitlRuntimeContext` 统一承载
+  `model/toolManager/ragWorker/skillsTools/jsonSerializer/toolPool/embeddingCache`
+  （全部无参获取方法）。`HitlAgent.runtimeContext` 为 Agent 自身上下文（优先注入基座 `AiToolsAutoConfiguration` 的
+  `DefaultHitlRuntimeContext` Bean，未注册时使用 `HitlAgent` 内建默认实例）；`HitlAgentSession.runtimeContext`
+  （transient）为会话级覆盖，
+  `HitlAgent.resolveRuntime(session)` 规则为 Session 优先，否则 Agent 自身。
+- **共享重资源，避免泄漏**：临时 `HitlAgent` 必须复用共享依赖，不得额外新建线程池：
     - `toolManager`（包装后的 `AgentToolManagerWrapper`）；`DynamicToolLoaderTools`/`RecycleTools` 优先复用基座
       `AiToolsAutoConfiguration` 自动配置的 Bean（未注册时由包装器本地补齐）；
-    - `ragWorker`、`skillsTools`；
-    - `toolPool`：基座已提供进程级共享 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` 核心/`cpus*4+2` 最大/队列 512），
-      默认 `toolPool` 即指向该共享池，临时 agent **不再显式 `setToolPool`**；
-    - `embeddingCache`：保持 null 使用基座进程级共享单例（基座 `RagEmbeddingCache`，ops 旧同名类已删除），
-      用于技能/工具语义推荐；
+  - `toolPool`：基座 `DefaultHitlRuntimeContext` 默认指向进程级共享 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` 核心/
+    `cpus*4+2`
+    最大/队列 512），临时 agent 不显式 `setToolPool`；
+  - `embeddingCache`：默认 `null`，由 `DefaultHitlRuntimeContext.embeddingCache()` 懒创建进程级共享单例
+    （基座 `RagEmbeddingCache`，ops 旧同名类已删除），用于技能/工具语义推荐；
     - `jsonSerializer`、`restTemplate`、`objectMapper`。
-- **模型按会话解析**：`AgentModelFactory.createFactory(req)` 构建基座 `HitlModelFactory`，由 `AgentContextMapper`
-  设置到 `HitlAgentContext.modelFactory`；基座 `HitlModelInvoker.effectAiModel` 每轮推理调用工厂，工厂首次创建
-  `HttpOpenAiStreamAiModel` 后缓存到 `session.cache`（transient，不序列化）复用，临时 `HitlAgent` **不再设置 `agent.model`
-  **。
-- **上下文按请求创建**：`AgentContextMapper.map(req)` 构建新 `HitlAgentContext`（含审批策略、模型工厂）。
+- **模型按请求构建、会话级隔离**：`AgentModelFactory.create(req)` 直接构建本次请求的修正版流式模型；创建 session 后以
+  `DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 包装 Agent 自身上下文，调用 `withModel(...)`/
+  `withToolManager(...)`
+  （及按需 `withRagWorker/withSkillsTools`）并 `session.setRuntimeContext(...)`；基座 `HitlModelInvoker.effectAiModel`
+  每轮推理通过
+  `agent.resolveRuntime(session).model()` 获取，请求结束随 session 丢弃。
+- **委托覆盖规则**：`DelegatingHitlRuntimeContext` 不设 override 标志字段，每个无参 getter 均为「本类字段非空用本类的，否则委托
+  parent」。
+- **上下文按请求创建**：`AgentContextMapper.map(req)` 构建新 `HitlAgentContext`（含审批策略等，不含模型配置）。
 - **会话扩展按请求写入**：创建临时 session 后通过 `session.extension` 写入请求级扩展键（见 3.3 第 6 步）。
 - 请求处理完成（含异常）即丢弃临时 agent/session，可被 GC 回收。
 
@@ -159,10 +170,10 @@ resources/assets/ops/agent/
     - `MemoryTools.setMemoryBucket(req.getMemoryBucket())`；
     - `sessionRecordsMap = SessionRecordTools.replaceAllInContextHolder(req.getSessionRecordsMap())`（并回写 req）。
 3. **构建临时 `HitlAgent`**：
-    - `AgentContextMapper`（开关/限额/审批策略/回收/LRU，`maxLruToolsCount` 需加固定工具数，并设置 `modelFactory`）；
-    - `AgentModelFactory.createFactory(req)` 提供模型工厂（模型实例缓存于 `session.cache`）；
-    - 注入共享 `toolManager(wrapper)/ragWorker/skillsTools`；`toolPool` 使用基座默认 `SHARED_TOOL_POOL`，
-      `embeddingCache` 保持 null 使用基座共享单例；不设置 `agent.model`。
+    - `AgentContextMapper`（开关/限额/审批策略/回收/LRU，`maxLruToolsCount` 需加固定工具数）；
+    - `createAgent()` 创建临时 `HitlAgent`，优先注入基座默认 `HitlRuntimeContext` Bean（未注册时使用内建
+      `DefaultHitlRuntimeContext`）；不直接设置 `agent.model`/`toolManager`；
+    - 共享依赖保持基座默认：`toolPool` 指向 `SHARED_TOOL_POOL`，`embeddingCache` 走懒创建共享单例。
 4. **全量消息 → 种子 `HitlMessage`**（`AgentMessageConverter`）：
     - 逐条转换 `completion.messages` 中标准消息（user/system/assistant/tool）；忽略 `echo_*`/`request_tool` 等展示项；
     - user 附件走旧逻辑：`enableVisionImage` 时图片压缩 + base64 data-url → `UserMessage.files` + `<upload_files>` 文本；
@@ -186,6 +197,9 @@ resources/assets/ops/agent/
    - 写入 `session.extensions` 请求级扩展键：`agent.sessionId`（会话标识）、`agent.action`（前端动作）、
      `agent.model`（模型名）、`agent.sessionRecordsMap`（与工具上下文中 sessionRecordsMap 共享同一实例）；
      不写入 apiKey 等敏感信息；
+   - 会话级运行期上下文：`session.setRuntimeContext(buildSessionRuntime(agent, toolWrapper, req))`，以
+     `DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 仅覆盖请求级 `model`（`AgentModelFactory.create(req)`）与
+     `toolManager`（`toolWrapper`），以及按需 `ragWorker`/`skillsTools`；
     - 设置 `session.recycleMap`（过滤 null 的并发 Map，来自 `req.recycleMap`）；
     - 设置 `session.lruToolNames`：请求 `lruToolNames` 去重 + 固定工具名前置（见 5.4 / feature B-09）；
     - `webjsToolResults` → `session.toolPreCalledResultList`（`HitlToolPreCalledResult{id=tool_call_id, content}`）；
@@ -403,7 +417,7 @@ resources/assets/ops/agent/
 | `enableFullAccess`                                                                                                                                                | `AgentApprovalStrategy`（全免）                                                                          | 全部免审批                |
 | `autoApprovalToolTags`（扩展字段）                                                                                                                                      | 审批策略 `AgentApprovalStrategy`                                                                         | 前端自动审批标签             |
 | `action`                                                                                                                                                          | `action == "summary-history"` 仅控制忽略插话                                                                | 不映射基座 summary action |
-| `completion.model` / `meta.baseUrl` / `meta.apiKey`                                                                                                               | `HitlAgentContext.modelFactory`（`AgentModelFactory.createFactory(req)`，模型实例缓存 `session.cache`）       | 每请求构建工厂、按会话缓存模型实例    |
+| `completion.model` / `meta.baseUrl` / `meta.apiKey`                                                                                                               | 会话级 `DelegatingHitlRuntimeContext.withModel(AgentModelFactory.create(req))`                          | 每请求构建模型、会话级隔离        |
 | （请求级扩展信息）                                                                                                                                                         | `session.extensions`（`agent.sessionId` / `agent.action` / `agent.model` / `agent.sessionRecordsMap`） | 创建会话后写入，不写 apiKey    |
 | `webjsToolResults`                                                                                                                                                | `session.toolPreCalledResultList`                                                                    | 预执行结果                |
 | `recycleMap`                                                                                                                                                      | `session.recycleMap`                                                                                 | 回收映射同步               |
@@ -500,8 +514,9 @@ resources/assets/ops/agent/
 
 ## 10. 风险与注意事项
 
-- **不改基座约束**：所有基座缺口必须在适配层绕过，并在 `feature.md`
-  记录原生改造方案；不得修改 `i2f-ai-std` / `i2f-ai-rest-openai`。
+- **基座改动边界**：既有能力缺口仍在适配层绕过并在 `feature.md`
+  记录原生改造方案；本轮按需求对基座做了运行期上下文收敛（新增 `runtime` 包、移除 `HitlModelFactory/modelFactory`、
+  Session/Agent 两级 `runtimeContext`）。
 - **线程池泄漏风险**：基座 `HitlAgent` 默认 `toolPool` 已指向进程级共享 `HitlAgent.SHARED_TOOL_POOL`（不再每请求新建，
   `AgentChatService` 也不再自建工具线程池）；临时实例只保留自有驱动线程池 `driverPool`（Spring 销毁时关闭），
   `embeddingCache` 保持 null 使用基座共享单例；若未来新增共享线程池，仍需统一生命周期管理。

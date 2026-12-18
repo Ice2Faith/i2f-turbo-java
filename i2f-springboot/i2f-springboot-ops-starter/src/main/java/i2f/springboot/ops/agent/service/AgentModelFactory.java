@@ -5,8 +5,6 @@ import i2f.ai.rest.openai.model.HttpOpenAiStreamAiModel;
 import i2f.ai.rest.openai.model.data.*;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChoiceChunk;
 import i2f.ai.rest.openai.model.data.chunk.OpenAiCompletionChunkRespDto;
-import i2f.ai.std.agent.hitl.factory.HitlModelFactory;
-import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.file.AiFile;
@@ -24,88 +22,46 @@ import i2f.springboot.ops.agent.data.AgentOperateDto;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 
 /**
- * 请求级模型工厂（适配基座 {@link HitlModelFactory}）
+ * 请求级模型构建工具（适配基座 {@code HitlRuntimeContext} 模型注入）
  * <p>
- * 每次 /stream 请求根据请求参数构建 {@link HitlModelFactory}，由基座 {@code HitlModelInvoker}
- * 通过 {@code HitlAgentContext.modelFactory} 在每轮推理前解析模型；工厂首次创建
- * {@link HttpOpenAiStreamAiModel}（内部持有独立 {@link HttpOpenAiModelStreamApi}）后缓存到
- * {@code session.cache}（transient，不参与序列化），请求结束随会话丢弃，实现多会话模型隔离。
+ * 每次 /stream 请求根据请求参数构建 {@link HttpOpenAiStreamAiModel}（内部持有独立
+ * {@link HttpOpenAiModelStreamApi}），并注入会话级运行期上下文
+ * （{@code DelegatingHitlRuntimeContext.withModel(...)}），由基座 {@code HitlModelInvoker}
+ * 每轮推理通过 {@code HitlRuntimeContext.model()} 获取；请求结束随会话丢弃，
+ * 实现多会话模型隔离。
  * <p>
  * 说明：基座 {@link i2f.ai.rest.openai.model.OpenAiMessageHelper#toOpenAiUserMessage} 存在缺陷：
  * 追加 &lt;upload_files&gt; 时使用对象 toString 而非文本内容，且忽略非图片附件。
- * 为保证不修改基座，本工厂通过子类覆写 {@code stream} 使用修正后的消息转换：
+ * 为保证不修改基座，本工具通过子类覆写 {@code stream} 使用修正后的消息转换：
  * 文本已由 {@code AgentMessageConverter} 按旧控制器协议拼接好 &lt;upload_files&gt; 清单，
  * 图片附件以 data-url 存放在 {@code UserMessage.files} 中，此处直接组装图文内容项。
  *
  * @author Ice2Faith
  * @date 2026/12/16
- * @desc 每请求模型构建工厂
+ * @desc 每请求模型构建工具
  */
 public class AgentModelFactory {
-
-    /**
-     * 会话缓存中模型实例的存储键（session.cache 为 transient，不参与序列化，仅用于内存复用）
-     */
-    public static final String SESSION_CACHE_MODEL_KEY = AgentModelFactory.class.getName() + ".model";
 
     private AgentModelFactory() {
     }
 
     /**
-     * 构建请求级模型工厂（基座 {@link HitlModelFactory}）：按会话解析并复用模型实例
-     * <p>
-     * 基座 {@code HitlModelInvoker} 每轮推理都会调用工厂 {@code create(session)}，因此本工厂将创建的
-     * 模型实例缓存到 {@code session.cache}（不参与序列化），保证同一会话多轮推理复用同一个模型实例。
+     * 根据请求参数构建本次请求使用的流式模型
      *
      * @param req 本次请求参数（提供 meta.baseUrl/apiKey 与 completion.model）
-     * @return 基座模型工厂
+     * @return 独立的流式模型实例
      */
-    public static HitlModelFactory createFactory(AgentOperateDto req) {
+    public static HttpOpenAiStreamAiModel create(AgentOperateDto req) {
         if (req == null) {
             throw new IllegalArgumentException("request must not be null!");
         }
         String baseUrl = req.getMeta() == null ? null : req.getMeta().getBaseUrl();
         String apiKey = req.getMeta() == null ? null : req.getMeta().getApiKey();
         String model = req.getCompletion() == null ? null : req.getCompletion().getModel();
-        return createFactory(baseUrl, apiKey, model);
-    }
-
-    /**
-     * 构建模型工厂：首次创建后写入 session.cache 复用，避免每轮推理重复构建模型
-     */
-    public static HitlModelFactory createFactory(String baseUrl, String apiKey, String model) {
-        validateConfig(baseUrl, model);
-        return session -> {
-            if (session == null) {
-                throw new IllegalArgumentException("session must not be null!");
-            }
-            Map<String, Object> cache = session.getCache();
-            if (cache != null) {
-                Object cached = cache.get(SESSION_CACHE_MODEL_KEY);
-                if (cached instanceof AiModel) {
-                    return (AiModel) cached;
-                }
-            }
-            synchronized (session) {
-                cache = session.getCache();
-                if (cache == null) {
-                    cache = new ConcurrentHashMap<>();
-                    session.setCache(cache);
-                }
-                Object cached = cache.get(SESSION_CACHE_MODEL_KEY);
-                if (cached instanceof AiModel) {
-                    return (AiModel) cached;
-                }
-                HttpOpenAiStreamAiModel created = create(baseUrl, apiKey, model);
-                cache.put(SESSION_CACHE_MODEL_KEY, created);
-                return created;
-            }
-        };
+        return create(baseUrl, apiKey, model);
     }
 
     /**

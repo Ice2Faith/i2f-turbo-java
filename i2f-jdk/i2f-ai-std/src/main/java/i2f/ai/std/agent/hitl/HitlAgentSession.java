@@ -1,6 +1,7 @@
 package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.tool.ToolRawDefinition;
@@ -157,6 +158,14 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
 
     // ///////////////////////////////////////////////
     // 运行时接线（不参与快照）
+
+    /**
+     * 会话级运行期依赖上下文覆盖（不参与序列化）：
+     * 为空时使用所属 Agent 的 runtimeContext；非空时优先使用本上下文（通常为包装 Agent 上下文的委托实现）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient HitlRuntimeContext runtimeContext;
 
     /**
      * 单飞运行标记（受 mutex 保护）

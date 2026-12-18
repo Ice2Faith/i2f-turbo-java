@@ -1,6 +1,5 @@
 package i2f.ai.std.agent.hitl;
 
-import i2f.ai.std.agent.hitl.factory.HitlModelFactory;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
@@ -43,9 +42,6 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
 
     // 请求级/服务级附加工具定义（与 toolManager.listTools() 合并，同名以 extra 覆盖）
     protected List<ToolDefinition> extraToolList;
-
-    // 模型工厂，如果设置了模型工厂，将会使用模型工厂的模型，否则使用 Agent 自身的模型
-    protected HitlModelFactory modelFactory;
 
     // 单工具调用次数上限（<=0 不限制）
     protected int maxSingleToolCallCount = 20;

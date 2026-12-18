@@ -5,6 +5,7 @@ import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
@@ -88,6 +89,7 @@ public class HitlToolCallExecutor {
         prepareCalls(session, callList);
 
         // 并行/串行执行
+        HitlRuntimeContext runtime = agent.resolveRuntime(session);
         CountDownLatch latch = new CountDownLatch(callList.size());
         for (ToolCallRequest callRequest : callList) {
             if (callRequest == null) {
@@ -97,7 +99,7 @@ public class HitlToolCallExecutor {
             Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
             Runnable toolTask = buildToolTask(session, callRequest, passedToolCallIdMap, contextMap, latch);
             if (ctx.isEnableParallelToolCalls()) {
-                agent.getToolPool().submit(toolTask);
+                runtime.toolPool().submit(toolTask);
             } else {
                 toolTask.run();
             }
@@ -200,7 +202,7 @@ public class HitlToolCallExecutor {
                 if (callRet instanceof CharSequence) {
                     callRet = String.valueOf(callRet);
                 } else {
-                    callRet = agent.getJsonSerializer().serialize(callRet);
+                    callRet = agent.resolveRuntime(session).jsonSerializer().serialize(callRet);
                 }
 
                 // 添加工具调用结果
@@ -259,17 +261,18 @@ public class HitlToolCallExecutor {
 
             // 处理结构化输出调用
             ToolRawDefinition structureResultTool = session.getStructureResultTool();
+            HitlRuntimeContext runtime = agent.resolveRuntime(session);
             if (structureResultTool != null
                     && structureResultTool.getName() != null
                     && structureResultTool.getName().equals(callRequest.getName())) {
-                Map<String, Object> callParams = agent.getJsonSerializer().deserializeAsMap(callRequest.getArguments());
+                Map<String, Object> callParams = runtime.jsonSerializer().deserializeAsMap(callRequest.getArguments());
                 callRet = ToolRawHelper.invokeTool(structureResultTool, callParams);
                 resolved = true;
             }
 
             // 内部代理进行工具调用
             if (!resolved) {
-                ToolManager toolManager = agent.getToolManager();
+                ToolManager toolManager = runtime.toolManager();
                 if (!ctx.isEnableTools() || toolManager == null) {
                     throw new IllegalStateException("current not enabled tool execute environment!");
                 }

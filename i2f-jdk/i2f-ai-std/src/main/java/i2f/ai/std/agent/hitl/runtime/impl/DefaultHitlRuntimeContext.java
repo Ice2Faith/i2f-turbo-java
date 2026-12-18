@@ -1,0 +1,83 @@
+package i2f.ai.std.agent.hitl.runtime.impl;
+
+import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
+import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
+import i2f.ai.std.model.AiModel;
+import i2f.ai.std.rag.RagWorker;
+import i2f.ai.std.skill.SkillsTools;
+import i2f.ai.std.tool.ToolManager;
+import i2f.serialize.std.str.json.IJsonSerializer;
+import i2f.serialize.str.json.impl.Json2Serializer;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+
+import java.util.concurrent.ExecutorService;
+
+/**
+ * HitlRuntimeContext 默认实现
+ * <p>
+ * 字段默认值与 HitlAgent 原有默认值保持一致：Json2Serializer、进程级共享工具线程池、embeddingCache 为 null 时
+ * 使用懒创建进程级共享单例（不启动后台刷盘线程）。
+ *
+ * @author Ice2Faith
+ * @date 2026/12/18
+ * @desc 运行期依赖上下文默认实现
+ */
+@Data
+@NoArgsConstructor
+public class DefaultHitlRuntimeContext implements HitlRuntimeContext {
+
+    protected AiModel model;
+    protected ToolManager toolManager;
+    protected RagWorker ragWorker;
+    protected SkillsTools skillsTools;
+    protected IJsonSerializer jsonSerializer = new Json2Serializer();
+    protected ExecutorService toolPool = HitlAgent.SHARED_TOOL_POOL;
+
+    /**
+     * 语义推荐 embedding 缓存：可外部注入；为 null 时使用懒创建进程级共享单例（不启动后台刷盘线程）
+     */
+    protected RagEmbeddingCache embeddingCache;
+
+    @Override
+    public AiModel model() {
+        return this.model;
+    }
+
+    @Override
+    public ToolManager toolManager() {
+        return this.toolManager;
+    }
+
+    @Override
+    public RagWorker ragWorker() {
+        return this.ragWorker;
+    }
+
+    @Override
+    public SkillsTools skillsTools() {
+        return this.skillsTools;
+    }
+
+    @Override
+    public IJsonSerializer jsonSerializer() {
+        return this.jsonSerializer;
+    }
+
+    @Override
+    public ExecutorService toolPool() {
+        return this.toolPool;
+    }
+
+    /**
+     * 获取 embedding 缓存：优先使用注入实例，否则懒创建进程级共享单例并仅加载一次本地缓存
+     */
+    @Override
+    public RagEmbeddingCache embeddingCache() {
+        if (this.embeddingCache != null) {
+            return this.embeddingCache;
+        }
+        return RagEmbeddingCache.sharedEmbeddingCache();
+    }
+}

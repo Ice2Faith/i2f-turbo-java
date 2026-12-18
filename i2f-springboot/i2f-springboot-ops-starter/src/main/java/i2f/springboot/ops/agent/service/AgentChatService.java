@@ -7,6 +7,8 @@ import i2f.ai.rest.openai.model.data.OpenAiSystemMessage;
 import i2f.ai.rest.openai.model.data.OpenAiToolMessage;
 import i2f.ai.rest.openai.model.data.OpenAiUserMessage;
 import i2f.ai.std.agent.hitl.*;
+import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
+import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
@@ -15,7 +17,6 @@ import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
-import i2f.serialize.str.json.impl.Json2Serializer;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
@@ -47,10 +48,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Agent 对话编排服务
  * <p>
- * 每 /stream 请求临时构建一个独立的 HitlAgent + Session，模型通过基座
- * {@code HitlAgentContext.modelFactory} 按会话解析（模型实例缓存在 {@code session.cache}），
- * 工具线程池复用基座 {@code HitlAgent.SHARED_TOOL_POOL}；请求结束即丢弃，服务端不跨请求
- * 保存会话状态；仅在驱动期间保留临时 {@link AgentActiveRun}，用于支持运行中的 /interject 与 /cancel。
+ * 每 /stream 请求临时构建一个独立的 HitlAgent + Session，模型通过会话级运行期上下文
+ * {@code HitlRuntimeContext}（委托包装 Agent 自身上下文的 {@link DelegatingHitlRuntimeContext}
+ * 仅覆盖请求级模型与工具管理器）解析，工具线程池复用基座 {@code HitlAgent.SHARED_TOOL_POOL}；
+ * 请求结束即丢弃，服务端不跨请求保存会话状态；仅在驱动期间保留临时 {@link AgentActiveRun}，
+ * 用于支持运行中的 /interject 与 /cancel。
  * <p>
  * 职责：
  * <ul>
@@ -127,6 +129,9 @@ public class AgentChatService implements DisposableBean {
     @Autowired(required = false)
     protected TmpFileTools tmpFileTools;
 
+    @Autowired(required = false)
+    protected HitlAgent hitlAgent;
+
     /**
      * 基座自动配置的本地工具 Bean（i2f.springboot.ai.tools.dynamic-tool-loader.enable 默认 true）
      */
@@ -138,6 +143,12 @@ public class AgentChatService implements DisposableBean {
      */
     @Autowired(required = false)
     protected RecycleTools recycleTools;
+
+    /**
+     * 基座自动配置的运行期上下文默认实现 Bean（作为会话级委托上下文的父上下文）
+     */
+    @Autowired(required = false)
+    protected HitlRuntimeContext hitlRuntimeContext;
 
     @Autowired
     protected OpenAiOpsProperties properties;
@@ -303,11 +314,11 @@ public class AgentChatService implements DisposableBean {
         LinkedHashSet<String> fixedToolNames = AgentToolManagerWrapper.collectFixedToolNames(
                 req, hasAttachFiles.get(), toolWrapper.listTools());
 
-        // 4. 控制面配置（含模型工厂 modelFactory）+ 每请求临时 HitlAgent
+        // 4. 控制面配置 + 每请求临时 HitlAgent（Agent 自身上下文优先使用基座默认实现 Bean）
         HitlAgentContext ctx = AgentContextMapper.map(req, fixedToolNames.size());
-        HitlAgent agent = createAgent(toolWrapper);
+        HitlAgent agent = createAgent();
 
-        // 5. 创建临时 session，并通过 session.extensions 暴露请求级扩展信息
+        // 5. 创建临时 session，通过 session.extensions 暴露请求级扩展信息，并挂接会话级运行期上下文
         HitlRequest seedReq = new HitlRequest();
         seedReq.setMessageList(seedMessages);
         HitlAgentSession session = agent.createSession(seedReq, ctx);
@@ -316,8 +327,10 @@ public class AgentChatService implements DisposableBean {
                 .extension(SESSION_EXT_ACTION, req.getAction())
                 .extension(SESSION_EXT_MODEL, req.getCompletion().getModel())
                 .extension(SESSION_EXT_SESSION_RECORDS_MAP, sessionRecordsMap);
+        // 会话优先：委托包装 Agent 自身上下文，仅覆盖请求级模型与请求级工具包装器
+        session.setRuntimeContext(buildSessionRuntime(agent, toolWrapper, req));
 
-        // 6. 创建运行期上下文并绑定工具包装器
+        // 6. 创建运行态并绑定工具包装器
         AgentActiveRun run = new AgentActiveRun(
                 sessionId, req, agent, session, writer, httpRequest, sessionRecordsMap, recycleMap);
         run.getHasAttachFiles().set(hasAttachFiles.get());
@@ -356,19 +369,39 @@ public class AgentChatService implements DisposableBean {
     }
 
     /**
-     * 构建每请求临时 HitlAgent：模型由基座 modelFactory 解析，默认工具线程池复用基座 SHARED_TOOL_POOL，
-     * 工具管理器/技能/RAG 共享
+     * 构建每请求临时 HitlAgent：优先使用基座自动配置的运行期上下文默认实现 Bean 作为 Agent 自身上下文；
+     * 请求级模型与工具管理器由会话级委托上下文覆盖（见 {@link #buildSessionRuntime}）
      */
-    protected HitlAgent createAgent(AgentToolManagerWrapper toolWrapper) {
+    protected HitlAgent createAgent() {
+        if (hitlAgent != null) {
+            return hitlAgent;
+        }
         HitlAgent agent = new HitlAgent();
-        agent.setToolManager(toolWrapper);
-        agent.setRagWorker(ragWorker);
-        agent.setSkillsTools(skillsTools);
-        // 不显式设置 toolPool 与 model：toolPool 默认即基座 HitlAgent.SHARED_TOOL_POOL，
-        // model 由 HitlAgentContext.modelFactory 通过 session.cache 按会话解析
-        agent.setJsonSerializer(new Json2Serializer());
-        // embeddingCache 保持为 null，使用基座进程级共享单例（懒加载）
+        if (hitlRuntimeContext != null) {
+            agent.setRuntimeContext(hitlRuntimeContext);
+        }
         return agent;
+    }
+
+    /**
+     * 构建会话级运行期上下文：以 Agent 自身上下文为父，仅覆盖请求级模型、工具包装器与共享依赖
+     * <p>
+     * 通过委托包装器部分覆盖而非直接修改共享的基座默认实现 Bean，保证请求级隔离；
+     * 基座解析规则为 Session 优先，Session 未指定时回退 Agent 自身上下文。
+     */
+    protected HitlRuntimeContext buildSessionRuntime(HitlAgent agent,
+                                                     AgentToolManagerWrapper toolWrapper,
+                                                     AgentOperateDto req) {
+        DelegatingHitlRuntimeContext runtime = new DelegatingHitlRuntimeContext(agent.getRuntimeContext());
+        runtime.withToolManager(toolWrapper);
+        runtime.withModel(AgentModelFactory.create(req));
+        if (ragWorker != null) {
+            runtime.withRagWorker(ragWorker);
+        }
+        if (skillsTools != null) {
+            runtime.withSkillsTools(skillsTools);
+        }
+        return runtime;
     }
 
     /**
