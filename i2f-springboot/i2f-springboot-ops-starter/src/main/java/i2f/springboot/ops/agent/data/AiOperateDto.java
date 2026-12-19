@@ -3,7 +3,7 @@ package i2f.springboot.ops.agent.data;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.springboot.ops.ai.async.AsyncTaskItem;
-import i2f.springboot.ops.ai.data.AiMeta;
+import i2f.springboot.ops.ai.data.BaseAiOperateDto;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -22,11 +22,7 @@ import java.util.Map;
  */
 @Data
 @NoArgsConstructor
-public class AiOperateDto {
-    /**
-     * 模型访问元信息（baseUrl / apiKey）
-     */
-    protected AiMeta meta;
+public class AiOperateDto extends BaseAiOperateDto {
     /**
      * 对话请求载荷（模型、流式开关、消息列表）
      */
@@ -71,10 +67,6 @@ public class AiOperateDto {
      * 是否合并置顶所有 system 消息
      */
     protected boolean enableMergedSystemMsg = false;
-    /**
-     * 是否全量放行工具调用审批
-     */
-    protected boolean enableFullAccess = false;
     /**
      * 是否注入 AGENTS.md 提示词
      */
@@ -140,10 +132,6 @@ public class AiOperateDto {
      * 是否启用 Truth 关键事实能力
      */
     protected boolean enableTruth;
-    /**
-     * Truth 关键事实内容
-     */
-    protected String truthContent;
 
     /**
      * 是否启用记忆能力
@@ -181,4 +169,9 @@ public class AiOperateDto {
      * 外部预执行工具结果列表（直接使用基座 HitlToolPreCalledResult 语义）
      */
     protected List<HitlToolPreCalledResult> toolPreCalledResultList;
+
+    @Override
+    public String extractModel() {
+        return completion.getModel();
+    }
 }

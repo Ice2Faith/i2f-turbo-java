@@ -1,7 +1,7 @@
 package i2f.springboot.ops.openai.data;
 
 import i2f.springboot.ops.ai.async.AsyncTaskItem;
-import i2f.springboot.ops.ai.data.AiMeta;
+import i2f.springboot.ops.ai.data.BaseAiOperateDto;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -16,8 +16,7 @@ import java.util.Map;
  */
 @Data
 @NoArgsConstructor
-public class OpenAiOperateDto {
-    protected AiMeta meta;
+public class OpenAiOperateDto extends BaseAiOperateDto {
     protected OpenAiCompletionVo completion;
     protected List<OpenAiToolApprovalDto> toolApprovalList;
     // 插话
@@ -31,7 +30,6 @@ public class OpenAiOperateDto {
     protected boolean enableLruTools = false;
     protected boolean enableEchoRequestPayload = false;
     protected boolean enableMergedSystemMsg = false;
-    protected boolean enableFullAccess = false;
     protected boolean enableAgentsMarkdown = false;
 
     // 回收工具结果
@@ -54,7 +52,6 @@ public class OpenAiOperateDto {
     protected boolean enableVisionImage;
 
     protected boolean enableTruth;
-    protected String truthContent;
 
     protected boolean enableMemories = false;
     protected String memoryBucket;
@@ -68,4 +65,9 @@ public class OpenAiOperateDto {
     protected List<AsyncTaskItem> asyncTasks;
 
     protected List<OpenAiWebjsToolResult> webjsToolResults;
+
+    @Override
+    public String extractModel() {
+        return completion.getModel();
+    }
 }

@@ -1,9 +1,8 @@
 package i2f.springboot.ops.ai.util;
 
 import i2f.ai.std.tool.ToolCallContextHolder;
-import i2f.springboot.ops.agent.data.AiOperateDto;
+import i2f.springboot.ops.ai.data.BaseAiOperateDto;
 import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
-import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 
 /**
  * @author Ice2Faith
@@ -13,18 +12,11 @@ import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 public class OpenAiOptionsUtil {
     public static OpenAiOpsProperties.OpenAiOptions extractRequestAiOptions() {
         OpenAiOpsProperties.OpenAiOptions ret = new OpenAiOpsProperties.OpenAiOptions();
-        Object req = ToolCallContextHolder.get("req");
-        if (req instanceof OpenAiOperateDto) {
-            OpenAiOperateDto dto = (OpenAiOperateDto) req;
+        BaseAiOperateDto dto = ToolCallContextHolder.get("req");
+        if (dto != null) {
             ret.setBaseUrl(dto.getMeta().getBaseUrl());
             ret.setApiKey(dto.getMeta().getApiKey());
-            ret.setModel(dto.getCompletion().getModel());
-            ret.setEnable(true);
-        } else if (req instanceof AiOperateDto) {
-            AiOperateDto dto = (AiOperateDto) req;
-            ret.setBaseUrl(dto.getMeta().getBaseUrl());
-            ret.setApiKey(dto.getMeta().getApiKey());
-            ret.setModel(dto.getCompletion().getModel());
+            ret.setModel(dto.extractModel());
             ret.setEnable(true);
         }
         return ret;

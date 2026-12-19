@@ -8,8 +8,7 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
-import i2f.springboot.ops.agent.data.AiOperateDto;
-import i2f.springboot.ops.openai.data.OpenAiOperateDto;
+import i2f.springboot.ops.ai.data.BaseAiOperateDto;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
@@ -80,13 +79,9 @@ public class TruthStoreTools {
             @ToolParam(value = "content", description = "the truth text content, such key information, number, rule, etc. any you want stored.")
             String content
     ) {
-        Object req = ToolCallContextHolder.get("req");
-        if (req instanceof OpenAiOperateDto) {
-            OpenAiOperateDto dto = (OpenAiOperateDto) req;
-            dto.setTruthContent(content);
-        } else if (req instanceof AiOperateDto) {
-            AiOperateDto dto = (AiOperateDto) req;
-            dto.setTruthContent(content);
+        BaseAiOperateDto req = ToolCallContextHolder.get("req");
+        if (req != null) {
+            req.setTruthContent(content);
         }
         return true;
     }
