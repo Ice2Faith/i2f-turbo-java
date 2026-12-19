@@ -5,8 +5,8 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.mutator.BaseMutator;
-import i2f.springboot.ops.openai.async.AsyncTaskItem;
-import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
+import i2f.springboot.ops.ai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 

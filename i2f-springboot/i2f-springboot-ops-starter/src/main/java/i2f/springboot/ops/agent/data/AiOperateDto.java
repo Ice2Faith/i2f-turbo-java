@@ -2,7 +2,7 @@ package i2f.springboot.ops.agent.data;
 
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
-import i2f.springboot.ops.openai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.async.AsyncTaskItem;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 

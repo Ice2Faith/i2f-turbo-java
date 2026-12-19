@@ -1,6 +1,6 @@
 package i2f.springboot.ops.openai.data;
 
-import i2f.springboot.ops.openai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.async.AsyncTaskItem;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 

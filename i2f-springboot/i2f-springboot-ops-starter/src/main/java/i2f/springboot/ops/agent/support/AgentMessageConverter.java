@@ -19,8 +19,8 @@ import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.data.AiOperateDto;
 import i2f.springboot.ops.agent.data.AiToolDefinitionDto;
-import i2f.springboot.ops.openai.properties.OpenAiOpsProperties;
-import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
+import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;

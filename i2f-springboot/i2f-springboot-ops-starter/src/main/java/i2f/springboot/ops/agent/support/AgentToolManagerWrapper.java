@@ -13,10 +13,10 @@ import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.util.AgentJsonUtil;
-import i2f.springboot.ops.openai.tool.impl.LoopEngineeringTools;
-import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
-import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
-import i2f.springboot.ops.openai.tool.impl.TruthStoreTools;
+import i2f.springboot.ops.ai.tools.LoopEngineeringTools;
+import i2f.springboot.ops.ai.tools.SessionRecordTools;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
+import i2f.springboot.ops.ai.tools.TruthStoreTools;
 
 import java.util.*;
 

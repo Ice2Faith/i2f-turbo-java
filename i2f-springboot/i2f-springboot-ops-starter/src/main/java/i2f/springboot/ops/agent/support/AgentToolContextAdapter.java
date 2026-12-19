@@ -9,10 +9,10 @@ import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.service.AgentActiveRun;
-import i2f.springboot.ops.openai.async.AsyncTaskItem;
-import i2f.springboot.ops.openai.controller.HttpServletToolContextUtil;
-import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
-import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
+import i2f.springboot.ops.ai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.util.HttpServletToolContextUtil;
+import i2f.springboot.ops.ai.tools.SessionRecordTools;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
 
 import java.util.List;
 import java.util.Map;

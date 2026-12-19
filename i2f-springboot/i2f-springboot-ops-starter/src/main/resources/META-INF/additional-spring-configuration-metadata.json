@@ -22,13 +22,13 @@
     },
     {
       "name": "ai.openai",
-      "type": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties"
+      "type": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties",
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties"
     },
     {
       "name": "ai.tts.qwen",
-      "type": "i2f.springboot.ops.openai.tts.qwen.QwenTtsProperties",
-      "sourceType": "i2f.springboot.ops.openai.tts.qwen.QwenTtsProperties"
+      "type": "i2f.springboot.ops.ai.tts.qwen.QwenTtsProperties",
+      "sourceType": "i2f.springboot.ops.ai.tts.qwen.QwenTtsProperties"
     }
   ],
   "properties": [
@@ -265,65 +265,65 @@
       "name": "ai.openai.vision.image-max-size-kb",
       "type": "java.lang.Integer",
       "description": "max image size in kb when compressing images for vision requests.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$VisionOptions",
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$VisionOptions",
       "defaultValue": 256
     },
     {
       "name": "ai.openai.vision.image-max-dimension",
       "type": "java.lang.Integer",
       "description": "max image width/height when compressing images for vision requests.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$VisionOptions",
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$VisionOptions",
       "defaultValue": 960
     },
     {
       "name": "ai.openai.default-endpoint.enable",
       "type": "java.lang.Boolean",
       "description": "whether the default openai compatible endpoint is available.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions",
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions",
       "defaultValue": false
     },
     {
       "name": "ai.openai.default-endpoint.model",
       "type": "java.lang.String",
       "description": "model name of the default endpoint.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions"
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions"
     },
     {
       "name": "ai.openai.default-endpoint.base-url",
       "type": "java.lang.String",
       "description": "base url of the default endpoint.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions"
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions"
     },
     {
       "name": "ai.openai.default-endpoint.api-key",
       "type": "java.lang.String",
       "description": "api key of the default endpoint.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions"
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions"
     },
     {
       "name": "ai.openai.dashscope-endpoint.enable",
       "type": "java.lang.Boolean",
       "description": "whether the dashscope compatible endpoint is available.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions",
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions",
       "defaultValue": false
     },
     {
       "name": "ai.openai.dashscope-endpoint.model",
       "type": "java.lang.String",
       "description": "model name of the dashscope endpoint.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions"
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions"
     },
     {
       "name": "ai.openai.dashscope-endpoint.base-url",
       "type": "java.lang.String",
       "description": "base url of the dashscope endpoint.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions"
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions"
     },
     {
       "name": "ai.openai.dashscope-endpoint.api-key",
       "type": "java.lang.String",
       "description": "api key of the dashscope endpoint.",
-      "sourceType": "i2f.springboot.ops.openai.properties.OpenAiOpsProperties$OpenAiOptions"
+      "sourceType": "i2f.springboot.ops.ai.properties.OpenAiOpsProperties$OpenAiOptions"
     },
     {
       "name": "ai.tts.qwen.enable",
@@ -336,25 +336,25 @@
       "name": "ai.tts.qwen.url",
       "type": "java.lang.String",
       "description": "qwen tts http endpoint url.",
-      "sourceType": "i2f.springboot.ops.openai.tts.qwen.QwenTtsProperties"
+      "sourceType": "i2f.springboot.ops.ai.tts.qwen.QwenTtsProperties"
     },
     {
       "name": "ai.tts.qwen.api-key",
       "type": "java.lang.String",
       "description": "qwen tts api key.",
-      "sourceType": "i2f.springboot.ops.openai.tts.qwen.QwenTtsProperties"
+      "sourceType": "i2f.springboot.ops.ai.tts.qwen.QwenTtsProperties"
     },
     {
       "name": "ai.tts.qwen.model",
       "type": "java.lang.String",
       "description": "qwen tts model name.",
-      "sourceType": "i2f.springboot.ops.openai.tts.qwen.QwenTtsProperties"
+      "sourceType": "i2f.springboot.ops.ai.tts.qwen.QwenTtsProperties"
     },
     {
       "name": "ai.tts.qwen.voice",
       "type": "java.lang.String",
       "description": "qwen tts voice name.",
-      "sourceType": "i2f.springboot.ops.openai.tts.qwen.QwenTtsProperties"
+      "sourceType": "i2f.springboot.ops.ai.tts.qwen.QwenTtsProperties"
     },
     {
       "name": "ai.tts.server-speak.enable",
@@ -367,272 +367,272 @@
       "name": "ai.rags.datasource.enable",
       "type": "java.lang.Boolean",
       "description": "enable rag datasource collector used to bridge datasource metadata into rag.",
-      "sourceType": "i2f.springboot.ops.openai.rag.RagDataSourceCollector",
+      "sourceType": "i2f.springboot.ops.ai.rag.RagDataSourceCollector",
       "defaultValue": true
     },
     {
       "name": "ai.mcp-server.api.enable",
       "type": "java.lang.Boolean",
       "description": "enable the /mcp/api tool provider of ops (file upload/download and ops apis exposed as mcp tools).",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.OpsMcpServerApiToolProvider",
+      "sourceType": "i2f.springboot.ops.ai.tools.OpsMcpServerApiToolProvider",
       "defaultValue": true
     },
     {
       "name": "ai.tools.a2a.enable",
       "type": "java.lang.Boolean",
       "description": "enable agent to agent tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.a2a.AgentTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.a2a.AgentTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.codec.enable",
       "type": "java.lang.Boolean",
       "description": "enable codec tools (encode/decode).",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.CodecTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.CodecTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.command.enable",
       "type": "java.lang.Boolean",
       "description": "enable command tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.CommandTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.CommandTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.database.metadata.enable",
       "type": "java.lang.Boolean",
       "description": "enable database metadata tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.DatabaseMetadataTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.DatabaseMetadataTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.database.query.enable",
       "type": "java.lang.Boolean",
       "description": "enable database query tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.DatabaseQueryTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.DatabaseQueryTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.database.query.validator.allow-fallback-simple",
       "type": "java.lang.Boolean",
       "description": "allow falling back to the simple regex sql validator when sql parser is unavailable.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.DatabaseQueryTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.DatabaseQueryTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.database.query.validator.always-use-simple",
       "type": "java.lang.Boolean",
       "description": "always use the simple regex sql validator instead of the sql parser based one.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.DatabaseQueryTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.DatabaseQueryTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.database.update.enable",
       "type": "java.lang.Boolean",
       "description": "enable database update tools (sql_update_datasource / sql_script_datasource), disabled by default.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.DatabaseUpdateTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.DatabaseUpdateTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.datetime.enable",
       "type": "java.lang.Boolean",
       "description": "enable datetime tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.DatetimeTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.DatetimeTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.file.enable",
       "type": "java.lang.Boolean",
       "description": "enable local file tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.LocalFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.file.root-path",
       "type": "java.lang.String",
       "description": "root directory of local file tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.LocalFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
       "defaultValue": "./ai-root"
     },
     {
       "name": "ai.tools.file.backup-file",
       "type": "java.lang.Boolean",
       "description": "whether to backup files before overwriting.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.LocalFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.file.allow-change-full-access",
       "type": "java.lang.Boolean",
       "description": "whether tools are allowed to switch full-access mode at runtime.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.LocalFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.file.full-access",
       "type": "java.lang.Boolean",
       "description": "whether local file tools can access paths outside root-path.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.LocalFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.groovy.enable",
       "type": "java.lang.Boolean",
       "description": "enable groovy script tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.GroovyTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.GroovyTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.jce.enable",
       "type": "java.lang.Boolean",
       "description": "enable jce crypto tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.JceTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.JceTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.lunar.enable",
       "type": "java.lang.Boolean",
       "description": "enable lunar calendar tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.LunarTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.LunarTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.nodejs.enable",
       "type": "java.lang.Boolean",
       "description": "enable nodejs script tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.NodejsTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.NodejsTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.powershell.enable",
       "type": "java.lang.Boolean",
       "description": "enable powershell tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.PowershellTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.PowershellTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.python.enable",
       "type": "java.lang.Boolean",
       "description": "enable python tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.PythonTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.PythonTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.random.enable",
       "type": "java.lang.Boolean",
       "description": "enable random tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.RandomTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.RandomTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.session-record.enable",
       "type": "java.lang.Boolean",
       "description": "enable session record tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SessionRecordTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.SessionRecordTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.skill-manage.enable",
       "type": "java.lang.Boolean",
       "description": "enable skill manage tools (skill_install / skill_uninstall / skill_extract).",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SkillManageTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.SkillManageTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.ssh.enable",
       "type": "java.lang.Boolean",
       "description": "enable ssh tools (ssh_hosts / ssh_command / ssh_upload / ssh_download), disabled by default.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SshTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.SshTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.ssh.default-wait-seconds",
       "type": "java.lang.Integer",
       "description": "default wait seconds of ssh_command when the argument is absent.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SshToolsProperties",
+      "sourceType": "i2f.springboot.ops.ai.tools.SshToolsProperties",
       "defaultValue": 120
     },
     {
       "name": "ai.tools.ssh.max-wait-seconds",
       "type": "java.lang.Integer",
       "description": "upper limit of wait seconds of ssh_command.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SshToolsProperties",
+      "sourceType": "i2f.springboot.ops.ai.tools.SshToolsProperties",
       "defaultValue": 500
     },
     {
       "name": "ai.tools.ssh.charset",
       "type": "java.lang.String",
       "description": "charset of remote command output.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SshToolsProperties",
+      "sourceType": "i2f.springboot.ops.ai.tools.SshToolsProperties",
       "defaultValue": "UTF-8"
     },
     {
       "name": "ai.tools.ssh.max-output-chars",
       "type": "java.lang.Integer",
       "description": "max chars of remote command output, excess part is truncated.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SshToolsProperties",
+      "sourceType": "i2f.springboot.ops.ai.tools.SshToolsProperties",
       "defaultValue": 20000
     },
     {
       "name": "ai.tools.ssh.hosts",
       "type": "java.util.List<i2f.springboot.ops.openai.tool.impl.SshToolsProperties$SshHostOptions>",
       "description": "named ssh hosts, the `name` of each item is the host name used by the ssh tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.SshToolsProperties"
+      "sourceType": "i2f.springboot.ops.ai.tools.SshToolsProperties"
     },
     {
       "name": "ai.tools.tmp-file.enable",
       "type": "java.lang.Boolean",
       "description": "enable tmp file tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.TmpFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.TmpFileTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.tmp-file.root-path",
       "type": "java.lang.String",
       "description": "root directory of tmp file tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.TmpFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.TmpFileTools",
       "defaultValue": "./tmp-files"
     },
     {
       "name": "ai.tools.tmp-file.keep-days",
       "type": "java.lang.Integer",
       "description": "how many days tmp files are kept before cleanup.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.TmpFileTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.TmpFileTools",
       "defaultValue": 15
     },
     {
       "name": "ai.tools.truth.enable",
       "type": "java.lang.Boolean",
       "description": "enable truth store tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.TruthStoreTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.TruthStoreTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.uid.enable",
       "type": "java.lang.Boolean",
       "description": "enable uid tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.UidTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.UidTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.url-signer.sign-salt",
       "type": "java.lang.String",
       "description": "salt prefix/suffix of url signature, injected as an empty string when absent (field default is overridden).",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.UrlSigner",
+      "sourceType": "i2f.springboot.ops.ai.tools.UrlSigner",
       "defaultValue": ""
     },
     {
       "name": "ai.tools.web-download.enable",
       "type": "java.lang.Boolean",
       "description": "enable web download tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.WebDownloadTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.WebDownloadTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.webjs.enable",
       "type": "java.lang.Boolean",
       "description": "enable web javascript tools.",
-      "sourceType": "i2f.springboot.ops.openai.tool.impl.WebjsTools",
+      "sourceType": "i2f.springboot.ops.ai.tools.WebjsTools",
       "defaultValue": true
     },
     {

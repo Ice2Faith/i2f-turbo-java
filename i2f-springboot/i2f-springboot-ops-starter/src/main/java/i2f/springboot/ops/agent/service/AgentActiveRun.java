@@ -8,8 +8,9 @@ import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.support.SseSecureWriter;
-import i2f.springboot.ops.openai.async.AsyncTaskMessage;
-import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
+import i2f.springboot.ops.ai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.async.AsyncTaskMessage;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
 import lombok.Getter;
 
 import javax.servlet.http.HttpServletRequest;
@@ -228,8 +229,8 @@ public class AgentActiveRun {
     /**
      * 合并所有异步任务项
      */
-    public List<i2f.springboot.ops.openai.async.AsyncTaskItem> collectAsyncTasks() {
-        List<i2f.springboot.ops.openai.async.AsyncTaskItem> ret = new java.util.ArrayList<>();
+    public List<AsyncTaskItem> collectAsyncTasks() {
+        List<AsyncTaskItem> ret = new java.util.ArrayList<>();
         for (AsyncTaskMessage item : asyncTaskMessages) {
             if (item == null || item.getList() == null) {
                 continue;

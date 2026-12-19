@@ -5,7 +5,7 @@ import i2f.springboot.ops.common.OpsSecureDto;
 import i2f.springboot.ops.common.OpsSecureReturn;
 import i2f.springboot.ops.common.OpsSecureTransfer;
 import i2f.springboot.ops.openai.data.OpenAiOperateDto;
-import i2f.springboot.ops.openai.tts.cmd.CommandTtsSpeaker;
+import i2f.springboot.ops.ai.tts.cmd.CommandTtsSpeaker;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

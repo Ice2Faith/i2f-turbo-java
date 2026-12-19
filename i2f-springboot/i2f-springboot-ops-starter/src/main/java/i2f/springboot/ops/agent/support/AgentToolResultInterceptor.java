@@ -4,8 +4,8 @@ import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
 import i2f.ai.std.tool.ToolBaseCallRequest;
 import i2f.ai.std.tool.ToolManagerContract;
 import i2f.springboot.ops.agent.service.AgentActiveRun;
-import i2f.springboot.ops.openai.async.AsyncTaskMessage;
-import i2f.springboot.ops.openai.tool.impl.TmpFileTools;
+import i2f.springboot.ops.ai.async.AsyncTaskMessage;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
 
 /**
  * Agent 工具调用结果拦截器（基座 {@link HitlToolCallInterceptor} 实现）
