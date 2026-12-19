@@ -411,34 +411,27 @@ public class AgentEventBridge {
         Object approvalsObj = map.get("approvals");
 
         List<ToolCallRequest> toolCalls = new ArrayList<>();
-        Map<String, ToolCallRequest> callMap = new HashMap<>();
         if (toolCallsObj instanceof List) {
             for (Object item : (List<?>) toolCallsObj) {
                 if (!(item instanceof ToolCallRequest)) {
                     continue;
                 }
-                ToolCallRequest call = ((ToolCallRequest) item).copy();
-                toolCalls.add(call);
-                if (call.getId() != null) {
-                    callMap.put(call.getId(), call);
-                }
+                toolCalls.add(((ToolCallRequest) item).copy());
             }
         }
 
-        List<AiToolCallApprovalDto> approvals = new ArrayList<>();
+        List<HitlToolCallApproval> approvals = new ArrayList<>();
         if (approvalsObj instanceof List) {
             for (Object item : (List<?>) approvalsObj) {
                 if (!(item instanceof HitlToolCallApproval)) {
                     continue;
                 }
                 HitlToolCallApproval approval = (HitlToolCallApproval) item;
-                AiToolCallApprovalDto dto = new AiToolCallApprovalDto();
-                dto.setId(approval.getId());
-                ToolCallRequest call = callMap.get(approval.getId());
-                dto.setName(call == null ? null : call.getName());
-                dto.setReject(approval.isReject());
-                dto.setRejectReason(approval.getRejectReason());
-                approvals.add(dto);
+                HitlToolCallApproval copy = new HitlToolCallApproval();
+                copy.setId(approval.getId());
+                copy.setReject(approval.isReject());
+                copy.setRejectReason(approval.getRejectReason());
+                approvals.add(copy);
             }
         }
 

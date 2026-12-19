@@ -2368,7 +2368,7 @@
                         enableRecycleToolArgument: true,
                         recycleToolArgumentLastKeepCount: 15,
                         recycleToolArgumentMinLength: 512,
-                        webjsToolResults: [
+                        toolPreCalledResultList: [
                             /*{
                                 id: '',
                                 content: ''
@@ -3613,7 +3613,7 @@
                                 if (['webjs_form_radio',
                                     'webjs_form_checkbox'
                                 ].includes(lastName)) {
-                                    if (this.form.webjsToolResults.filter(e => e.id == id).length == 0) {
+                                    if (this.form.toolPreCalledResultList.filter(e => e.id == id).length == 0) {
                                         needProcessCalls.push({
                                             lastName: lastName,
                                             call: call
@@ -4015,7 +4015,7 @@
                                     return;
                                 }
                                 let call = toolCallMap[item.id] || {};
-                                let funcName = item.name || call.name || '';
+                                let funcName = call.name || '';
                                 toolApprovalList.push({
                                     id: item.id,
                                     name: funcName,
@@ -4144,7 +4144,7 @@
                     req.enableAgentsMarkdown = this.form.enableAgentsMarkdown;
                     req.sessionRecordsMap = session.sessionRecordsMap;
                     req.recycleMap = session.recycleMap;
-                    req.webjsToolResults = this.form.webjsToolResults;
+                    req.toolPreCalledResultList = this.form.toolPreCalledResultList;
                     req.sessionId = session.sessionId;
                     req.autoApprovalToolTags = this.form.autoApprovalToolTags;
                     req.summaryNeedContinue = !!(options.needContinue || (session.lastOptions && session.lastOptions.needContinue));
@@ -4168,7 +4168,6 @@
                     // 审批列表使用快照，避免后续被新事件覆盖（仅提交基座审批字段）
                     req.toolApprovalList = (this.form.toolApprovalList || []).map(item => ({
                         id: item.id,
-                        name: item.name,
                         reject: item.reject,
                         rejectReason: item.rejectReason
                     }));
@@ -4208,7 +4207,7 @@
 
                     // 仅本轮正常完成且未挂起审批时，才清空浏览器端工具结果缓存
                     if (!suspended && !interrupted) {
-                        this.form.webjsToolResults = []
+                        this.form.toolPreCalledResultList = []
                     }
 
                     let ttsMsg = lastFinalizedAssistantMsg || currentAssistantMsg;
@@ -5161,7 +5160,7 @@
                     id: this.dialog.checkboxDialog.id,
                     content: JSON.stringify([])
                 }
-                this.form.webjsToolResults.push(toolContent)
+                this.form.toolPreCalledResultList.push(toolContent)
                 this.dialog.checkboxDialog.show = false
                 this.directSendMessage()
             },
@@ -5173,7 +5172,7 @@
                     id: this.dialog.checkboxDialog.id,
                     content: JSON.stringify(items)
                 }
-                this.form.webjsToolResults.push(toolContent)
+                this.form.toolPreCalledResultList.push(toolContent)
                 this.dialog.checkboxDialog.show = false
                 this.directSendMessage()
             },
@@ -5202,7 +5201,7 @@
                     id: this.dialog.radioDialog.id,
                     content: null
                 }
-                this.form.webjsToolResults.push(toolContent)
+                this.form.toolPreCalledResultList.push(toolContent)
                 this.dialog.radioDialog.show = false
                 this.directSendMessage()
             },
@@ -5214,7 +5213,7 @@
                     id: this.dialog.radioDialog.id,
                     content: JSON.stringify(items.length > 0 ? items[0] : null)
                 }
-                this.form.webjsToolResults.push(toolContent)
+                this.form.toolPreCalledResultList.push(toolContent)
                 this.dialog.radioDialog.show = false
                 this.directSendMessage()
             }

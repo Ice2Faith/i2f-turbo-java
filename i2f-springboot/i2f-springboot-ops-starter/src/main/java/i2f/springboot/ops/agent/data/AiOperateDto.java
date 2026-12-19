@@ -1,5 +1,7 @@
 package i2f.springboot.ops.agent.data;
 
+import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.springboot.ops.openai.async.AsyncTaskItem;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -11,7 +13,7 @@ import java.util.Map;
 /**
  * Agent 通用操作请求参数（基座消息语义）
  * <p>
- * 消息与审批等协议类型采用基座语义：meta / completion / toolApprovalList / interject / webjsToolResults。
+ * 消息与审批等协议类型采用基座语义：meta / completion / toolApprovalList / interject / toolPreCalledResultList。
  *
  * @author Ice2Faith
  * @date 2026/12/18
@@ -29,9 +31,9 @@ public class AiOperateDto {
      */
     protected AiCompletionVo completion;
     /**
-     * 前端回填的工具审批项列表
+     * 前端回填的工具审批项列表（直接使用基座 HitlToolCallApproval 语义）
      */
-    protected List<AiToolCallApprovalDto> toolApprovalList;
+    protected List<HitlToolCallApproval> toolApprovalList;
     /**
      * 运行中插话消息
      */
@@ -175,7 +177,7 @@ public class AiOperateDto {
     protected List<AsyncTaskItem> asyncTasks;
 
     /**
-     * 浏览器侧工具预执行结果列表
+     * 外部预执行工具结果列表（直接使用基座 HitlToolPreCalledResult 语义）
      */
-    protected List<AiWebjsToolResult> webjsToolResults;
+    protected List<HitlToolPreCalledResult> toolPreCalledResultList;
 }

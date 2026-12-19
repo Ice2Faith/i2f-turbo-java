@@ -5,8 +5,9 @@
 > 2. **openai 包中可复用能力的复用与改造方式**。
 >
 > 适配层位于 `i2f.springboot.ops.agent`。ops agent 的消息与 DTO 采用基座 `AiMessage` 语义
-> （`agent.data` 下的 `AiMessageVo`、`AiOperateDto`、`AiToolDefinitionDto`、`AiToolCallApprovalDto`、
-> `AiRequestToolMessage`、`AiEchoToolMessage` 等），协议字段为 `text`、`thinking`、`toolCallRequestList`、`usage` 等，
+> （`agent.data` 下的 `AiMessageVo`、`AiOperateDto`、`AiToolDefinitionDto`、
+> `AiRequestToolMessage`、`AiEchoToolMessage` 等，审批等协议类型直接使用基座 `HitlToolCallApproval`
+> ），协议字段为 `text`、`thinking`、`toolCallRequestList`、`usage` 等，
 > 不使用 `reasoning_content`、`tool_calls`、`tool_call_id` 等 OpenAI 协议字段。基座 `HitlAgent.drive` 的异常处理
 > 识别中断状态（`isInterrupted(session)` 时置 `interrupted` 而非 `error`）。项目结构与流程见 [plan.md](./plan.md)，
 > 待办见 [todo.md](./todo.md)。
@@ -240,16 +241,16 @@
       `AiTags.AUTO_VALUE`）；
     - 放入 `HitlAgentContext.toolCallApprovalStrategy`；
   - `ACTION_APPROVAL_REQUIRED` 转为前端 `action_approval_required`：`{type, toolCalls, approvals}`，其中 toolCalls
-    为 `ToolCallRequest`（copy），approvals 为 `AiToolCallApprovalDto{id, name, reject, rejectReason}`（name 由
-    toolCalls 按 id 匹配补齐）；
-  - 用户审批结果 `toolApprovalList`（`AiToolCallApprovalDto`）→ `HitlToolCallApproval{id, reject, rejectReason}` →
-      `agent.resolveApproval(session, approvals)`；拒绝项由基座生成拒绝文案写入 `ToolMessage`。
+    为 `ToolCallRequest`（copy），approvals 为基座 `HitlToolCallApproval{id, reject, rejectReason}`（copy，工具名由前端
+    通过 toolCalls 按 id 匹配获取）；
+  - 用户审批结果 `toolApprovalList`（`HitlToolCallApproval`）直接传入 `agent.resolveApproval(session, approvals)`；
+    拒绝项由基座生成拒绝文案写入 `ToolMessage`。
 - **基座原生改造建议**：
     - `HitlAgentContext` 增加 `autoApprovalTags` / `approvalMode` 及等价策略工厂；
     - `ACTION_APPROVAL_REQUIRED` 的 toolCall 附带 definition 摘要（name/description/tags/bindClass）；
     - 明确审批拒绝原因在 `ToolMessage` 中的格式约定。
 
-### B-11 会话扩展状态（sessionRecordsMap / webjsToolResults / asyncTasks / attachments / truth 等）【P0】
+### B-11 会话扩展状态（sessionRecordsMap / toolPreCalledResultList / asyncTasks / attachments / truth 等）【P0】
 
 - **现状/缺口**：`HitlAgentSession` 提供 `extensions`（`Map<String,Object>`，参与快照序列化）与链式
   `extension(String key, Object value)`，并提供 `transient cache`（不参与序列化）。
@@ -262,7 +263,8 @@
     - `AgentToolContextAdapter.begin` 将扩展状态写入 `ToolCallContextHolder` 供 `SessionRecordTools`/`WebjsTools`/
       `MemoryTools` 等工具读取，收尾清理（并复位线程中断状态）；
     - 收尾发送 `echo_session_records_map` 回传会话记录变化；
-    - `webjsToolResults` 映射到 `session.toolPreCalledResultList`（`HitlToolPreCalledResult{id, content}`）；
+  - `toolPreCalledResultList` 直接使用基座 `HitlToolPreCalledResult{id, content}`
+    ，透传写入 `session.toolPreCalledResultList`；
     - `recycleMap`/`lruToolNames` 同步到新建 `HitlAgentSession` 对应字段。
 - **基座原生改造建议**：
     - `extensions` 提供 `getExtension(key, default)` 等按类型读取便捷方法；
@@ -391,17 +393,17 @@
 
 ops agent 的请求、响应与事件载体统一位于 `agent.data`，采用基座 `AiMessage` 语义：
 
-| 类（`agent/data/*`）                            | 说明                                                                                                                                                                                    |
-|----------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `AiOperateDto` + `AgentOperateDto`           | `AgentOperateDto extends AiOperateDto`，扩展 `sessionId`、`summaryNeedContinue`、`autoApprovalToolTags`；`AiOperateDto` 承载 `meta`/`completion`/`toolApprovalList`/`interject` 及各类开关、回收与映射字段 |
-| `AiMeta`                                     | `baseUrl`/`apiKey`（查询异步任务等场景按需桥接为 `OpenAiMeta`）                                                                                                                                       |
-| `AiCompletionVo`                             | 实际使用 `model`/`messages: List<AiMessageVo>`（工具由基座 `AiRequest.toolList` 提供）                                                                                                             |
-| `AiMessageVo`                                | 同时作为前端消息入参与事件载体，内部直接承载基座 `UserMessage`/`AssistantMessage`/`SystemMessage`/`ToolMessage`；`thinking` 由 `AssistantMessage.thinking` 携带                                                   |
-| `AiToolCallApprovalDto`                      | `{id,name,reject,rejectReason}`，与 `HitlToolCallApproval{id,reject,rejectReason}` 双向映射；输出审批事件时 `name` 由 toolCalls 按 id 补齐                                                              |
-| `AiToolDefinitionDto`                        | 由 `ToolDefinition` 转换：name/description/parameterNames/tags/bindClass（简单类名）/bindMethod（方法名）                                                                                            |
-| `AiRequestToolMessage` / `AiEchoToolMessage` | 工具调用请求/结果回显载体（见 O-03）                                                                                                                                                                 |
-| `AiWebjsToolResult`                          | 转为 `HitlToolPreCalledResult{id, content}` 写入 `session.toolPreCalledResultList`                                                                                                        |
-| `AgentEventTypes`                            | 前端协议事件类型常量（见 O-02）                                                                                                                                                                    |
+| 类（`agent/data/*`）                                          | 说明                                                                                                                                                                                    |
+|------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `AiOperateDto` + `AgentOperateDto`                         | `AgentOperateDto extends AiOperateDto`，扩展 `sessionId`、`summaryNeedContinue`、`autoApprovalToolTags`；`AiOperateDto` 承载 `meta`/`completion`/`toolApprovalList`/`interject` 及各类开关、回收与映射字段 |
+| `AiMeta`                                                   | `baseUrl`/`apiKey`（查询异步任务等场景按需桥接为 `OpenAiMeta`）                                                                                                                                       |
+| `AiCompletionVo`                                           | 实际使用 `model`/`messages: List<AiMessageVo>`（工具由基座 `AiRequest.toolList` 提供）                                                                                                             |
+| `AiMessageVo`                                              | 同时作为前端消息入参与事件载体，内部直接承载基座 `UserMessage`/`AssistantMessage`/`SystemMessage`/`ToolMessage`；`thinking` 由 `AssistantMessage.thinking` 携带                                                   |
+| `HitlToolCallApproval`（基座 `i2f.ai.std.agent.hitl.tool`）    | 请求字段 `toolApprovalList` 与审批事件 `approvals` 直接承载基座类型 `{id, reject, rejectReason}`，不再定义本地 DTO 与转换                                                                                        |
+| `AiToolDefinitionDto`                                      | 由 `ToolDefinition` 转换：name/description/parameterNames/tags/bindClass（简单类名）/bindMethod（方法名）                                                                                            |
+| `AiRequestToolMessage` / `AiEchoToolMessage`               | 工具调用请求/结果回显载体（见 O-03）                                                                                                                                                                 |
+| `HitlToolPreCalledResult`（基座 `i2f.ai.std.agent.hitl.tool`） | 请求字段 `toolPreCalledResultList` 直接承载基座类型，透传写入 `session.toolPreCalledResultList`，不再定义本地 DTO 与转换                                                                                         |
+| `AgentEventTypes`                                          | 前端协议事件类型常量（见 O-02）                                                                                                                                                                    |
 
 ### O-02 常量与事件类型（`AgentEventTypes`）
 

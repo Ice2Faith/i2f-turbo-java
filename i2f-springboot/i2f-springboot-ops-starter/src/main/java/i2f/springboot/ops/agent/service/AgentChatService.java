@@ -5,14 +5,15 @@ import i2f.ai.std.agent.hitl.*;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
-import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolManager;
 import i2f.springboot.ai.rags.MemoryTools;
-import i2f.springboot.ops.agent.data.*;
+import i2f.springboot.ops.agent.data.AgentEventTypes;
+import i2f.springboot.ops.agent.data.AgentOperateDto;
+import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.support.*;
 import i2f.springboot.ops.common.OpsSecureDto;
 import i2f.springboot.ops.common.OpsSecureReturn;
@@ -349,7 +350,7 @@ public class AgentChatService implements DisposableBean {
         // 8. 预置会话运行态：回收映射/固定LRU工具/预执行工具结果
         session.setRecycleMap(recycleMap);
         session.setLruToolNames(buildLruToolNames(req.getLruToolNames(), fixedToolNames));
-        session.setToolPreCalledResultList(buildPreCalledResults(req.getWebjsToolResults()));
+        session.setToolPreCalledResultList(req.getToolPreCalledResultList());
 
         // 9. 订阅基座事件 -> 前端 SSE 协议
         String modelName = req.getCompletion().getModel();
@@ -410,9 +411,9 @@ public class AgentChatService implements DisposableBean {
         AgentOperateDto req = run.getReq();
 
         // 审批回填：写入审批表后恢复驱动（基座执行工具并继续推理）
-        List<AiToolCallApprovalDto> approvalList = req.getToolApprovalList();
+        List<HitlToolCallApproval> approvalList = req.getToolApprovalList();
         if (approvalList != null && !approvalList.isEmpty()) {
-            agent.resolveApproval(session, toHitlApprovals(approvalList));
+            agent.resolveApproval(session, approvalList);
             return;
         }
 
@@ -616,38 +617,6 @@ public class AgentChatService implements DisposableBean {
         } catch (Throwable e) {
             throw new IllegalArgumentException("convert interject message error: " + e.getMessage(), e);
         }
-    }
-
-    protected List<HitlToolCallApproval> toHitlApprovals(List<AiToolCallApprovalDto> list) {
-        List<HitlToolCallApproval> ret = new ArrayList<>();
-        for (AiToolCallApprovalDto item : list) {
-            if (item == null) {
-                continue;
-            }
-            HitlToolCallApproval approval = new HitlToolCallApproval();
-            approval.setId(item.getId());
-            approval.setReject(item.isReject());
-            approval.setRejectReason(item.getRejectReason());
-            ret.add(approval);
-        }
-        return ret;
-    }
-
-    protected List<HitlToolPreCalledResult> buildPreCalledResults(List<AiWebjsToolResult> list) {
-        List<HitlToolPreCalledResult> ret = new ArrayList<>();
-        if (list == null || list.isEmpty()) {
-            return ret;
-        }
-        for (AiWebjsToolResult item : list) {
-            if (item == null) {
-                continue;
-            }
-            HitlToolPreCalledResult pre = new HitlToolPreCalledResult();
-            pre.setId(item.getId());
-            pre.setContent(item.getContent());
-            ret.add(pre);
-        }
-        return ret;
     }
 
     /**
