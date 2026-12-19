@@ -37,7 +37,7 @@ i2f/springboot/ops/agent/
 │   ├── AiMeta.java / AiCompletionVo.java
 │   ├── AiToolDefinitionDto.java
 │   ├── AiRequestToolMessage.java / AiEchoToolMessage.java
-│   └── AgentEventTypes.java         // 自包含事件类型常量（不继承 OpsOpenAiConsts）
+│   └── AgentEventTypes.java         // 事件类型常量汇总（与基座 HitlAgentEventType 同值项直接引用基座常量）
 ├── service/
 │   ├── AgentChatService.java        // 核心编排：/stream -> 请求级上下文 -> 种子转换 -> 驱动 -> SSE -> 清理
 │   ├── AgentActiveRunRegistry.java  // 运行期注册表：sessionId -> AgentActiveRun（仅驱动期间存在）

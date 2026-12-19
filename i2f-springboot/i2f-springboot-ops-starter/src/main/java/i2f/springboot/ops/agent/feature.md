@@ -189,9 +189,10 @@
     - `AgentEventBridge` 只消费基座事件并映射；适配层在驱动线程内直接使用 `SseSecureWriter` 发送额外事件
       （`echo_truth_content`、`echo_truth_prompt`、`echo_loop_engineering`、`echo_session_records_map`、`echo_truth_sync`、
       `echo_attach_files`、`echo_async_tasks`）；
-  - `AgentEventTypes` 自包含事件类型常量接口，涵盖 `echo_*` 系列、`request_tool`、`definition_tool`、`assistant`、
+  - `AgentEventTypes` 汇总前端协议事件类型常量，涵盖 `echo_*` 系列、`request_tool`、`definition_tool`、`assistant`、
     `assistant_done`、`user`、`system`、`tool`、`action_approval_required`、`action_summary_done`、`action_run_status`、
-    `echo_error`、`SSE_DONE` 等前端协议事件。
+    `echo_error`、`SSE_DONE` 等；与基座 `HitlAgentEventType` 同值的事件名直接引用基座常量，不单独写字面值，
+    仅 ops 专有事件保留本地字面值。
 - **基座原生改造建议**：
     - 将 `HitlEventEmitter.emit` 公开为稳定 API（或 `HitlAgentSession.emit(type, data)`）；
     - 在 `HitlAgentEventType` 中补充常用事件常量，统一事件 data 结构约定与文档。
@@ -407,13 +408,13 @@ ops agent 的请求、响应与事件载体统一位于 `agent.data`，采用基
 
 ### O-02 常量与事件类型（`AgentEventTypes`）
 
-- `AgentEventTypes` 为 ops agent
-  自包含的事件类型常量接口（不依赖外部常量接口），提供前端协议所需的全部事件类型常量：`echo_tool`、`request_tool`、`definition_tool`、`echo_skill`、
-  `echo_lru_tools`、`echo_request_payload`、`echo_dynamic_tool`、`echo_loop_engineering`、`echo_truth_prompt/content/sync`、
-  `echo_session_records_map`、`echo_recycle_map`、`echo_tool_intent_recommend`、`echo_attach_files`、`echo_async_tasks`、
-  `echo_progress`、`echo_interject`、`echo_system_inject`、`echo_usage`、`ACTION_SUMMARY_HISTORY`，以及
-  `ASSISTANT_DONE = "assistant_done"`、`ACTION_APPROVAL_REQUIRED = "action_approval_required"`、
-  `ACTION_SUMMARY_DONE = "action_summary_done"`、`ACTION_RUN_STATUS = "action_run_status"`、`ECHO_ERROR = "echo_error"`、
+- `AgentEventTypes` 汇总 ops agent 前端协议所需的事件类型常量：与基座 `HitlAgentEventType` 同值的常量
+  （`assistant`、`tool`、`echo_tool`、`request_tool`、`definition_tool`、`echo_skill`、`echo_lru_tools`、
+  `echo_request_payload`、`echo_dynamic_tool`、`echo_recycle_map`、`echo_progress`、`echo_interject`、
+  `echo_system_inject`、`echo_usage`、`action_approval_required`、`action_summary_done`、`action_run_status`、`echo_error`）
+  直接引用 `HitlAgentEventType` 同名常量，不单独写字面值；ops 专有事件保留本地字面值：
+  `echo_loop_engineering`、`echo_truth_prompt/content/sync`、`echo_session_records_map`、`echo_tool_intent_recommend`、
+  `echo_attach_files`、`echo_async_tasks`、`system`、`user`、`assistant_done`、`ACTION_SUMMARY_HISTORY = "summary-history"`、
   `SSE_DONE = "[DONE]"`。
 
 ### O-03 工具结果消息结构（`AiEchoToolMessage` / `AiRequestToolMessage`）
@@ -551,7 +552,8 @@ ops agent 的请求、响应与事件载体统一位于 `agent.data`，采用基
    包中的工具实现、异步任务、临时文件、TTS、`OpenAiMeta`、`OpenAiOpsProperties` 等能力；前端独立入口 `/ops/agent/`
    与独立存储 key。
 2. **协议自包含**：请求/响应 DTO（`AgentOperateDto`/`AiOperateDto`/`AiMessageVo` 等）、常量与事件类型
-   （`AgentEventTypes`）均位于 `agent.data`，不依赖 `openai` 包的消息协议与常量接口。
+   （`AgentEventTypes`）均位于 `agent.data`，不依赖 `openai` 包的消息协议与常量接口（与基座 `HitlAgentEventType`
+   同值的事件常量直接引用基座常量）。
 3. **演进方向（可选）**：
     - 工具类可独立到 `agent.tool` 或共享模块（与基座重名的工具类使用基座归属）；
     - 异步任务/TTS/临时文件工具可独立到 `agent.support`；

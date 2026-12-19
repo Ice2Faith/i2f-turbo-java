@@ -2,7 +2,6 @@ package i2f.springboot.ops.agent.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import i2f.ai.std.agent.hitl.HitlMessage;
-import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.file.AiFile;
@@ -364,9 +363,9 @@ public class AgentMessageConverter {
         vo.setType(eventType);
         if (AgentEventTypes.ECHO_SYSTEM_INJECT.equals(eventType)) {
             vo.setEcho_system_inject(system);
-        } else if (AgentEventTypes.ECHO_SKILL.equals(eventType) || HitlAgentEventType.ECHO_SKILL.equals(eventType)) {
+        } else if (AgentEventTypes.ECHO_SKILL.equals(eventType)) {
             vo.setEcho_skill(system);
-        } else if (AgentEventTypes.ECHO_DYNAMIC_TOOL.equals(eventType) || HitlAgentEventType.ECHO_DYNAMIC_TOOL.equals(eventType)) {
+        } else if (AgentEventTypes.ECHO_DYNAMIC_TOOL.equals(eventType)) {
             vo.setEcho_dynamic_tool(system);
         } else if (AgentEventTypes.ECHO_TRUTH_CONTENT.equals(eventType)) {
             vo.setEcho_truth_content(system);
