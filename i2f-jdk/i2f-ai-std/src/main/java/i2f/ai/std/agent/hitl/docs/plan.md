@@ -30,8 +30,10 @@
 - 统一追加驱动：所有输入经 `append` 进入待投递队列，由单飞驱动者在安全边界消费；
 - 上下文注入：技能推荐与技能清单、工具合并与 LRU 裁剪、基于 embedding 的语义推荐、主动 RAG；
 -
+
 工具执行：并行/串行、超时占位、审批、外部预执行结果、结构化临时工具、顺序对齐、单工具调用次数上限与同参数失败熔断、控制面工具调用拦截器（拦截 `ToolManager.callTool`
 ，统一覆盖本地与 MCP 工具）；
+
 - 历史治理：截断/总结压缩、历史归档 `historyList`、`ref://` 回收映射、置顶 system 合并；
 - 持久化：`HitlAgentSessionStore` 抽象与默认文件系统实现 `DefaultHitlAgentSessionStore`；
 - 运行期依赖抽象：`HitlRuntimeContext` 及默认实现、容器解析实现、委托包装实现；
@@ -605,9 +607,9 @@ drive(session):
     - `i2f-ai-std`（被测模块）
   - `i2f-ai-rest-openai`（`HttpOpenAiAiModel` / `HttpOpenAiStreamAiModel` / `HttpOpenAiModelStreamApi` /
     `HttpOpenAiRagEmbeddingModel`）
-    - `i2f-environment-impl`（`SystemAdditionalEnvironment`）
-    - `i2f-form`（`DialogBoxes`，交互版 `TestAgent` 使用）
-    - `i2f-springboot-ops-starter`（`CommandTools` / `DatetimeTools` / `LocalFileTools`）
+      - `i2f-environment-impl`（`SystemAdditionalEnvironment`）
+      - `i2f-form`（`DialogBoxes`，交互版 `TestAgent` 使用）
+      - `i2f-springboot-ops-starter`（`CommandTools` / `DatetimeTools` / `LocalFileTools`）
 - 源码说明：
     - `HitlSmokeTest`：脚本化冒烟入口（`chat` / `structure` / `persist` / `stream`），逐条打印事件与最终结果；`persist` 固定
       `sessionId=fixed-session-structure-001`，结构化完成后写入默认存储并加载校验；`stream` 使用 `HttpOpenAiStreamAiModel`

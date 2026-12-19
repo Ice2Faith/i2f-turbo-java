@@ -287,8 +287,8 @@ public class AiAgent implements BaseMutator<AiAgent> {
         Map<String, Object> argumentsMap = jsonSerializer.deserializeAsMap(arguments);
         ToolDefinition rawDefinition = null;
         for (ToolDefinition item : toolList) {
-            if(item.getName().equals(name)){
-                rawDefinition=item;
+            if (item.getName().equals(name)) {
+                rawDefinition = item;
                 break;
             }
         }
@@ -296,7 +296,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
             return callToolNotFoundDefinition(request, toolList, interceptor);
         }
         ToolRawDefinition definition = ToolRawHelper.extractRawDefinition(rawDefinition);
-        if(definition==null){
+        if (definition == null) {
             throw new IllegalArgumentException("cannot call this tool [" + name + "].");
         }
         Object val = ToolRawHelper.invokeTool(definition, argumentsMap, interceptor);
@@ -346,14 +346,14 @@ public class AiAgent implements BaseMutator<AiAgent> {
         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(jsonSchemaAnnotationResolver, tool);
         for (Map.Entry<String, ToolRawDefinition> entry : map.entrySet()) {
             ToolRawDefinition definition = entry.getValue();
-            boolean find=false;
+            boolean find = false;
             for (ToolDefinition item : toolList) {
-                if(item.getName().equals(definition.getName())){
-                    find=true;
+                if (item.getName().equals(definition.getName())) {
+                    find = true;
                     break;
                 }
             }
-            if(!find){
+            if (!find) {
                 toolList.add(definition);
             }
         }
@@ -402,14 +402,14 @@ public class AiAgent implements BaseMutator<AiAgent> {
         Map<String, ToolRawDefinition> map = ToolRawHelper.parseTools(jsonSchemaAnnotationResolver, new SkillsTools());
         for (Map.Entry<String, ToolRawDefinition> entry : map.entrySet()) {
             ToolRawDefinition definition = entry.getValue();
-            boolean find=false;
+            boolean find = false;
             for (ToolDefinition item : toolList) {
-                if(item.getName().equals(definition.getName())){
-                    find=true;
+                if (item.getName().equals(definition.getName())) {
+                    find = true;
                     break;
                 }
             }
-            if(!find){
+            if (!find) {
                 toolList.add(definition);
             }
         }
@@ -454,7 +454,7 @@ public class AiAgent implements BaseMutator<AiAgent> {
         }
         Iterator<ToolDefinition> iterator = toolList.iterator();
         while (iterator.hasNext()) {
-            ToolDefinition definition=iterator.next();
+            ToolDefinition definition = iterator.next();
             Set<String> tags = definition.getTags();
             if (tags != null && !tags.isEmpty()) {
                 boolean include = true;

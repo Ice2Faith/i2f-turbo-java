@@ -3,13 +3,14 @@ package i2f.ai.std.model;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
-import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 
 /**
  * @author Ice2Faith

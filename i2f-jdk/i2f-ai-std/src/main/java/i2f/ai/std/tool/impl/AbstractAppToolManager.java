@@ -30,7 +30,7 @@ public abstract class AbstractAppToolManager implements ToolManager {
         String name = request.getName();
         for (ToolDefinition tool : tools) {
             ToolRawDefinition def = ToolRawHelper.extractRawDefinition(tool);
-            if (def==null) {
+            if (def == null) {
                 continue;
             }
             if (tool.getName().equals(name)) {
@@ -57,7 +57,7 @@ public abstract class AbstractAppToolManager implements ToolManager {
 
                 while (tryCount > 0) {
                     try {
-                        ToolRawDefinition rawTool =  def;
+                        ToolRawDefinition rawTool = def;
                         IJsonSerializer jsonSerializer = getJsonSerializer();
                         IProxyInvocationHandler invocationHandler = getInvocationHandler();
                         Map<String, Object> parameterMap = jsonSerializer.deserializeAsMap(request.getArguments());

@@ -140,8 +140,8 @@ resources/assets/ops/agent/
   - `DynamicToolLoaderTools` / `RecycleTools`：仅复用 `AiToolsAutoConfiguration` 注册的 Bean（属性
     `i2f.springboot.ai.tools.dynamic-tool-loader.enable`、`i2f.springboot.ai.tools.recycle.enable`），
     `AgentChatService.collectLocalToolBeans()` 收集后传入 `AgentToolManagerWrapper`，不本地创建兜底实例；
-    - `driverPool`：由 `AgentChatService` 持有，`HitlAgent.createPool(cpus*2+2, cpus*4+2, 16)`，`destroy()` 时关闭；
-      不关闭 `SHARED_TOOL_POOL`。
+      - `driverPool`：由 `AgentChatService` 持有，`HitlAgent.createPool(cpus*2+2, cpus*4+2, 16)`，`destroy()` 时关闭；
+        不关闭 `SHARED_TOOL_POOL`。
 - **模型按请求构建、会话级隔离**：`AgentModelFactory.create(req)` 基于 `meta.baseUrl/apiKey` 与 `completion.model`
   构建基座 `HttpOpenAiStreamAiModel`（独立 `HttpOpenAiModelStreamApi`）；
   基座 `HitlModelInvoker` 每轮推理通过 `agent.resolveRuntime(session).model()` 获取，请求结束随 Session 丢弃。
@@ -169,8 +169,8 @@ resources/assets/ops/agent/
   - `Map<String, String> sessionRecordsMap`、
     `Map<HitlMessage, AiMessageVo> interjectMessageMap`（`IdentityHashMap` 包装，按对象身份找回插话原 VO）；
   - `volatile Thread driverThread`（`bindDriverThread/unbindDriverThread` 同步维护）、`startTime`；
-    - 提供 `collectSendToLlmAttachFiles/collectSendToUserAttachFiles/collectAsyncTasks/clearCollectedToolMessages`
-      等采集方法。
+      - 提供 `collectSendToLlmAttachFiles/collectSendToUserAttachFiles/collectAsyncTasks/clearCollectedToolMessages`
+        等采集方法。
 
 ### 3.3 每轮 `/stream` 处理流程（统一重建）
 
@@ -370,8 +370,8 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 1. `echo_truth_sync`：`enableTruth=true` 时，发送最新 `req.truthContent`（`SystemMessage` 放入 `echo_truth_sync`
    字段，载体 `AiMessageVo`）；
 2. `echo_attach_files`：
-    -
-    面向用户：`AiMessageVo{type:"echo_attach_files", echo_attach_files: SystemMessage("tool response files"), attachFiles}`；
+   -
+   面向用户：`AiMessageVo{type:"echo_attach_files", echo_attach_files: SystemMessage("tool response files"), attachFiles}`；
     - 面向模型：`AiMessageVo{type:"user", user: UserMessage("here is tool returns files"), attachFiles}`（`sendToLlm` 附件）；
 3. `echo_async_tasks`：
    `AiMessageVo{type:"echo_async_tasks", echo_async_tasks: SystemMessage("tool response async tasks"), asyncTasks}`；
@@ -475,8 +475,8 @@ ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余�
     - 消息双向转换（user/assistant/tool/system/附件/图片压缩，`AiMessageVo` ↔ `HitlMessage`）；
     - `AssistantMessageChunk` 透传与 `assistant_done` 定稿（text/thinking/toolCallRequestList/usage）；
   - 工具定义 → `AiToolDefinitionDto`；审批项直接使用基座 `HitlToolCallApproval`；
-    - 事件映射表覆盖（每个事件类型，含提示词载体队列消费）；
-    - sessionId 校验、审批策略、ActiveRun 注册/注销/重复注册拒绝/取消。
+      - 事件映射表覆盖（每个事件类型，含提示词载体队列消费）；
+      - sessionId 校验、审批策略、ActiveRun 注册/注销/重复注册拒绝/取消。
 - 人工/集成验收项（见 `todo.md` 验收清单）：加密开关、模型列表、工具标签、临时文件上传/下载/预览、普通对话流式、
   工具调用自动执行/审批暂停/拒绝回传、多轮工具循环展示顺序、LRU/回收映射/载荷回显、插话、总结、异步任务、webjs 表单、
   TTS、取消/断连后状态、多会话并发隔离。

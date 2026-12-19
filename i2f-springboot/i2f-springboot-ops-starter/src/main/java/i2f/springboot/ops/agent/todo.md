@@ -20,22 +20,22 @@
   `{role, content, reasoning_content, tool_calls, tool_call_id, prompt_tokens/completion_tokens/total_tokens}`，
   会出现以下问题。
 - **故障场景**：
-  1. 加载此类数据后 `item[item.type].text` 为 `undefined`，消息区统一显示 `[未收到任何内容]`，thinking/工具卡片丢失；
-  2. 复制/编辑/重做/TTS 读取 `.text` 得到 `undefined`，剪贴板/弹窗显示 `undefined`；
-  3. 在此类数据上继续发送：后端 `AgentMessageConverter` 按 `UserMessage.getText()`/`AssistantMessage.getText()`
-     取到 `null`，
-     模型丢失历史上下文；`role:"tool"` 消息反序列化为 `AiMessageVo{type:"tool", tool:null}`，
-     转成 `ToolMessage` 时 `id`/`request` 为 `null`，基座丢弃或向兼容网关发送非法 tool 消息导致上游 400；
-  4. usage 字段名不匹配，token 统计空白/NaN，`incrUsage` 判 `!usage.inputTokens` 直接跳过；
-  5. 导入 OpenAI 协议结构的 JSON 会话文件时 `item[item.type].text` 校验失败，整个导入被拒。
+    1. 加载此类数据后 `item[item.type].text` 为 `undefined`，消息区统一显示 `[未收到任何内容]`，thinking/工具卡片丢失；
+    2. 复制/编辑/重做/TTS 读取 `.text` 得到 `undefined`，剪贴板/弹窗显示 `undefined`；
+    3. 在此类数据上继续发送：后端 `AgentMessageConverter` 按 `UserMessage.getText()`/`AssistantMessage.getText()`
+       取到 `null`，
+       模型丢失历史上下文；`role:"tool"` 消息反序列化为 `AiMessageVo{type:"tool", tool:null}`，
+       转成 `ToolMessage` 时 `id`/`request` 为 `null`，基座丢弃或向兼容网关发送非法 tool 消息导致上游 400；
+    4. usage 字段名不匹配，token 统计空白/NaN，`incrUsage` 判 `!usage.inputTokens` 直接跳过；
+    5. 导入 OpenAI 协议结构的 JSON 会话文件时 `item[item.type].text` 校验失败，整个导入被拒。
 - **备用方案**：
-  - 方案一（推荐，保留用户历史）：在 `loadData()` 中先做幂等转换后再赋值，并在 `metas` 记录 `dataVersion=2`：
-    - `role -> type`（user/system/assistant/tool），`content -> text`，`reasoning_content -> thinking`；
-    - `tool_calls[i].function.{name,arguments} -> toolCallRequestList[{id,name,arguments}]`；
-    - `tool_call_id -> tool.id`，tool 的 `content -> text`；
-    - `usage.prompt_tokens/completion_tokens/total_tokens -> inputTokens/outputTokens/totalTokens`；
-    - 二次加载检测到 `dataVersion=2` 直接跳过。
-  - 方案二（最小改动）：`getDataKey()` 改为 `ops:agent-chat:data:v2`（需提示用户历史不可见）。
+    - 方案一（推荐，保留用户历史）：在 `loadData()` 中先做幂等转换后再赋值，并在 `metas` 记录 `dataVersion=2`：
+        - `role -> type`（user/system/assistant/tool），`content -> text`，`reasoning_content -> thinking`；
+        - `tool_calls[i].function.{name,arguments} -> toolCallRequestList[{id,name,arguments}]`；
+        - `tool_call_id -> tool.id`，tool 的 `content -> text`；
+        - `usage.prompt_tokens/completion_tokens/total_tokens -> inputTokens/outputTokens/totalTokens`；
+        - 二次加载检测到 `dataVersion=2` 直接跳过。
+    - 方案二（最小改动）：`getDataKey()` 改为 `ops:agent-chat:data:v2`（需提示用户历史不可见）。
 
 ### A-6 [Low] 基座 Bean 装配依赖（不处理）
 
@@ -47,8 +47,8 @@
   `createAgent()` 在无 `HitlAgent` Bean 时直接抛 `IllegalStateException`。
   基座 `i2f.springboot.ai.agent.hitl.enable`、`i2f.springboot.ai.tools.dynamic-tool-loader.enable`、
   `...tools.recycle.enable` 默认均为 `true`，正常部署无影响；若某环境显式关闭其中任一项：
-  - `dynamic_tool`/`recycle` 工具会从工具列表消失；
-  - 或 `/stream` 在请求时才抛 500。
+    - `dynamic_tool`/`recycle` 工具会从工具列表消失；
+    - 或 `/stream` 在请求时才抛 500。
 - **可选改进**：启动时（如 `AgentChatService` 的 `@PostConstruct` 或 `AgentOpsAutoConfiguration`）做一次装配自检，
   缺 Bean/关闭开关时快速失败并输出明确提示；或在配置/文档中注明这三个开关为 ops agent 必需。
 

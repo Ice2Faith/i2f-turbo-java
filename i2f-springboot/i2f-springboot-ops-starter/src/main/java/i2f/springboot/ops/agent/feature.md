@@ -56,18 +56,18 @@
     `HitlRuntimeContext` Bean）；Bean 缺失时抛 `IllegalStateException`
     提示开启 `i2f.springboot.ai.agent.hitl.enable=true`，
     不新建兜底实例；**不写入共享 Bean**；
-    - `AgentChatService.buildSessionRuntime(agent, toolWrapper, req)`：以
-      `new DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 包装自身上下文，依次
-      `withToolManager(toolWrapper)`、`withModel(AgentModelFactory.create(req))`、`withRagWorker(ragWorker)`、
-      `withSkillsTools(skillsTools)`，并 `session.setRuntimeContext(...)`；请求结束随 Session 丢弃；
+      - `AgentChatService.buildSessionRuntime(agent, toolWrapper, req)`：以
+        `new DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 包装自身上下文，依次
+        `withToolManager(toolWrapper)`、`withModel(AgentModelFactory.create(req))`、`withRagWorker(ragWorker)`、
+        `withSkillsTools(skillsTools)`，并 `session.setRuntimeContext(...)`；请求结束随 Session 丢弃；
   - `AgentModelFactory` 提供 `create(req)` / `create(baseUrl, apiKey, model)`，构建基座 `HttpOpenAiStreamAiModel`
     （独立 `HttpOpenAiModelStreamApi`，消息转换由 `OpenAiMessageHelper` 完成，见 O-05），不使用 `session.cache`；
-    - 工具线程池复用基座 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` / `cpus*4+2` / 队列 512 / `CallerRunsPolicy`），适配层
-      不显式设置 `toolPool`；`embeddingCache` 不显式设置，由默认实现回退共享单例；
-    - 每次 `/stream` 仅注册临时 `AgentActiveRun`，请求结束 finally 注销；
-    - 审批回填：全量消息为种子（末尾 `assistant(toolCallRequestList)`）+ 重建
-      Session + `agent.resolveApproval(session, approvals)`；
-      webjs 预执行：预置 `session.toolPreCalledResultList` 后 `resume`。
+      - 工具线程池复用基座 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` / `cpus*4+2` / 队列 512 / `CallerRunsPolicy`），适配层
+        不显式设置 `toolPool`；`embeddingCache` 不显式设置，由默认实现回退共享单例；
+      - 每次 `/stream` 仅注册临时 `AgentActiveRun`，请求结束 finally 注销；
+      - 审批回填：全量消息为种子（末尾 `assistant(toolCallRequestList)`）+ 重建
+        Session + `agent.resolveApproval(session, approvals)`；
+        webjs 预执行：预置 `session.toolPreCalledResultList` 后 `resume`。
 - **基座原生改造建议**：
     - `model()` 可扩展为带上下文入参的模型解析 SPI，支持按模型配置缓存/关闭；
     - 可提供不可变式 `withXxx` 或 Builder 统一装配运行期上下文。
@@ -266,7 +266,7 @@
     - 收尾发送 `echo_session_records_map` 回传会话记录变化；
   - `toolPreCalledResultList` 直接使用基座 `HitlToolPreCalledResult{id, content}`
     ，透传写入 `session.toolPreCalledResultList`；
-    - `recycleMap`/`lruToolNames` 同步到新建 `HitlAgentSession` 对应字段。
+      - `recycleMap`/`lruToolNames` 同步到新建 `HitlAgentSession` 对应字段。
 - **基座原生改造建议**：
     - `extensions` 提供 `getExtension(key, default)` 等按类型读取便捷方法；
     - 接入 `HitlAgentSessionStore` 时保持 `extensions` 可序列化、`cache` 为 transient。
@@ -300,7 +300,7 @@
     - **不使用服务端会话持久化**：每请求重建 Session，会话状态由前端 `localStorage` + 全量请求消息承载；
   - 审批暂停态不保留服务端实例：前端确认后以全量消息（末尾 `assistant(toolCallRequestList)`）+ `toolApprovalList` 发起新
       `/stream`，后端重建后 `resolveApproval`；
-    - 仅运行中的请求在 `AgentActiveRunRegistry` 中临时登记，finally 注销。
+      - 仅运行中的请求在 `AgentActiveRunRegistry` 中临时登记，finally 注销。
 - **基座原生改造建议**：
     - 为 `HitlAgentContext` 中不可序列化字段提供序列化适配/分离；
     - 提供会话快照序列化/反序列化工具（含 approval 状态恢复），便于 ops 后续接入 `HitlAgentSessionStore`。
@@ -503,7 +503,7 @@ ops agent 的请求、响应与事件载体统一位于 `agent.data`，采用基
     - `/async/task/query` 在 `AgentOpsController` 中遍历 `req.asyncTasks` 调用 `asyncTaskDispatcher.query`，返回结构与前端一致；
   - 工具返回 `AsyncTaskMessage` → `AgentToolResultInterceptor` 收集到 `AgentActiveRun.asyncTaskMessages`，
       `AgentToolContextAdapter.finishEcho` 发送 `echo_async_tasks`；
-    - 前端异步任务状态刷新继续调用 `./async/task/query`。
+      - 前端异步任务状态刷新继续调用 `./async/task/query`。
 
 ### O-10 TTS（`openai/tts/**`、`QwenTtsOpsController` / `ServerSpeakTtsOpsController`）
 

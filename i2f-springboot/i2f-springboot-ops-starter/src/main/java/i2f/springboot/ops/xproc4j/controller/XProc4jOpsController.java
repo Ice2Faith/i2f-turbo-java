@@ -135,16 +135,16 @@ public class XProc4jOpsController implements IOpsProvider {
     @PostMapping({"/dependency"})
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> dependency(@RequestBody OpsSecureDto reqDto,
-                                               HttpServletRequest request) throws Exception {
+                                                    HttpServletRequest request) throws Exception {
         try {
             XProc4jOperateDto req = transfer.recv(reqDto, XProc4jOperateDto.class);
-            List<String> selectList=new ArrayList<>();
+            List<String> selectList = new ArrayList<>();
             String selectKeys = req.getSelectKeys();
-            if(selectKeys!=null){
+            if (selectKeys != null) {
                 String[] arr = selectKeys.split("(,|;|，|；|\\s+)");
                 for (String item : arr) {
-                    item=item.trim();
-                    if(item.isEmpty()){
+                    item = item.trim();
+                    if (item.isEmpty()) {
                         continue;
                     }
                     selectList.add(item);

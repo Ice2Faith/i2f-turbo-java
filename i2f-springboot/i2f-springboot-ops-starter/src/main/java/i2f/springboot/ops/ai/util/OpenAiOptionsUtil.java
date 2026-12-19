@@ -2,8 +2,8 @@ package i2f.springboot.ops.ai.util;
 
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.springboot.ops.agent.data.AiOperateDto;
-import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
+import i2f.springboot.ops.openai.data.OpenAiOperateDto;
 
 /**
  * @author Ice2Faith

@@ -15,13 +15,13 @@ import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.support.*;
+import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
+import i2f.springboot.ops.ai.tools.SessionRecordTools;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
 import i2f.springboot.ops.common.OpsSecureDto;
 import i2f.springboot.ops.common.OpsSecureReturn;
 import i2f.springboot.ops.common.OpsSecureTransfer;
 import i2f.springboot.ops.common.OpsTimeCounter;
-import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
-import i2f.springboot.ops.ai.tools.SessionRecordTools;
-import i2f.springboot.ops.ai.tools.TmpFileTools;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -443,7 +443,7 @@ public class AgentChatService implements DisposableBean {
      * @param req 插话请求（需携带合法 sessionId 与 interject 消息）
      * @return 处理结果（accepted + message）
      * @throws IllegalArgumentException sessionId 非法、插话消息为空或消息类型不支持时抛出
-     * @throws Exception 消息转换过程中可能抛出的异常
+     * @throws Exception                消息转换过程中可能抛出的异常
      */
     public Map<String, Object> interject(AgentOperateDto req) throws Exception {
         if (req == null || !AgentActiveRunRegistry.isValidSessionId(req.getSessionId())) {
