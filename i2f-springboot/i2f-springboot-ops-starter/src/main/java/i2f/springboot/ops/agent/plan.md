@@ -2,7 +2,7 @@
 
 > 目标：以 `HitlAgent` + `HttpOpenAiStreamAiModel` 为基座，实现 Agent 对话能力，遵守 ops 加密链路（SM2/SM3/SM4）。
 > 所有产物（Java 代码、resources 资源、文档）均位于 `i2f.springboot.ops.agent` 包及 `assets/ops/agent` 目录下。
-> 关联文档：[feature.md](./feature.md)（基座能力适配与 openai 包复用方式）、[todo.md](./todo.md)（待办清单）。
+> 关联文档：[feature.md](./feature.md)（基座能力适配与 ops.ai 公共包复用方式）、[todo.md](./todo.md)（待办清单）。
 >
 > 消息与 DTO 语义：ops agent 采用基座 `AiMessage` 语义（`agent.data` 下的 `AiMessageVo`、`AiOperateDto`、
 > `AiToolDefinitionDto`、`AiRequestToolMessage`、`AiEchoToolMessage`
@@ -25,16 +25,16 @@
 ```
 i2f/springboot/ops/agent/
 ├── plan.md                          // 本实施计划
-├── feature.md                       // 基座能力适配 + openai 包复用改造方式
+├── feature.md                       // 基座能力适配 + ops.ai 公共包复用改造方式
 ├── todo.md                          // 待办清单
 ├── controller/
 │   ├── AgentOpsController.java      // 统一入口：菜单、页面、模型/临时文件/标签/异步任务/SSE 对话/插话/取消
-│   └── AgentTtsOpsController.java   // TTS 适配端点（复用 openai TTS 能力）
+│   └── AgentTtsOpsController.java   // TTS 适配端点（复用 ops.ai TTS 能力）
 ├── data/
 │   ├── AgentOperateDto.java         // 继承 AiOperateDto，扩展 sessionId/summaryNeedContinue/autoApprovalToolTags
-│   ├── AiOperateDto.java            // 基座消息语义的通用请求参数（meta/completion/toolApprovalList/interject）
+│   ├── AiOperateDto.java            // 继承 ops.ai.data.BaseAiOperateDto，承载 completion/toolApprovalList/interject 等请求参数
 │   ├── AiMessageVo.java             // 前端消息与事件载体（直接承载基座 AiMessage 子类）
-│   ├── AiMeta.java / AiCompletionVo.java
+│   ├── AiCompletionVo.java
 │   ├── AiToolDefinitionDto.java
 │   ├── AiRequestToolMessage.java / AiEchoToolMessage.java
 │   └── AgentEventTypes.java         // 事件类型常量汇总（与基座 HitlAgentEventType 同值项直接引用基座常量）
@@ -68,11 +68,17 @@ resources/assets/ops/agent/
 
 三方依赖继续通过相对路径 `../lib/**` 引用，不引入 CDN。
 
-### 1.2 与 openai 包的关系
+### 1.2 与 ops.ai / ops.openai 包的关系
 
-- 前端消息与操作 DTO 使用基座消息语义（`agent.data` 下的 `AiMessageVo`/`AiOperateDto`/`AiToolDefinitionDto` 等）；
-  `agent` 包**复用** `openai` 包中的工具实现、异步任务、临时文件、TTS、`OpenAiMeta` 等能力，不复制代码。
-- 前端 `assets/ops/agent` 与 `assets/ops/open-ai` 独立存储 key 与请求路径，互不影响。
+- 共享公共包 `i2f.springboot.ops.ai`（`data`、`async`、`tools`、`tts`、`properties`、`rag`、`util`）由 `ops.agent` 与
+  `ops.openai` 共用，承载公共工具实现、异步任务、临时文件、TTS、`OpenAiOpsProperties`、`BaseAiOperateDto`/`AiMeta`、
+  工具上下文 util 等能力；`agent` 包直接复用 `ops.ai`，不复制代码，且不新增对 `ops.openai` 的依赖。
+- `ops.openai` 仅保留 OpenAI 兼容端点控制器与协议 DTO（元信息统一使用 `ops.ai.data.AiMeta`），不再新增
+  共享能力；当前 `ops/agent` 与 `ops/openai` 并行运行测试，待 `ops/agent` 稳定后将丢弃 `ops/openai`。
+- 前端消息与操作 DTO 使用基座消息语义（`agent.data` 下的 `AiMessageVo`/`AiOperateDto`/`AiToolDefinitionDto` 等），
+  `AiOperateDto` 继承 `ops.ai.data.BaseAiOperateDto`（`meta`/`enableFullAccess`/`truthContent` 与 `extractModel()`）。
+- 前端 `assets/ops/agent` 与 `assets/ops/open-ai` 独立存储 key 与请求路径，互不影响；`ops.openai` 移除后 open-ai 页面
+  一并清理。
 
 ---
 
@@ -94,8 +100,8 @@ resources/assets/ops/agent/
 | `/stream`            | POST | SSE 主入口（5 分钟超时）：每次请求构建本次会话并驱动                                                   |
 | `/interject`         | POST | 运行中插话：查活跃运行上下文 → 锁内确认运行态并经 `agent.append` 入待投递队列，登记原 VO 映射后立即返回                 |
 | `/cancel`            | POST | 取消当前运行：置中断开关并 interrupt 驱动线程，基座识别为 interrupted                                  |
-| `/tts/qwen/generate` | POST | 千问 TTS 生成（复用 openai TTS，`AgentTtsOpsController`）                                |
-| `/tts/server/speak`  | POST | 服务端 TTS 播放（复用 openai TTS，`AgentTtsOpsController`）                               |
+| `/tts/qwen/generate` | POST | 千问 TTS 生成（复用 ops.ai TTS，`AgentTtsOpsController`）                                |
+| `/tts/server/speak`  | POST | 服务端 TTS 播放（复用 ops.ai TTS，`AgentTtsOpsController`）                               |
 
 ### 2.1 加密链路
 
@@ -142,9 +148,10 @@ resources/assets/ops/agent/
     `AgentChatService.collectLocalToolBeans()` 收集后传入 `AgentToolManagerWrapper`，不本地创建兜底实例；
       - `driverPool`：由 `AgentChatService` 持有，`HitlAgent.createPool(cpus*2+2, cpus*4+2, 16)`，`destroy()` 时关闭；
         不关闭 `SHARED_TOOL_POOL`。
-- **模型按请求构建、会话级隔离**：`AgentModelFactory.create(req)` 基于 `meta.baseUrl/apiKey` 与 `completion.model`
-  构建基座 `HttpOpenAiStreamAiModel`（独立 `HttpOpenAiModelStreamApi`）；
-  基座 `HitlModelInvoker` 每轮推理通过 `agent.resolveRuntime(session).model()` 获取，请求结束随 Session 丢弃。
+- **模型按请求构建、会话级隔离**：`AgentModelFactory.create(req)` 基于 `meta.baseUrl/apiKey`（`ops.ai.data.AiMeta`，由
+  `ops.ai.data.BaseAiOperateDto` 提供）与 `completion.model` 构建基座 `HttpOpenAiStreamAiModel`（独立
+  `HttpOpenAiModelStreamApi`）；基座 `HitlModelInvoker` 每轮推理通过 `agent.resolveRuntime(session).model()` 获取，
+  请求结束随 Session 丢弃。
 - **上下文按请求创建**：`AgentContextMapper.map(req, fixedToolCount)` 构建新的 `HitlAgentContext`（不含模型配置）。
 - **会话扩展按请求写入**：创建 Session 后写入 `session.extensions` 请求级扩展键（`agent.sessionId`、`agent.action`、
   `agent.model`、`agent.sessionRecordsMap`，以及提示词注入时写入的 `agent.promptMessages` 载体队列），不写入 apiKey 等敏感信息。
@@ -355,9 +362,10 @@ resources/assets/ops/agent/
 
 ### 5.3 工具上下文适配
 
-openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTools`、`MemoryTools`、`WebjsTools`、`TmpFileTools`
-等，以及基座 `RecycleTools`）依赖 `ToolCallContextHolder` 中的约定键和 `HttpServletToolContextUtil`。
-`AgentToolContextAdapter.begin(run)` 在驱动线程内、调用 `agent.resume/append/resolveApproval` 之前注入：
+`ops.ai` 公共工具（`ops.ai.tools` 的 `SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTools`、`WebjsTools`、
+`TmpFileTools` 等，`i2f.springboot.ai.rags` 的 `MemoryTools`，以及基座 `RecycleTools`）依赖 `ToolCallContextHolder` 中的约定键和
+`HttpServletToolContextUtil`（`ops.ai.util`）。`AgentToolContextAdapter.begin(run)` 在驱动线程内、调用
+`agent.resume/append/resolveApproval` 之前注入：
 
 - `HttpServletToolContextUtil.fillToolContext(httpRequest)`；
 - `ToolCallContextHolder.put("req", run.getReq())`；
@@ -433,7 +441,11 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 | `toolApprovalList`                                                                                                                                                | `agent.resolveApproval(session, approvals)`（`HitlToolCallApproval{id,reject,rejectReason}`，基座类型直接透传） | 审批回填                      |
 | `sessionRecordsMap` / `memoryBucket` / `truthContent` / `enableTruth` / `enableMemories` / `enableLoopEngineering` / `enableAgentsMarkdown` / `enableVisionImage` | 请求级扩展状态 + 提示注入 + 工具上下文                                                                               | 见第 5 节与 feature.md 第二节    |
 
-ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余配置使用基座 `HitlAgentContext` 默认值
+> 说明：`meta`、`enableFullAccess`、`truthContent` 来自 `ops.ai.data.BaseAiOperateDto`，由 `AiOperateDto` 与
+> `OpenAiOperateDto` 共享。
+
+ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`、`enableKeepHistoryList=false`（每请求临时会话无需归档丢弃
+消息，关闭 `historyList` 归档以节省内存）；其余配置使用基座 `HitlAgentContext` 默认值
 （`enableParallelToolCalls=true`、`enableAlignToolCallResultOrder=true`、`enablePositiveRag=false`、`enableTruncateHistory=true`、
 `enableStructureResult=false`、`maxInferCount=300`、`maxToolCallCount=300`、推荐个数 5 等）；模型、工具包装器、RAG、技能通过会话运行期上下文注入。
 

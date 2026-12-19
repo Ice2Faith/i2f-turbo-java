@@ -1,6 +1,6 @@
 # Agent 模块待办清单（todo）
 
-> 关联文档：[plan.md](./plan.md)（实施计划）、[feature.md](./feature.md)（基座能力适配与 openai 包复用方式）
+> 关联文档：[plan.md](./plan.md)（实施计划）、[feature.md](./feature.md)（基座能力适配与 ops.ai 公共包复用方式）
 > 状态图例：`[ ]` 待办 ｜ `[~]` 进行中 ｜ `[x]` 已完成 ｜ `[-]` 本次不处理（已确认）
 
 ---
@@ -96,7 +96,7 @@
 
 - [ ] `ECHO_USAGE` 事件（含仅含 usage 的尾分片处理）
 - [ ] 多模态图片加载/压缩编码 SPI
-- [ ] 系统提示注入扩展点 SPI（Truth/Memories/LoopEngineering/AgentsMarkdown/自定义）
+- [ ] 系统提示注入增强（基于 `HitlPromptInjector` 的细分事件/条件/去重 SPI）
 - [ ] 工具推荐策略 SPI（embedding + LLM 意图识别）与推荐事件
 - [ ] 工具结果后处理钩子（附件/异步任务/特殊结果）
 - [ ] 事件类型扩展与自定义事件发射公开化
