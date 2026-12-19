@@ -17,6 +17,7 @@ public class ToolCallRequest extends ToolBaseCallRequest {
     /**
      * 深拷贝工具调用请求（transient 的 rawRequest 不复制）
      */
+    @Override
     public ToolCallRequest copy() {
         ToolCallRequest ret = new ToolCallRequest();
         ret.setId(getId());

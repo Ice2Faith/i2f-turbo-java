@@ -14,6 +14,7 @@ import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tool.definition.impl.DefaultToolDefinition;
 import i2f.image.common.ImageCompressor;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AiMessageVo;
@@ -289,10 +290,10 @@ public class AgentMessageConverter {
         AiToolDefinitionDto dto = new AiToolDefinitionDto();
         dto.setName(tool.getName());
         dto.setDescription(tool.getDescription());
+        dto.setTags(tool.getTags());
         ToolRawDefinition rawTool = ToolRawHelper.extractRawDefinition(tool);
         if (rawTool != null) {
             dto.setParameterNames(rawTool.getParameterNames());
-            dto.setTags(rawTool.getTags());
             if (rawTool.getBindClass() != null) {
                 dto.setBindClass(rawTool.getBindClass().getSimpleName());
             }
@@ -311,113 +312,28 @@ public class AgentMessageConverter {
         ret.put("model", model);
         ret.put("stream", true);
 
-        List<Map<String, Object>> messages = new ArrayList<>();
+        List<AiMessage> messages = new ArrayList<>();
         if (request != null && request.getMessageList() != null) {
             for (AiMessage msg : request.getMessageList()) {
                 if (msg == null) {
                     continue;
                 }
-                Map<String, Object> item = toMessageMap(msg);
-                if (item != null) {
-                    messages.add(item);
-                }
+                messages.add(msg.copy());
             }
         }
         ret.put("messages", messages);
 
-        List<Map<String, Object>> tools = new ArrayList<>();
+        List<ToolDefinition> tools = new ArrayList<>();
         if (request != null && request.getToolList() != null) {
             for (ToolDefinition tool : request.getToolList()) {
                 if (tool == null) {
                     continue;
                 }
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("name", tool.getName());
-                item.put("description", tool.getDescription());
-                tools.add(item);
+                tools.add(DefaultToolDefinition.copyOf(tool));
             }
         }
         ret.put("tools", tools);
         return ret;
-    }
-
-    /**
-     * 基座消息转为请求载荷回显用的 Map 结构
-     */
-    protected Map<String, Object> toMessageMap(AiMessage msg) {
-        Map<String, Object> ret = new LinkedHashMap<>();
-        if (msg instanceof SystemMessage) {
-            SystemMessage system = (SystemMessage) msg;
-            ret.put("type", HitlMessage.Type.system);
-            ret.put("text", system.getText());
-            return ret;
-        }
-        if (msg instanceof UserMessage) {
-            UserMessage user = (UserMessage) msg;
-            ret.put("type", HitlMessage.Type.user);
-            ret.put("text", user.getText());
-            if (user.getFiles() != null && !user.getFiles().isEmpty()) {
-                List<Map<String, Object>> files = new ArrayList<>();
-                for (AiFile file : user.getFiles()) {
-                    if (file == null) {
-                        continue;
-                    }
-                    Map<String, Object> item = new LinkedHashMap<>();
-                    item.put("fileName", file.getFileName());
-                    item.put("sizeInBytes", file.getSizeInBytes());
-                    item.put("contentType", file.getContentType());
-                    files.add(item);
-                }
-                ret.put("files", files);
-            }
-            return ret;
-        }
-        if (msg instanceof AssistantMessage) {
-            AssistantMessage assistant = (AssistantMessage) msg;
-            ret.put("type", HitlMessage.Type.assistant);
-            ret.put("text", assistant.getText());
-            if (assistant.getThinking() != null && !assistant.getThinking().isEmpty()) {
-                ret.put("thinking", assistant.getThinking());
-            }
-            if (assistant.getFinishReason() != null) {
-                ret.put("finishReason", assistant.getFinishReason().name());
-            }
-            List<Map<String, Object>> calls = new ArrayList<>();
-            if (assistant.getToolCallRequestList() != null) {
-                for (ToolCallRequest request : assistant.getToolCallRequestList()) {
-                    if (request == null) {
-                        continue;
-                    }
-                    calls.add(toToolCallMap(request));
-                }
-            }
-            if (!calls.isEmpty()) {
-                ret.put("toolCallRequestList", calls);
-            }
-            return ret;
-        }
-        if (msg instanceof ToolMessage) {
-            ToolMessage tool = (ToolMessage) msg;
-            ret.put("type", HitlMessage.Type.tool);
-            ret.put("id", tool.getId());
-            ret.put("text", tool.getText());
-            if (tool.getRequest() != null) {
-                ret.put("request", toToolCallMap(tool.getRequest()));
-            }
-            return ret;
-        }
-        return null;
-    }
-
-    /**
-     * 工具调用请求转为回显用 Map 结构
-     */
-    protected Map<String, Object> toToolCallMap(ToolCallRequest request) {
-        Map<String, Object> call = new LinkedHashMap<>();
-        call.put("id", request.getId());
-        call.put("name", request.getName());
-        call.put("arguments", request.getArguments());
-        return call;
     }
 
     /**

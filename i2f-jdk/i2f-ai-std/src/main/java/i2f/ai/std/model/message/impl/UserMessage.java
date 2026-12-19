@@ -6,6 +6,7 @@ import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -41,6 +42,13 @@ public class UserMessage implements AiMessage, BaseMutator<UserMessage> {
 
     @Override
     public UserMessage copy() {
+        UserMessage ret = new UserMessage(text);
+        if (files != null) {
+            ret.setFiles(new ArrayList<>());
+            for (AiFile file : files) {
+                ret.getFiles().add(file.copy());
+            }
+        }
         return new UserMessage(text);
     }
 }

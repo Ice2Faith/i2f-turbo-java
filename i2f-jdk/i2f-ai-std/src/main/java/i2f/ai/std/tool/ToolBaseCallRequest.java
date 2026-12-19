@@ -15,4 +15,12 @@ public class ToolBaseCallRequest implements BaseMutator<ToolBaseCallRequest> {
     protected String id;
     protected String name;
     protected String arguments;
+
+    public ToolBaseCallRequest copy() {
+        ToolBaseCallRequest ret = new ToolBaseCallRequest();
+        ret.setId(getId());
+        ret.setName(getName());
+        ret.setArguments(getArguments());
+        return ret;
+    }
 }

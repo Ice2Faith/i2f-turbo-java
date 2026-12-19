@@ -20,4 +20,13 @@ public class DefaultToolDefinition implements ToolDefinition, BaseMutator<Defaul
     protected String description;
     protected FunctionJsonSchema jsonSchema;
     protected Set<String> tags;
+
+    public static DefaultToolDefinition copyOf(ToolDefinition def) {
+        DefaultToolDefinition ret = new DefaultToolDefinition();
+        ret.setName(def.getName());
+        ret.setDescription(def.getDescription());
+        ret.setJsonSchema(def.getJsonSchema().copyOf());
+        ret.setTags(def.getTags());
+        return ret;
+    }
 }
