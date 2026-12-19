@@ -7,6 +7,13 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
+import i2f.springboot.ops.ai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.async.AsyncTaskMessage;
+import i2f.springboot.ops.ai.async.AsyncTaskResolver;
+import i2f.springboot.ops.ai.data.AiMeta;
+import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
+import i2f.springboot.ops.ai.util.OpenAiOptionsUtil;
 import i2f.springboot.ops.dashscope.controller.DashScopeOpsController;
 import i2f.springboot.ops.dashscope.controller.DashScopeOpsTaskController;
 import i2f.springboot.ops.dashscope.controller.DashScopeOpsTmpFileController;
@@ -15,13 +22,6 @@ import i2f.springboot.ops.dashscope.data.DashScopeMeta;
 import i2f.springboot.ops.dashscope.data.DashScopeTaskOperateDto;
 import i2f.springboot.ops.dashscope.data.DashScopeUploadOperateDto;
 import i2f.springboot.ops.dashscope.data.DashScopeVideoHappyHorseOperateDto;
-import i2f.springboot.ops.ai.async.AsyncTaskItem;
-import i2f.springboot.ops.ai.async.AsyncTaskMessage;
-import i2f.springboot.ops.ai.async.AsyncTaskResolver;
-import i2f.springboot.ops.openai.data.OpenAiMeta;
-import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
-import i2f.springboot.ops.ai.tools.TmpFileTools;
-import i2f.springboot.ops.ai.util.OpenAiOptionsUtil;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -199,7 +199,7 @@ public class DashScopeVideoHappyHorseText2VideoTools implements AsyncTaskResolve
     }
 
     @Override
-    public boolean support(AsyncTaskItem item, OpenAiMeta meta) throws Exception {
+    public boolean support(AsyncTaskItem item, AiMeta meta) throws Exception {
         String baseUrl = meta.getBaseUrl();
         if (!baseUrl.contains("aliyuncs.com")) {
             return false;
@@ -211,7 +211,7 @@ public class DashScopeVideoHappyHorseText2VideoTools implements AsyncTaskResolve
     }
 
     @Override
-    public AsyncTaskItem resolve(AsyncTaskItem item, OpenAiMeta meta) throws Exception {
+    public AsyncTaskItem resolve(AsyncTaskItem item, AiMeta meta) throws Exception {
         if (!support(item, meta)) {
             return item;
         }

@@ -8,15 +8,15 @@ import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.resp.ApiResp;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.service.AgentChatService;
+import i2f.springboot.ops.ai.async.AsyncTaskDispatcher;
+import i2f.springboot.ops.ai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.data.AiMeta;
+import i2f.springboot.ops.ai.tools.TmpFileTools;
+import i2f.springboot.ops.ai.util.OfficeFormatUtil;
 import i2f.springboot.ops.common.*;
 import i2f.springboot.ops.home.data.OpsHomeMenuDto;
 import i2f.springboot.ops.home.data.OpsHomeMenuGroup;
 import i2f.springboot.ops.home.provider.IOpsProvider;
-import i2f.springboot.ops.ai.async.AsyncTaskDispatcher;
-import i2f.springboot.ops.ai.async.AsyncTaskItem;
-import i2f.springboot.ops.ai.util.OfficeFormatUtil;
-import i2f.springboot.ops.openai.data.OpenAiMeta;
-import i2f.springboot.ops.ai.tools.TmpFileTools;
 import i2f.web.servlet.ServletFileUtil;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -407,15 +407,10 @@ public class AgentOpsController implements IOpsProvider {
             if (asyncTasks == null) {
                 return transfer.success(Collections.emptyList());
             }
-            OpenAiMeta openAiMeta = null;
-            if (req.getMeta() != null) {
-                openAiMeta = new OpenAiMeta();
-                openAiMeta.setBaseUrl(req.getMeta().getBaseUrl());
-                openAiMeta.setApiKey(req.getMeta().getApiKey());
-            }
+            AiMeta aiMeta = req.getMeta();
             List<AsyncTaskItem> result = new ArrayList<>(asyncTasks.size());
             for (AsyncTaskItem item : asyncTasks) {
-                result.add(asyncTaskDispatcher.query(item, openAiMeta));
+                result.add(asyncTaskDispatcher.query(item, aiMeta));
             }
             return transfer.success(result);
         } catch (Throwable e) {

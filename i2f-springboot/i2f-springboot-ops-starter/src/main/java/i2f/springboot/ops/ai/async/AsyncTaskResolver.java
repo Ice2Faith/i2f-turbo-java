@@ -1,6 +1,6 @@
 package i2f.springboot.ops.ai.async;
 
-import i2f.springboot.ops.openai.data.OpenAiMeta;
+import i2f.springboot.ops.ai.data.AiMeta;
 
 /**
  * @author Ice2Faith
@@ -8,7 +8,7 @@ import i2f.springboot.ops.openai.data.OpenAiMeta;
  * @desc
  */
 public interface AsyncTaskResolver {
-    boolean support(AsyncTaskItem item, OpenAiMeta meta) throws Exception;
+    boolean support(AsyncTaskItem item, AiMeta meta) throws Exception;
 
-    AsyncTaskItem resolve(AsyncTaskItem item, OpenAiMeta meta) throws Exception;
+    AsyncTaskItem resolve(AsyncTaskItem item, AiMeta meta) throws Exception;
 }

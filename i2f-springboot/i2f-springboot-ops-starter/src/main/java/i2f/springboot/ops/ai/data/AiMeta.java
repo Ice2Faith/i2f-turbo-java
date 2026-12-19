@@ -1,4 +1,4 @@
-package i2f.springboot.ops.openai.data;
+package i2f.springboot.ops.ai.data;
 
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -10,7 +10,13 @@ import lombok.NoArgsConstructor;
  */
 @Data
 @NoArgsConstructor
-public class OpenAiMeta {
+public class AiMeta {
+    /**
+     * 模型服务地址
+     */
     protected String baseUrl;
+    /**
+     * 模型服务访问密钥
+     */
     protected String apiKey;
 }

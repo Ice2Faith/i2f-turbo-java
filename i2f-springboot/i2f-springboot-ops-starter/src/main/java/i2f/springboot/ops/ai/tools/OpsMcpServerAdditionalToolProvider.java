@@ -16,7 +16,7 @@ import i2f.io.file.FileUtil;
 import i2f.springboot.ops.ai.async.AsyncTaskDispatcher;
 import i2f.springboot.ops.ai.async.AsyncTaskHelper;
 import i2f.springboot.ops.ai.async.AsyncTaskItem;
-import i2f.springboot.ops.openai.data.OpenAiMeta;
+import i2f.springboot.ops.ai.data.AiMeta;
 import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
 import i2f.springboot.ops.util.HumanUtil;
 import lombok.*;
@@ -189,7 +189,7 @@ public class OpsMcpServerAdditionalToolProvider implements McpServerAdditionalTo
 
         AsyncTaskItem taskItem = asyncTaskHelper.verifyTask(taskUrl);
 
-        OpenAiMeta meta = getOpenAiMeta();
+        AiMeta meta = getOpenAiMeta();
         if (meta == null) {
             throw new IllegalStateException("not dashscope openai endpoint config!");
         }
@@ -250,17 +250,17 @@ public class OpsMcpServerAdditionalToolProvider implements McpServerAdditionalTo
         return ret;
     }
 
-    public OpenAiMeta getOpenAiMeta() {
+    public AiMeta getOpenAiMeta() {
         OpenAiOpsProperties.OpenAiOptions endpoint = openAiOpsProperties.getDefaultEndpoint();
         if (endpoint != null && endpoint.isEnable()) {
-            OpenAiMeta ret = new OpenAiMeta();
+            AiMeta ret = new AiMeta();
             ret.setBaseUrl(endpoint.getBaseUrl());
             ret.setApiKey(endpoint.getApiKey());
             return ret;
         }
         endpoint = openAiOpsProperties.getDashscopeEndpoint();
         if (endpoint != null && endpoint.isEnable()) {
-            OpenAiMeta ret = new OpenAiMeta();
+            AiMeta ret = new AiMeta();
             ret.setBaseUrl(endpoint.getBaseUrl());
             ret.setApiKey(endpoint.getApiKey());
             return ret;

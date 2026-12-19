@@ -1,6 +1,7 @@
 package i2f.springboot.ops.openai.data;
 
 import i2f.springboot.ops.ai.async.AsyncTaskItem;
+import i2f.springboot.ops.ai.data.AiMeta;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -16,7 +17,7 @@ import java.util.Map;
 @Data
 @NoArgsConstructor
 public class OpenAiOperateDto {
-    protected OpenAiMeta meta;
+    protected AiMeta meta;
     protected OpenAiCompletionVo completion;
     protected List<OpenAiToolApprovalDto> toolApprovalList;
     // 插话

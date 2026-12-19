@@ -1,6 +1,6 @@
 package i2f.springboot.ops.ai.async;
 
-import i2f.springboot.ops.openai.data.OpenAiMeta;
+import i2f.springboot.ops.ai.data.AiMeta;
 import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -27,7 +27,7 @@ import java.util.Map;
 public class AsyncTaskDispatcher implements ApplicationContextAware {
     protected ApplicationContext applicationContext;
 
-    public AsyncTaskItem query(AsyncTaskItem item, OpenAiMeta meta) {
+    public AsyncTaskItem query(AsyncTaskItem item, AiMeta meta) {
         if (item == null) {
             return null;
         }
