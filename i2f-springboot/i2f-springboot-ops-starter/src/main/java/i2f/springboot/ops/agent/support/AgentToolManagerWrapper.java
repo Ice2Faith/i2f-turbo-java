@@ -34,7 +34,7 @@ import java.util.*;
  * </ul>
  * <p>
  * 说明：工具特殊返回值（{@code FileAttachMessage}/{@code AsyncTaskMessage}）的拦截
- * 已迁移至基座 {@code HitlToolCallInterceptor}（见 {@link AgentToolResultInterceptor}），
+ * 由基座 {@code HitlToolCallInterceptor} 承担（见 {@link AgentToolResultInterceptor}），
  * 本包装器仅负责工具暴露过滤与本地/delegate 调用。
  *
  * @author Ice2Faith
@@ -43,8 +43,14 @@ import java.util.*;
  */
 public class AgentToolManagerWrapper implements ToolManager {
 
+    /**
+     * 共享的 Spring 工具管理器（可为 null）
+     */
     private final ToolManager delegate;
 
+    /**
+     * 本次请求参数
+     */
     private final AgentOperateDto req;
 
     /**
@@ -120,11 +126,17 @@ public class AgentToolManagerWrapper implements ToolManager {
         this.tools = Collections.unmodifiableList(new ArrayList<>(merged.values()));
     }
 
+    /**
+     * 列出对外暴露的工具定义（已按请求开关过滤，不可变）
+     */
     @Override
     public List<ToolDefinition> listTools() {
         return tools;
     }
 
+    /**
+     * 判断工具名是否在本次暴露范围内
+     */
     @Override
     public boolean support(ToolBaseCallRequest request) {
         if (request == null || request.getName() == null || request.getName().isEmpty()) {
@@ -133,6 +145,11 @@ public class AgentToolManagerWrapper implements ToolManager {
         return toolMap.containsKey(request.getName());
     }
 
+    /**
+     * 调用工具：本地工具优先通过反射调用，否则委托 delegate 执行
+     *
+     * @throws IllegalArgumentException 工具名为空、工具未暴露或 delegate 不支持该工具时抛出
+     */
     @Override
     public Object callTool(ToolBaseCallRequest request) throws Throwable {
         if (request == null || request.getName() == null || request.getName().isEmpty()) {

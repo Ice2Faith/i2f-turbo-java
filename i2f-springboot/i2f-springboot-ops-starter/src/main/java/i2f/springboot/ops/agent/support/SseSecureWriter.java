@@ -28,15 +28,45 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 @Slf4j
 public class SseSecureWriter {
 
+    /**
+     * 目标 SSE 输出端点
+     */
     private final SseEmitter emitter;
+    /**
+     * ops 安全传输器（加密/解密信封）
+     */
     private final OpsSecureTransfer transfer;
+    /**
+     * JSON 序列化器
+     */
     private final ObjectMapper objectMapper;
+    /**
+     * 是否加密输出（true 使用 {@link OpsSecureTransfer} 加密，false 使用明文信封）
+     */
     private final boolean encryptOutput;
 
+    /**
+     * 写操作互斥锁，保证所有 SSE 写出串行化
+     */
     private final Object sendLock = new Object();
+    /**
+     * 是否已关闭（写失败或已 complete，关闭后不再写出）
+     */
     private volatile boolean closed = false;
+    /**
+     * 是否已调用 complete/completeWithError（保证完成操作幂等）
+     */
     private volatile boolean completed = false;
 
+    /**
+     * 创建 SSE 安全写出器
+     *
+     * @param emitter       SSE 输出端点
+     * @param transfer      安全传输器
+     * @param objectMapper  JSON 序列化器，不能为 null
+     * @param encryptOutput 是否加密输出
+     * @throws IllegalArgumentException objectMapper 为 null 时抛出
+     */
     public SseSecureWriter(SseEmitter emitter,
                            OpsSecureTransfer transfer,
                            ObjectMapper objectMapper,
@@ -50,10 +80,20 @@ public class SseSecureWriter {
         this.encryptOutput = encryptOutput;
     }
 
+    /**
+     * 是否加密输出
+     *
+     * @return true 表示加密输出
+     */
     public boolean isEncryptOutput() {
         return encryptOutput;
     }
 
+    /**
+     * 是否已关闭
+     *
+     * @return true 表示已关闭
+     */
     public boolean isClosed() {
         return closed;
     }
@@ -81,6 +121,10 @@ public class SseSecureWriter {
 
     /**
      * 发送原始字符串事件（作为 data 字符串包装）
+     *
+     * @param text 事件数据字符串
+     * @param type 事件类型（写入 attrs.type，可为空）
+     * @return true 表示发送成功
      */
     public boolean sendText(String text, String type) {
         if (closed) {
@@ -172,6 +216,9 @@ public class SseSecureWriter {
         return sendText(AgentEventTypes.SSE_DONE, null);
     }
 
+    /**
+     * 结束 SSE 输出（关闭写出并调用 emitter.complete()，幂等）
+     */
     public void complete() {
         synchronized (sendLock) {
             closed = true;
@@ -187,6 +234,11 @@ public class SseSecureWriter {
         }
     }
 
+    /**
+     * 以错误结束 SSE 输出（关闭写出并调用 emitter.completeWithError(e)，幂等）
+     *
+     * @param e 结束异常
+     */
     public void completeWithError(Throwable e) {
         synchronized (sendLock) {
             closed = true;

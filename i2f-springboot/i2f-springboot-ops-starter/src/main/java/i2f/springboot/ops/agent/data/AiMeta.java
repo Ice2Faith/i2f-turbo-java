@@ -13,6 +13,12 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 public class AiMeta {
+    /**
+     * 模型服务地址
+     */
     protected String baseUrl;
+    /**
+     * 模型服务访问密钥
+     */
     protected String apiKey;
 }

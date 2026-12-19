@@ -51,18 +51,33 @@ import java.util.List;
 @RequestMapping(OpsConsts.SPEL_BASE_URL + "/agent")
 public class AgentTtsOpsController {
 
+    /**
+     * ops 安全传输器（加解密请求/响应）
+     */
     @Autowired
     protected OpsSecureTransfer transfer;
 
+    /**
+     * 千问 TTS 配置（url/apiKey/model/voice）
+     */
     @Autowired
     private QwenTtsProperties qwenTtsProperties;
 
+    /**
+     * 临时文件工具（可选，用于保存生成的音频文件）
+     */
     @Autowired(required = false)
     private TmpFileTools tmpFileTools;
 
+    /**
+     * Spring 应用上下文（用于收集可用的服务端播报器 Bean）
+     */
     @Autowired
     protected ApplicationContext applicationContext;
 
+    /**
+     * 千问 TTS 生成：按换行拆分文本段落，生成音频并保存为临时文件
+     */
     @PostMapping("/tts/qwen/generate")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> qwenTts(@RequestBody OpsSecureDto reqDto) throws Exception {
@@ -100,6 +115,9 @@ public class AgentTtsOpsController {
         }
     }
 
+    /**
+     * 服务端 TTS 播放：按 prior 倒序调用全部可用播报器，返回是否至少解析到一个播报器
+     */
     @PostMapping("/tts/server/speak")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> speak(@RequestBody OpsSecureDto reqDto) throws Exception {

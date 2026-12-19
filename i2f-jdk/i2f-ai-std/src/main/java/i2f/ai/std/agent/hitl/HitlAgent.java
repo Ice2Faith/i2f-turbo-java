@@ -150,44 +150,45 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         }
 
         List<HitlMessage> incoming = new ArrayList<>();
-        String action = null;
-        if (append != null) {
-            action = append.getAction();
-            if (append.getMessageList() != null) {
-                for (HitlMessage item : append.getMessageList()) {
-                    if (item == null) {
-                        continue;
-                    }
-                    incoming.add(item);
+        String reqAction = append == null ? null : append.getAction();
+        if (append != null && append.getMessageList() != null) {
+            for (HitlMessage item : append.getMessageList()) {
+                if (item == null) {
+                    continue;
                 }
+                incoming.add(item);
             }
         }
+        final String action = reqAction;
 
-        Object mutex = session.mutex();
-        synchronized (mutex) {
-            ensureRuntime(session);
+        boolean needDrive = session.computeResult(s -> {
+            ensureRuntime(s);
             if (!incoming.isEmpty()) {
-                session.getPendingMessageList().addAll(incoming);
+                s.getPendingMessageList().addAll(incoming);
                 if (action != null && !action.isEmpty()) {
-                    Map<HitlMessage, String> actionMap = session.pendingMessageActionMap();
+                    Map<HitlMessage, String> actionMap = s.pendingMessageActionMap();
                     for (HitlMessage item : incoming) {
                         actionMap.put(item, action);
                     }
                 }
             }
-            if (session.isRunning()) {
+            if (s.isRunning()) {
                 // 运行中：只入队，由运行驱动者在安全边界消费
-                return session;
+                return false;
             }
             // 每次空闲态驱动接口调用前重置中断开关，避免上一轮遗留状态影响本次调用
-            session.getContext().setInterrupt(false);
-            boolean paused = HitlAgentSession.RunStatus.approval.equals(session.getRunStatus())
-                    || HitlAgentSession.RunStatus.summary_done.equals(session.getRunStatus());
+            s.getContext().setInterrupt(false);
+            boolean paused = HitlAgentSession.RunStatus.approval.equals(s.getRunStatus())
+                    || HitlAgentSession.RunStatus.summary_done.equals(s.getRunStatus());
             if (!incoming.isEmpty() && paused) {
                 // 暂停态：追加消息只入队，等待 resolveApproval / resume 显式恢复
-                return session;
+                return false;
             }
-            session.setRunning(true);
+            s.setRunning(true);
+            return true;
+        });
+        if (!needDrive) {
+            return session;
         }
         return drive(session);
     }
@@ -254,10 +255,10 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 approvalList.add(copy);
             }
         }
-        synchronized (session.mutex()) {
-            ensureRuntime(session);
-            session.setToolCallApprovalList(approvalList);
-        }
+        session.compute(s -> {
+            ensureRuntime(s);
+            s.setToolCallApprovalList(approvalList);
+        });
         return resume(session);
     }
 
@@ -339,57 +340,69 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             updateRunStatus(session, HitlAgentSession.RunStatus.running);
             while (true) {
                 runGenerateLoop(session);
-                synchronized (session.mutex()) {
-                    String status = session.getRunStatus();
+                boolean next = session.computeResult(s -> {
+                    String status = s.getRunStatus();
                     boolean paused = HitlAgentSession.RunStatus.approval.equals(status)
                             || HitlAgentSession.RunStatus.summary_done.equals(status);
                     if (paused) {
                         // 暂停态：保留 activeAction（总结独占序列等），等待外部决策显式恢复
-                        session.setRunning(false);
-                        return session;
+                        s.setRunning(false);
+                        return false;
                     }
                     boolean terminated = HitlAgentSession.RunStatus.limited.equals(status)
                             || HitlAgentSession.RunStatus.interrupted.equals(status)
                             || HitlAgentSession.RunStatus.error.equals(status);
                     if (terminated) {
-                        session.setActiveAction(null);
-                        session.setRunning(false);
-                        return session;
+                        s.setActiveAction(null);
+                        s.setRunning(false);
+                        return false;
                     }
                     // status == finish：清空 action，若结束瞬间有插话入队则继续驱动
                     if (status == null || HitlAgentSession.RunStatus.finish.equals(status)) {
-                        session.setActiveAction(null);
-                        List<HitlMessage> pending = session.getPendingMessageList();
+                        s.setActiveAction(null);
+                        List<HitlMessage> pending = s.getPendingMessageList();
                         if (pending == null || pending.isEmpty()) {
-                            session.setRunning(false);
-                            return session;
+                            s.setRunning(false);
+                            return false;
                         }
                         // 队列非空：继续下一轮驱动
-                        continue;
+                        return true;
                     }
                     // 其他未知状态按终止处理，避免死循环
-                    session.setActiveAction(null);
-                    session.setRunning(false);
+                    s.setActiveAction(null);
+                    s.setRunning(false);
+                    return false;
+                });
+                if (!next) {
                     return session;
                 }
             }
         } catch (Throwable e) {
+            if (isInterrupted(session)) {
+                // 取消/线程中断触发的异常（如工具等待中断）按中断退出处理，而非异常
+                session.compute(s -> {
+                    s.setActiveAction(null);
+                    s.setRunStatus(HitlAgentSession.RunStatus.interrupted);
+                    s.setRunning(false);
+                });
+                HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
+                        HitlAgentSession.RunStatus.interrupted);
+                return session;
+            }
             String errorMessage = e.getClass().getName() + ": " + e.getMessage();
             // 状态迁移与 running 复位放在同一锁块内，避免 error 窗口内 append 仅入队却无人驱动的丢失唤醒
-            synchronized (session.mutex()) {
-                session.setErrorMessage(errorMessage);
-                session.setActiveAction(null);
-                session.setRunStatus(HitlAgentSession.RunStatus.error);
-                session.setRunning(false);
-            }
+            session.compute(s -> {
+                s.setErrorMessage(errorMessage);
+                s.setActiveAction(null);
+                s.setRunStatus(HitlAgentSession.RunStatus.error);
+                s.setRunning(false);
+            });
             HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_ERROR, errorMessage);
             HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
                     HitlAgentSession.RunStatus.error);
             return session;
         } finally {
-            synchronized (session.mutex()) {
-                session.setRunning(false);
-            }
+            session.compute(s -> s.setRunning(false));
         }
     }
 
@@ -669,14 +682,17 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             return;
         }
 
-        List<HitlMessage> deliverList;
-        synchronized (session.mutex()) {
-            pending = session.getPendingMessageList();
-            if (pending == null || pending.isEmpty()) {
-                return;
+        List<HitlMessage> deliverList = session.computeResult(s -> {
+            List<HitlMessage> list = s.getPendingMessageList();
+            if (list == null || list.isEmpty()) {
+                return null;
             }
-            deliverList = new ArrayList<>(pending);
-            pending.clear();
+            List<HitlMessage> ret = new ArrayList<>(list);
+            list.clear();
+            return ret;
+        });
+        if (deliverList == null || deliverList.isEmpty()) {
+            return;
         }
 
         Map<HitlMessage, String> actionMap = session.pendingMessageActionMap();
@@ -693,10 +709,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                     modelReq.getMessageList().add(aiMsg);
                 }
             }
-            String action;
-            synchronized (session.mutex()) {
-                action = actionMap.remove(msg);
-            }
+            String action = session.computeResult(s -> actionMap.remove(msg));
             if (action != null && !action.isEmpty()) {
                 session.setActiveAction(action);
             }
@@ -802,6 +815,12 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
     /**
      * 构造结构化结果存储用的临时工具定义
+     *
+     * @param _name          工具名前缀，为空时使用 {@code result_store}
+     * @param _description   工具描述，为空时使用 {@code store result}
+     * @param resultType     结果数据类型，用作 {@code data} 参数的 JSON Schema 类型
+     * @param resultConsumer 调用回调，入参依次为工具参数 {@code data / success / message}
+     * @return 工具原始定义（名称为 {@code 前缀_uuid}，标签包含 {@link AiTags#AUTO_VALUE}）
      */
     public static ToolRawDefinition makeStructureResultTool(String _name, String _description, Class<?> resultType, Consumer<Object[]> resultConsumer) {
         String name = ((_name == null || _name.isEmpty()) ? "result_store" : _name) + "_" + UUID.randomUUID().toString().replace("-", "").toLowerCase();
@@ -969,8 +988,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             session.setToolFailureCountMap(new ConcurrentHashMap<>());
         }
         normalizeRecycleMap(session);
-        // 触碰懒创建运行时接线
-        session.mutex();
+        // 触发会话互斥锁懒创建，确保后续加锁使用稳定实例
+        session.compute(s -> {
+        });
         session.eventConsumers();
         session.pendingMessageActionMap();
     }

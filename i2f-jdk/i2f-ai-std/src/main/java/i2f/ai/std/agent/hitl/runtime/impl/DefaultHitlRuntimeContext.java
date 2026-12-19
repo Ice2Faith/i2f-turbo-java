@@ -29,11 +29,29 @@ import java.util.concurrent.ExecutorService;
 @NoArgsConstructor
 public class DefaultHitlRuntimeContext implements HitlRuntimeContext {
 
+    /**
+     * 模型实例
+     */
     protected AiModel model;
+    /**
+     * 工具管理器
+     */
     protected ToolManager toolManager;
+    /**
+     * RAG 工作器
+     */
     protected RagWorker ragWorker;
+    /**
+     * 技能工具
+     */
     protected SkillsTools skillsTools;
+    /**
+     * JSON 序列化器（默认 {@link Json2Serializer}）
+     */
     protected IJsonSerializer jsonSerializer = new Json2Serializer();
+    /**
+     * 工具并行执行线程池（默认进程级共享 {@link HitlAgent#SHARED_TOOL_POOL}）
+     */
     protected ExecutorService toolPool = HitlAgent.SHARED_TOOL_POOL;
 
     /**

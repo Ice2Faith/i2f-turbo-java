@@ -40,29 +40,30 @@ import java.util.function.Supplier;
 /**
  * Hitl 声明式服务动态代理处理器
  * <p>
- * 复刻 {@code AiServiceDynamicProxyHandler} 的主体逻辑，保持 {@code i2f.ai.std.service.annotations.*} 注解不变，
- * 底层完全由 {@link HitlAgent} 驱动，仅依赖注解声明，不兼容 AiAgent 相关类型。
+ * 以 {@code i2f.ai.std.service.annotations.*} 注解声明服务方法，底层由 {@link HitlAgent} 驱动，
+ * 仅依赖注解声明与 Hitl 类型体系。
  * <ul>
- *     <li> {@link AiAgents#hitlClass()} 指定 HitlAgent 实现，处理器只处理 {@code hitlClass}；
- *          旧 {@link AiAgents#clazz()} 暂时保留保证编译，待 HitlAgent 完全稳定后移除。</li>
- *     <li> 异常终止：runStatus 为 error / approval / summary_done / interrupted / limited 时不再静默返回，
- *          统一抛出 {@link HitlServiceException}并携带 session / proxyHandler / toolManager。</li>
- *     <li> 工具审批：沿用 HitlAgent 默认审批策略，默认暂停；暂停在 runStatus=approval 时抛出异常返回。</li>
+ *     <li> Agent 解析：按 method 上 {@link AiAgents}、类上 {@code @AiService.agent()} 的顺序查找，
+ *          命中 {@code @AiAgents.value()} 名称或 {@link AiAgents#hitlClass()} 类型的 Bean；
+ *          均未命中时从上下文按类型获取 {@link HitlAgent}。处理器仅处理 {@code hitlClass}，
+ *          {@link AiAgents#clazz()} 不参与解析。</li>
+ *     <li> 异常终止：runStatus 为 error / approval / summary_done / interrupted / limited 时不返回结果，
+ *          统一抛出 {@link HitlServiceException} 并携带 session / proxyHandler / toolManager。</li>
+ *     <li> 工具审批：使用 HitlAgent 默认审批策略，默认暂停；暂停在 runStatus=approval 时抛出异常返回。</li>
  *     <li> 总结轮：默认开启 {@link HitlAgentContext#setEnableAutoContinueSummary(boolean)} 自动续跑；
  *          若关闭后暂停在 runStatus=summary_done，则抛出异常返回。</li>
  *     <li> 工具裁剪：保持 HitlAgentContext.enableLruTools 默认开启，不做覆盖。</li>
  *     <li> 标签过滤：{@code @AiTools.tags} 仅过滤工具（无标签工具保留、框架固定工具豁免），
  *          {@code @AiSkills.tags} 仅过滤技能，各管各的。</li>
- *     <li> {@code AiAgentContext} 不再维护，旧 {@code AiAgentContext.CONTEXT} ThreadLocal 不再设置；
- *          工具执行期可通过 {@code ToolCallContextHolder} 获取 {@link HitlAgent#HOLDER_KEY_SESSION} 等上下文。</li>
- *     <li> {@link AiService#enable()} 保持忽略。</li>
+ *     <li> 工具执行期可通过 {@code ToolCallContextHolder} 获取 {@link HitlAgent#HOLDER_KEY_SESSION} 等上下文。</li>
+ *     <li> {@link AiService#enable()} 不参与代理流程。</li>
  *     <li> 参数注入：按方法签名声明类型优先识别，声明类型为 {@code Object} 时退化为运行时 instanceof 兜底。
  *          支持 {@link HitlAgent}、{@link HitlAgentContext}、{@link HitlRequest}、
  *          {@link HitlRuntimeContext}、{@link HitlToolCallApprovalStrategy}、{@link HitlToolCallInterceptor}、
  *          {@link HitlPromptInjector}、{@link HitlServiceEventConsumer}（含 {@code Consumer<HitlAgentEvent>}）、
  *          {@link HitlServiceSessionMutator}，
  *          方便调用方直接替换控制面/运行面能力、注入额外系统提示词、订阅事件以及驱动前修改会话。</li>
- *     <li> 返回类型不再兼容 AiAgent 类型：支持 {@code void/Void}、{@code Object}/{@link HitlAgentSession}、
+ *     <li> 返回类型：支持 {@code void/Void}、{@code Object}/{@link HitlAgentSession}、
  *          {@link HitlStructureResult}、{@link HitlMessage}、{@code CharSequence}，其余类型按结构化输出处理。</li>
  *     <li> 技能/RAG 工具自动补齐：基座 ToolManager 未提供同名（含 provider 前缀后缀）工具时自动补齐。</li>
  * </ul>
@@ -74,7 +75,13 @@ import java.util.function.Supplier;
 @Data
 @NoArgsConstructor
 public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, BaseMutator<HitlServiceDynamicProxyHandler> {
+    /**
+     * 命名上下文，用于按名称/类型查找 HitlAgent 与工具 Bean
+     */
     protected INamingContext context;
+    /**
+     * JSON Schema 注解解析器
+     */
     protected JsonSchemaAnnotationResolver resolver = JsonSchemaAnnotationResolver.INSTANCE;
 
     /**
@@ -82,10 +89,21 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
      */
     protected boolean autoContinueSummary = true;
 
+    /**
+     * 使用默认 JSON Schema 注解解析器创建处理器
+     *
+     * @param context 命名上下文，用于按名称/类型查找 HitlAgent 与工具 Bean
+     */
     public HitlServiceDynamicProxyHandler(INamingContext context) {
         this.context = context;
     }
 
+    /**
+     * 使用自定义 JSON Schema 注解解析器创建处理器
+     *
+     * @param context  命名上下文，用于按名称/类型查找 HitlAgent 与工具 Bean
+     * @param resolver JSON Schema 注解解析器
+     */
     public HitlServiceDynamicProxyHandler(INamingContext context, JsonSchemaAnnotationResolver resolver) {
         this.context = context;
         this.resolver = resolver;
@@ -332,7 +350,7 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
         }
 
         // 处理 Skills 使用后注册覆盖先注册的Map规则
-        // 先注册方法上的，再注册类上的（与旧实现保持一致的判定优先级）
+        // 先注册方法上的，再注册类上的（保证方法级声明优先）
         List<AiSkills> skillList = new ArrayList<>();
         AiSkills methodSkillsAnn = method.getAnnotation(AiSkills.class);
         if (methodSkillsAnn != null) {
@@ -444,7 +462,7 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
         }
         SkillsTools effectiveSkillsTools = filteredSkillsTools != null ? filteredSkillsTools : baseSkillsTools;
 
-        // 技能/RAG 工具自动补齐（对标旧 AiAgent 行为）
+        // 技能/RAG 工具自动补齐：本地与基座均未提供同名工具时补充
         ToolManager baseToolManager = baseRuntime.toolManager();
         List<String> baseToolNames = listBaseToolNames(baseToolManager);
         if (agentContext.isEnableTools()) {

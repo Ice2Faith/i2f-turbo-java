@@ -18,6 +18,9 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 public class HitlRequest implements BaseMutator<HitlRequest> {
+    /**
+     * 本次请求携带的消息列表（按追加顺序）
+     */
     protected List<HitlMessage> messageList = new ArrayList<>();
 
     /**
@@ -25,6 +28,9 @@ public class HitlRequest implements BaseMutator<HitlRequest> {
      */
     protected String action;
 
+    /**
+     * 轮次语义常量
+     */
     public static interface Action {
         /**
          * 会话总结轮：本轮及其后的工具续跑轮独占，不投递插话，运行序列结束（finish / limited / interrupted / error）后释放
@@ -32,19 +38,44 @@ public class HitlRequest implements BaseMutator<HitlRequest> {
         String summary = "summary";
     }
 
+    /**
+     * 追加一条 {@link HitlMessage}
+     *
+     * @param msg 消息载体
+     * @return 当前请求，便于链式调用
+     */
     public HitlRequest add(HitlMessage msg) {
         messageList.add(msg);
         return this;
     }
 
+    /**
+     * 追加快捷方法：将基座 {@link AiMessage} 包装为 {@link HitlMessage} 后加入
+     *
+     * @param msg 基座消息
+     * @return 当前请求，便于链式调用
+     * @throws IllegalArgumentException msg 为 null 或不属于受支持的消息类型时抛出
+     */
     public HitlRequest add(AiMessage msg) {
         return add(HitlMessage.fromAiMessage(msg));
     }
 
+    /**
+     * 追加快捷方法：新增一条 system 文本消息
+     *
+     * @param text 系统提示文本
+     * @return 当前请求，便于链式调用
+     */
     public HitlRequest system(String text) {
         return add(new SystemMessage(text));
     }
 
+    /**
+     * 追加快捷方法：新增一条 user 文本消息
+     *
+     * @param text 用户输入文本
+     * @return 当前请求，便于链式调用
+     */
     public HitlRequest user(String text) {
         return add(new UserMessage(text));
     }

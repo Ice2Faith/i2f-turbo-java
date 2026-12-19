@@ -22,7 +22,8 @@
 - [ ] 前端 / 后端双通道适配（基于 `HitlAgentSessionStore` 抽象）
 - [ ] 标签过滤链
 - [~] `AiServiceDynamicProxyHandler` 基于 `HitlAgent` 基座重写（`complete` / 结构化返回）
-	- 主体逻辑已在 `hitl/service` 复刻：`HitlServiceDynamicProxyHandler`、`HitlServices`、`HitlServiceToolManager`
-	- `@AiAgents` 新增 `hitlClass`（处理器仅处理此字段），旧 `clazz` 暂时保留保证编译，待 HitlAgent 完全稳定后移除
-	- 已确认规则：审批默认暂停并抛异常、总结轮默认自动续跑、默认开启工具裁剪、工具/技能标签各自过滤、不兼容 AiAgentContext
-	  与旧返回类型、`@AiService.enable()` 保持忽略、技能/RAG 工具自动补齐
+    - 已实现：`hitl/service` 下的 `HitlServiceDynamicProxyHandler`、`HitlServices`、`HitlServiceToolManager`
+    - `@AiAgents` 以 `hitlClass` 指定代理的 `HitlAgent` 类型（处理器仅解析 `hitlClass`，`clazz` 已标记 `@Deprecated`
+      且不参与解析）
+    - 代理行为规则：审批默认暂停并抛异常、总结轮默认自动续跑、默认开启工具裁剪、工具/技能标签各自过滤、
+      `@AiService.enable()` 保持忽略、技能/RAG 工具自动补齐

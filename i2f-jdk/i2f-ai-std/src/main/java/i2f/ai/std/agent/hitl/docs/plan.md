@@ -271,6 +271,11 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
   `toolCallCountMap`、`toolFailureCountMap`、`eventConsumers`、`mutex`。
 - `last()` / `structureResult()` 快捷方法保留；同时提供 `onEvent/offEvent/fireEvent`、`pendingMessages()`、
   `historyMessages()`/`historyList()`、`mutex()`、`pendingMessageActionMap()` 等便捷方法。
+- 互斥与扩展便捷方法：`compute(Consumer<HitlAgentSession>)` / `computeResult(Function<HitlAgentSession, T>)` 在会话互斥锁内执行
+  回调（传入当前会话）并返回结果；`getExtension()`/`getExtension(key)`/`getExtensions()`、`cache()`/`getCache()`/`cache(key, value)`/
+  `getCache(key)` 提供 `extensions`/`cache` 表的非空自动懒初始化与读写，并在 `synchronized` 前先判空做双检优化（表已初始化或
+  未初始化读取时不做非必要互斥）；`extension(key, value)`/`cache(key, value)` 写入在互斥锁内完成。外部调用方通过上述便捷
+  方法访问，不直接使用 `synchronized(session.mutex())`。
 - 会话标识：`createSession` 生成 `sessionId`（32 位小写无连字符 UUID，见 `HitlAgentSession.newSessionId()`）；手工构造或快照缺失时由
   `DefaultHitlAgentSessionStore` 在存储/加载时补齐。
 - Lombok `@Data` 对 `runtimeContext` / `mutex` / `eventConsumers` / `running` / `pendingMessageActionMap` / `cache` 加

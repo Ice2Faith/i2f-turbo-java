@@ -13,6 +13,12 @@ import lombok.NoArgsConstructor;
 @Data
 @NoArgsConstructor
 public class AiWebjsToolResult {
+    /**
+     * 工具调用标识
+     */
     protected String id;
+    /**
+     * 预执行结果内容
+     */
     protected String content;
 }

@@ -16,9 +16,24 @@ import java.util.Map;
 @Data
 @NoArgsConstructor
 public class AiCompletionVo {
+    /**
+     * 模型名称
+     */
     protected String model;
+    /**
+     * 是否流式输出
+     */
     protected boolean stream;
+    /**
+     * 前端携带的会话消息列表
+     */
     protected List<AiMessageVo> messages;
+    /**
+     * 前端声明的工具列表
+     */
     protected List<Map<String, Object>> tools;
+    /**
+     * 流式选项
+     */
     protected Map<String, Object> stream_options;
 }

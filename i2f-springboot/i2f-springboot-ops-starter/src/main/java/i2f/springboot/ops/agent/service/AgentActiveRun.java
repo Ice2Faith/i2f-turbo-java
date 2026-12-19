@@ -95,6 +95,22 @@ public class AgentActiveRun {
      */
     private final long startTime = System.currentTimeMillis();
 
+    /**
+     * 当前绑定的驱动线程（用于 /cancel 中断阻塞点，如模型读取、工具等待）
+     */
+    private volatile Thread driverThread;
+
+    /**
+     * 创建单次请求运行期上下文
+     *
+     * @param sessionId         前端会话标识
+     * @param req               本次请求参数
+     * @param agent             本次请求使用的 HitlAgent
+     * @param session           本次请求临时会话
+     * @param writer            SSE 安全写出器
+     * @param httpRequest       原始 HTTP 请求
+     * @param sessionRecordsMap 会话记录映射（与工具上下文共享同一实例）
+     */
     public AgentActiveRun(String sessionId,
                           AgentOperateDto req,
                           HitlAgent agent,
@@ -111,6 +127,11 @@ public class AgentActiveRun {
         this.sessionRecordsMap = sessionRecordsMap;
     }
 
+    /**
+     * 本次请求是否为会话总结动作（action 为 {@code summary-history}）
+     *
+     * @return true 表示总结轮请求
+     */
     public boolean isSummaryHistoryAction() {
         return req != null && AgentEventTypes.ACTION_SUMMARY_HISTORY.equals(req.getAction());
     }
@@ -136,7 +157,25 @@ public class AgentActiveRun {
     }
 
     /**
-     * 取消本次运行：置位控制面中断开关（协作式，由基座在下一检查点退出并发射 interrupted 状态事件）
+     * 绑定当前驱动线程（与 {@link #unbindDriverThread(Thread)}、{@link #cancel()} 同步，
+     * 避免线程归还线程池后仍被误中断）
+     */
+    public synchronized void bindDriverThread(Thread thread) {
+        this.driverThread = thread;
+    }
+
+    /**
+     * 解绑当前驱动线程（仅当仍是同一线程时解绑）
+     */
+    public synchronized void unbindDriverThread(Thread thread) {
+        if (this.driverThread == thread) {
+            this.driverThread = null;
+        }
+    }
+
+    /**
+     * 取消本次运行：置位控制面中断开关并中断驱动线程，以打断阻塞中的模型读取/工具等待；
+     * 基座会在检查点或异常处识别为 interrupted 状态
      *
      * @return true 表示已发起取消
      */
@@ -146,6 +185,11 @@ public class AgentActiveRun {
             return false;
         }
         ctx.setInterrupt(true);
+        synchronized (this) {
+            if (this.driverThread != null) {
+                this.driverThread.interrupt();
+            }
+        }
         return true;
     }
 

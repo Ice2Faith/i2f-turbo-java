@@ -4,8 +4,12 @@
 > 1. **基座（`HitlAgent` / `i2f-ai-std` / `i2f-ai-rest-openai`）能力现状、缺口及在适配层的补齐方式**，并给出基座原生改造建议；
 > 2. **openai 包中可复用能力的复用与改造方式**。
 >
-> 适配层位于 `i2f.springboot.ops.agent`，不改动基座源码；项目结构与流程见 [plan.md](./plan.md)
-> ，待办见 [todo.md](./todo.md)。
+> 适配层位于 `i2f.springboot.ops.agent`。ops agent 的消息与 DTO 采用基座 `AiMessage` 语义
+> （`agent.data` 下的 `AiMessageVo`、`AiOperateDto`、`AiToolDefinitionDto`、`AiToolCallApprovalDto`、
+> `AiRequestToolMessage`、`AiEchoToolMessage` 等），协议字段为 `text`、`thinking`、`toolCallRequestList`、`usage` 等，
+> 不使用 `reasoning_content`、`tool_calls`、`tool_call_id` 等 OpenAI 协议字段。基座 `HitlAgent.drive` 的异常处理
+> 识别中断状态（`isInterrupted(session)` 时置 `interrupted` 而非 `error`）。项目结构与流程见 [plan.md](./plan.md)，
+> 待办见 [todo.md](./todo.md)。
 
 ---
 
@@ -47,9 +51,10 @@
   embedding 缓存跨请求共享。
 - **适配层落地**：
     - `AgentContextMapper` 不设置模型配置，仅映射控制面开关/限额/策略；
-    - `AgentChatService.createAgent()`：优先复用容器中已注册的 `HitlAgent` Bean；未注册时新建 `HitlAgent`，并将容器可用的
-      `HitlRuntimeContext` Bean 挂载为 Agent 自身上下文（不存在时使用 `HitlAgent` 内建 `DefaultHitlRuntimeContext`）；
-      **不写入共享 Bean**；
+  - `AgentChatService.createAgent()`：直接复用容器中已注册的 `HitlAgent` Bean（`AiAgentAutoConfiguration` 注册并挂载
+    `HitlRuntimeContext` Bean）；Bean 缺失时抛 `IllegalStateException`
+    提示开启 `i2f.springboot.ai.agent.hitl.enable=true`，
+    不新建兜底实例；**不写入共享 Bean**；
     - `AgentChatService.buildSessionRuntime(agent, toolWrapper, req)`：以
       `new DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 包装自身上下文，依次
       `withToolManager(toolWrapper)`、`withModel(AgentModelFactory.create(req))`、`withRagWorker(ragWorker)`、
@@ -59,7 +64,8 @@
     - 工具线程池复用基座 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` / `cpus*4+2` / 队列 512 / `CallerRunsPolicy`），适配层
       不显式设置 `toolPool`；`embeddingCache` 不显式设置，由默认实现回退共享单例；
     - 每次 `/stream` 仅注册临时 `AgentActiveRun`，请求结束 finally 注销；
-    - 审批回填：全量消息为种子（末尾 `assistant(tool_calls)`）+ 重建 Session + `agent.resolveApproval(session, approvals)`；
+    - 审批回填：全量消息为种子（末尾 `assistant(toolCallRequestList)`）+ 重建
+      Session + `agent.resolveApproval(session, approvals)`；
       webjs 预执行：预置 `session.toolPreCalledResultList` 后 `resume`。
 - **基座原生改造建议**：
     - `model()` 可扩展为带上下文入参的模型解析 SPI，支持按模型配置缓存/关闭；
@@ -76,7 +82,7 @@
     - `AgentEventBridge` 在 `ECHO_ASSISTANT_DELTA` 转换时，若 chunk 携带有效 usage，则放入 chunk 的 `usage` 字段并标记
       本轮已发；
     - 收到 `ASSISTANT` 事件时，若本轮尚未发 usage 且 `AssistantMessage.usage` 有效，先将 usage 转换为
-      `{prompt_tokens, completion_tokens, total_tokens}` 发送 `echo_usage`，再发送 `assistant_done`；
+      基座 `AiUsage`（`{inputTokens, outputTokens, totalTokens}`）发送 `echo_usage`，再发送 `assistant_done`；
     - 二选一机制保证同一轮不会同时通过 chunk 与 `echo_usage` 重复累加。
 - **基座原生改造建议**：
     - `HitlModelInvoker.streamInvoke` 对 `hasUsage(chunk)` 的分片发射 `ECHO_USAGE`（data=`AiUsage`）；
@@ -110,20 +116,30 @@
 - **影响的 ops 能力**：Truth（`enableTruth` + `truthContent`，加 `# 关键事实\n\n` 前缀）、
   `TruthStoreTools.convertSystemPrompt`、`LoopEngineeringTools.convertSystemPrompt`、
   `AgentsPrompt.getAgentsMarkdown`、`SessionRecordTools.getSystemPrompt`。
-- **适配层落地**：`AgentPromptInjector.inject(run, seedMessages)`：
-    - 先发送进度事件 `"系统提示词注入中..."`；
-    - `needInject`：最后一条标准消息为空或为 user/system 时为 true，否则 30% 概率（`SecureRandom`）为 true；
-    - 顺序与事件：
-        1. SessionRecord 指南（`enableTools` 且 `sessionRecordsMap` 非空，不受 `needInject` 限制）→
-           `echo_system_inject`；
-        2. Truth 事实内容（`enableTruth` 且 `truthContent` 非空，自动补 `# 关键事实\n\n`，不受 `needInject` 限制）→
-           `echo_truth_content`；
-        3. AgentsMarkdown（`enableAgentsMarkdown && needInject`）→ `echo_system_inject`；
-        4. LoopEngineering（`enableLoopEngineering && needInject`）→ `echo_loop_engineering`；
-        5. TruthStore 提示（`enableTruth && needInject`）→ `echo_truth_prompt`；
-    - 每条以 `seedMessages.add(0, systemMsg)` 写入种子消息头部并通过 `SseSecureWriter` 实时发送对应事件；
-    - 技能清单/动态工具提示由基座 `HitlContextInjector` 注入并发射 `ECHO_SKILL` / `ECHO_DYNAMIC_TOOL`，适配层透传；
-      基座在 `enableLruTools=true` 时无条件注入动态工具提示且技能注入要求 `enableTools=true`，事件协议一致。
+- **适配层落地**：`AgentPromptInjector implements HitlPromptInjector`（请求级实例经 `session.promptInjector(...)` 挂接）：
+    - 构造函数接收 `req` 与 `needInject`；`AgentChatService` 通过 `promptInjector.needInjectSystemPrompt(seedMessages)`
+      计算一次（最后一条标准消息为空或为 user/system 时为 true，否则 30% 概率为 true），再
+      `session.promptInjector(promptInjector.forRequest(req, needInjectSystemPrompt))`；
+    - 基座每轮推理前回调 `inject(session)`，返回 `List<String>` 写入本轮模型请求头部（不写入 Session 历史）；
+    - 提示词载体直接使用 `AiMessageVo`（`List<AiMessageVo>` 懒缓存）：`buildPrompts()` 按模型请求头部顺序构建，
+      每项通过 `AgentMessageConverter.buildSystemEventVo(eventType, new SystemMessage(content))` 生成带 `type` 与
+      对应 `SystemMessage` 字段的 `AiMessageVo`；顺序与细分事件为：
+        1. TruthStore 使用说明（`enableTruth && needInject`）→ `echo_truth_prompt`；
+        2. LoopEngineering 指南（`enableLoopEngineering && needInject`）→ `echo_loop_engineering`；
+        3. AgentsMarkdown（`enableAgentsMarkdown && needInject`，trim）→ `echo_system_inject`；
+        4. Truth 关键事实内容（`enableTruth` 且 `truthContent` 非空，不受 `needInject` 控制，自动补
+           `# 关键事实\n\n` 前缀）→ `echo_truth_content`；
+        5. SessionRecord 指南（`enableTools` 且 `sessionRecordsMap` 非空，不受 `needInject` 控制）→ `echo_system_inject`；
+    - 基座 `HitlContextInjector.injectPrompt` 统一发射 `ECHO_SYSTEM_INJECT`，但按逆序（从尾部到头部）发射；
+      `inject(session)` 因此按相同的逆序发射顺序把 `AiMessageVo` 放入 `Queue<AiMessageVo>` 并写入
+      `session.extension("agent.promptMessages", queue)`；
+    - `AgentEventBridge.handleSystemInject` 收到 `ECHO_SYSTEM_INJECT` 时优先 `pollPromptMessage(text)`：
+      队首 `AiMessageVo` 的 `SystemMessage.getText()` 与当前回显文本一致才消费并按其 `type`（细分事件类型）直接发送，
+      否则按普通 `SystemMessage` 构造 `AiMessageVo` 发送；文本比对避免技能推荐/主动 RAG 等其他来源的
+      `echo_system_inject` 误消费提示词载体；
+    - 技能清单/动态工具提示由基座 `HitlContextInjector` 注入并发射 `ECHO_SKILL` / `ECHO_DYNAMIC_TOOL`，
+      桥接层用 `AgentMessageConverter.buildSystemEventVo` 统一构造 `AiMessageVo` 透传；基座在
+      `enableLruTools=true` 时无条件注入动态工具提示且技能注入要求 `enableTools=true`，事件协议一致。
 - **基座原生改造建议**：
     - 新增 `HitlSystemPromptInjector` SPI：返回提示项列表 `{eventType, content, position, conditionKey}`，由
       `HitlContextInjector.inject` 统一调用并把结果写入模型请求、发射事件（不写 Session 历史）；
@@ -149,16 +165,17 @@
   `AsyncTaskMessage` 识别与事件回传；无工具结果扩展钩子。
 - **影响的 ops 能力**：工具输出文件（`echo_attach_files` + 面向模型的附件消息）、异步任务（`echo_async_tasks`）。
 - **适配层落地**：
-    - `AgentToolManagerWrapper.interceptResult` 检查工具返回值类型：
+    - `AgentToolResultInterceptor`（基座 `HitlToolCallInterceptor`，经 `ctx.setToolCallInterceptor(...)` 挂接）
+      检查工具返回值类型：
         - `TmpFileTools.FileAttachMessage`：收集到 `AgentActiveRun.toolFileMessages`，返回其 `getContent()` 作为工具结果文本；
         - `AsyncTaskMessage`：收集到 `AgentActiveRun.asyncTaskMessages`，返回其 `getContent()` 作为工具结果文本；
         - 其他返回值原样透传；
     - 驱动结束收尾 `AgentToolContextAdapter.finishEcho(run)` 统一发送：
         - `echo_attach_files`（面向用户：
-          `OpenAiMessageVo{type:"echo_attach_files", echo_attach_files:"tool response files", attachFiles}`）；
-        - 面向模型：`OpenAiMessageVo{type:"user", user:"here is tool returns files", attachFiles}`；
+          `AiMessageVo{type:"echo_attach_files", echo_attach_files:SystemMessage("tool response files"), attachFiles}`）；
+        - 面向模型：`AiMessageVo{type:"user", user:UserMessage("here is tool returns files"), attachFiles}`；
         - `echo_async_tasks`（
-          `OpenAiMessageVo{type:"echo_async_tasks", echo_async_tasks:"tool response async tasks", asyncTasks}`）；
+          `AiMessageVo{type:"echo_async_tasks", echo_async_tasks:SystemMessage("tool response async tasks"), asyncTasks}`）；
     - 工具异常文案由基座统一为 `call tool error! {class}: {msg}`。
 - **基座原生改造建议**：
     - 新增 `HitlToolResultPostProcessor` SPI：可修改工具结果内容并携带需发射事件、追加会话消息；
@@ -171,8 +188,9 @@
     - `AgentEventBridge` 只消费基座事件并映射；适配层在驱动线程内直接使用 `SseSecureWriter` 发送额外事件
       （`echo_truth_content`、`echo_truth_prompt`、`echo_loop_engineering`、`echo_session_records_map`、`echo_truth_sync`、
       `echo_attach_files`、`echo_async_tasks`）；
-    - `AgentEventTypes extends OpsOpenAiConsts` 补充 `ASSISTANT_DONE`、`ACTION_APPROVAL_REQUIRED`、
-      `ACTION_SUMMARY_DONE`、`ACTION_RUN_STATUS`、`ECHO_ERROR`、`SSE_DONE`。
+  - `AgentEventTypes` 自包含事件类型常量接口，涵盖 `echo_*` 系列、`request_tool`、`definition_tool`、`assistant`、
+    `assistant_done`、`user`、`system`、`tool`、`action_approval_required`、`action_summary_done`、`action_run_status`、
+    `echo_error`、`SSE_DONE` 等前端协议事件。
 - **基座原生改造建议**：
     - 将 `HitlEventEmitter.emit` 公开为稳定 API（或 `HitlAgentSession.emit(type, data)`）；
     - 在 `HitlAgentEventType` 中补充常用事件常量，统一事件 data 结构约定与文档。
@@ -183,8 +201,9 @@
 - **影响的 ops 能力**：按开关过滤绑定类工具（`MemoryTools`/`TruthStoreTools`/`SkillsTools`/`RagTools`/
   `DynamicToolLoaderTools`/`RecycleTools`）。
 - **适配层落地**：
-    - `AgentToolManagerWrapper implements ToolManager` 重写 `listTools()`：合并本地工具与委托 `ToolManager` 工具
-      （本地优先，委托工具 `putIfAbsent`），再按 `bindClass` 与请求开关过滤；
+    - `AgentToolManagerWrapper implements ToolManager` 重写 `listTools()`：合并本地工具（仅复用基座
+      `AiToolsAutoConfiguration` 注入的 `DynamicToolLoaderTools`/`RecycleTools` Bean，不本地创建兜底实例）与委托
+      `ToolManager` 工具（本地优先，委托工具 `putIfAbsent`），再按 `bindClass` 与请求开关过滤；
     - 被过滤的工具不进入基座 `HitlContextInjector`，`DEFINITION_TOOL` 与暴露列表保持一致。
 - **基座原生改造建议**：
     - `HitlAgentContext` 增加 `ToolFilter`（`boolean accept(ToolDefinition def)`）或
@@ -220,9 +239,10 @@
     - `AgentApprovalStrategy implements HitlToolCallApprovalStrategy` 按上述 4 条规则实现（`auto` 判定使用
       `AiTags.AUTO_VALUE`）；
     - 放入 `HitlAgentContext.toolCallApprovalStrategy`；
-    - `ACTION_APPROVAL_REQUIRED` 转为前端 `action_approval_required`：`{type, toolCalls, approvals}`，其中 approvals
-      为 `OpenAiToolApprovalDto`（含 `functionName`）；
-    - 用户审批结果 `toolApprovalList` → `HitlToolCallApproval{id=tool_call_id, reject, rejectReason}` →
+  - `ACTION_APPROVAL_REQUIRED` 转为前端 `action_approval_required`：`{type, toolCalls, approvals}`，其中 toolCalls
+    为 `ToolCallRequest`（copy），approvals 为 `AiToolCallApprovalDto{id, name, reject, rejectReason}`（name 由
+    toolCalls 按 id 匹配补齐）；
+  - 用户审批结果 `toolApprovalList`（`AiToolCallApprovalDto`）→ `HitlToolCallApproval{id, reject, rejectReason}` →
       `agent.resolveApproval(session, approvals)`；拒绝项由基座生成拒绝文案写入 `ToolMessage`。
 - **基座原生改造建议**：
     - `HitlAgentContext` 增加 `autoApprovalTags` / `approvalMode` 及等价策略工厂；
@@ -235,11 +255,12 @@
   `extension(String key, Object value)`，并提供 `transient cache`（不参与序列化）。
 - **适配层落地**：
     - 请求级扩展状态保存在本次请求的 `AgentActiveRun`（`req`、`hasAttachFiles`、`toolFileMessages`、
-      `asyncTaskMessages`、`sessionRecordsMap`、`recycleMap`、插话映射），**不跨请求保留**；
+      `asyncTaskMessages`、`sessionRecordsMap`、插话映射 `IdentityHashMap<HitlMessage, AiMessageVo>`），**不跨请求保留**；
     - 创建 Session 后写入扩展键：`agent.sessionId`、`agent.action`、`agent.model`、`agent.sessionRecordsMap`
-      （与会话记录映射共享同一实例）；**不写入 apiKey 等敏感信息**；
+      （与会话记录映射共享同一实例）；提示词注入时写入 `agent.promptMessages`（`Queue<AiMessageVo>` 载体队列）；
+      **不写入 apiKey 等敏感信息**；
     - `AgentToolContextAdapter.begin` 将扩展状态写入 `ToolCallContextHolder` 供 `SessionRecordTools`/`WebjsTools`/
-      `MemoryTools` 等工具读取，收尾清理；
+      `MemoryTools` 等工具读取，收尾清理（并复位线程中断状态）；
     - 收尾发送 `echo_session_records_map` 回传会话记录变化；
     - `webjsToolResults` 映射到 `session.toolPreCalledResultList`（`HitlToolPreCalledResult{id, content}`）；
     - `recycleMap`/`lruToolNames` 同步到新建 `HitlAgentSession` 对应字段。
@@ -249,14 +270,20 @@
 
 ### B-12 协作式取消 / 中断【P1】
 
-- **现状/缺口**：基座 `runGenerateLoop` 检查 `Thread.currentThread().isInterrupted()`；
-  `HttpOpenAiModelStreamApi.completionSse` 同步阻塞读取 `BufferedReader.readLine()`，线程 interrupt 不能立即打断阻塞读；
-  无 `cancel(session)` API。
+- **现状/缺口**：基座 `runGenerateLoop` 检查 `Thread.currentThread().isInterrupted()` 与 `ctx.isInterrupt()` 等中断开关；
+  `HttpOpenAiModelStreamApi.completionSse` 同步阻塞读取 `BufferedReader.readLine()`，线程 interrupt 不能保证立即打断
+  底层 IO 阻塞；工具等待 `HitlToolCallExecutor` 使用 `latch.await(...)`，可响应线程 interrupt（抛 `InterruptedException`
+  后重新置中断标记并抛 `IllegalStateException("thread interrupted!")`）；无 `cancel(session)` API。
 - **适配层落地**：
-    - `/stream` 驱动放到 `driverPool`，运行期 `AgentActiveRun` 记录 `driverThread`；
-    - `/cancel`：`AgentActiveRunRegistry.cancel(sessionId)` 对运行中实例执行 `driverThread.interrupt()`；
+    - `/stream` 驱动放到 `driverPool`，运行期 `AgentActiveRun` 在注册前调用 `bindDriverThread(Thread.currentThread())`
+      绑定驱动线程，结束时 `unbindDriverThread(...)`；
+    - `/cancel`：`AgentActiveRunRegistry.cancel(sessionId)` → `AgentActiveRun.cancel()` 先 `ctx.setInterrupt(true)`，
+      再在同步块内对 `driverThread.interrupt()`，同时覆盖控制面检查点与阻塞点（如工具等待）；
+    - 基座 `HitlAgent.drive` 的异常处理先判断 `isInterrupted(session)`（当前线程中断标记或 `ctx.isInterrupt()`），
+      命中则置 `interrupted` 状态并仅发 `ACTION_RUN_STATUS(interrupted)`，不标成 `error`；
     - 前端同时中止 SSE 请求；SSE 写失败时适配层停止写事件但不强制中断驱动，仅用户显式取消才 interrupt；
-    - 驱动线程 finally 复位线程中断状态（`Thread.interrupted()`），避免污染复用线程。
+    - 驱动线程 finally 经 `AgentToolContextAdapter.clear()` 复位线程中断状态（`Thread.interrupted()`）并清理工具上下文，
+      避免污染复用线程。
 - **基座原生改造建议**：
     - `HitlAgentSession` 增加 `volatile boolean cancelRequested` 与 `cancel()` 方法，在循环中检查；
     - `StreamAiModel`/`HttpOpenAiModelStreamApi` 支持取消令牌并关闭底层连接；
@@ -268,7 +295,7 @@
   可能包含不可序列化对象，运行接线字段为 transient。
 - **适配层落地**：
     - **不使用服务端会话持久化**：每请求重建 Session，会话状态由前端 `localStorage` + 全量请求消息承载；
-    - 审批暂停态不保留服务端实例：前端确认后以全量消息（末尾 `assistant(tool_calls)`）+ `toolApprovalList` 发起新
+  - 审批暂停态不保留服务端实例：前端确认后以全量消息（末尾 `assistant(toolCallRequestList)`）+ `toolApprovalList` 发起新
       `/stream`，后端重建后 `resolveApproval`；
     - 仅运行中的请求在 `AgentActiveRunRegistry` 中临时登记，finally 注销。
 - **基座原生改造建议**：
@@ -297,9 +324,11 @@
 ### B-15 请求载荷回显（`ECHO_REQUEST_PAYLOAD`）格式差异【P2】
 
 - **现状/缺口**：基座 `ECHO_REQUEST_PAYLOAD` 的 data 是内部 `AiRequest`；ops 前端 `echo_request_payload` 展示的是
-  OpenAI 风格 completion 请求对象。
-- **适配层落地**：`AgentEventBridge.handleRequestPayload` 将 `AiRequest` 转换为 `{model, stream:true, messages, tools}`
-  的 Map 后发送。
+  请求载荷对象（当前由适配层转换为基座消息语义 `{model, stream:true, messages, tools}` 的 Map）。
+- **适配层落地**：`AgentEventBridge.handleRequestPayload` 将 `AiRequest` 经
+  `AgentMessageConverter.toRequestPayload` 转换为 `{model, stream:true, messages, tools}` 的 Map 后发送
+  （`messages` 为 `toMessageMap`
+  输出：`type`/`text`/`thinking`/`finishReason`/`toolCallRequestList`/`files`/`id`/`request`）。
 - **基座原生改造建议**：`ECHO_REQUEST_PAYLOAD` 支持由模型适配器提供“可展示载荷转换器”，或定义协议无关的请求描述对象。
 
 ### B-16 异常与错误事件【P1】
@@ -358,48 +387,54 @@
 
 > 原则：能复用则复用；协议/上下文不匹配的通过适配层包装/桥接解决；`/stream` 的 ReAct 核心逻辑由基座承担。
 
-### O-01 请求/响应 DTO（`openai/data/*`）
+### O-01 请求/响应 DTO（`agent.data/Ai*`）
 
-| 类                                                                                            | 复用方式    | 改造点/注意事项                                                                                                                                                 |
-|----------------------------------------------------------------------------------------------|---------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `OpenAiOperateDto`                                                                           | 直接继承    | `AgentOperateDto extends OpenAiOperateDto`，扩展 `sessionId`、`summaryNeedContinue`、`autoApprovalToolTags`                                                   |
-| `OpenAiMeta`                                                                                 | 直接复用    | `baseUrl`/`apiKey`                                                                                                                                       |
-| `OpenAiCompletionVo`                                                                         | 直接复用    | 实际使用 `model`/`messages`（工具由基座 `AiRequest.toolList` 提供）                                                                                                   |
-| `OpenAiMessageVo`                                                                            | 入参与事件载体 | `OpenAiAssistantMessage` 无 `reasoning_content` 字段，`AgentChatService.extractReasoningContents(rawJson)` 从原始 JSON 树提取并传给转换器；输出事件直接使用 `OpenAiMessageVo` 各字段 |
-| `OpenAiAssistantMessage` / `OpenAiUserMessage` / `OpenAiSystemMessage` / `OpenAiToolMessage` | 直接复用    | 用于事件数据构造（如 `echo_system_inject` 用 `OpenAiSystemMessage`，`tool` 事件用 `OpenAiMessageVo{type:'tool', tool: OpenAiToolMessage}`）                              |
-| `OpenAiToolApprovalDto`                                                                      | 字段映射    | `tool_call_id → HitlToolCallApproval.id`；`reject`、`rejectReason` 直接映射；输出审批事件时补充 `functionName`                                                           |
-| `OpenAiToolDefinitionDto`                                                                    | 输出复用    | 由 `ToolDefinition` 转换：name/description/parameterNames/tags/bindClass（简单类名）/bindMethod（方法名）                                                               |
-| `OpenAiWebjsToolResult`                                                                      | 入参复用    | 转为 `HitlToolPreCalledResult{id=tool_call_id, content}` 写入 `session.toolPreCalledResultList`                                                              |
+ops agent 的请求、响应与事件载体统一位于 `agent.data`，采用基座 `AiMessage` 语义：
 
-### O-02 常量与事件类型（`OpsOpenAiConsts`、`OpenAiConsts`、`AgentEventTypes`）
+| 类（`agent/data/*`）                            | 说明                                                                                                                                                                                    |
+|----------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `AiOperateDto` + `AgentOperateDto`           | `AgentOperateDto extends AiOperateDto`，扩展 `sessionId`、`summaryNeedContinue`、`autoApprovalToolTags`；`AiOperateDto` 承载 `meta`/`completion`/`toolApprovalList`/`interject` 及各类开关、回收与映射字段 |
+| `AiMeta`                                     | `baseUrl`/`apiKey`（查询异步任务等场景按需桥接为 `OpenAiMeta`）                                                                                                                                       |
+| `AiCompletionVo`                             | 实际使用 `model`/`messages: List<AiMessageVo>`（工具由基座 `AiRequest.toolList` 提供）                                                                                                             |
+| `AiMessageVo`                                | 同时作为前端消息入参与事件载体，内部直接承载基座 `UserMessage`/`AssistantMessage`/`SystemMessage`/`ToolMessage`；`thinking` 由 `AssistantMessage.thinking` 携带                                                   |
+| `AiToolCallApprovalDto`                      | `{id,name,reject,rejectReason}`，与 `HitlToolCallApproval{id,reject,rejectReason}` 双向映射；输出审批事件时 `name` 由 toolCalls 按 id 补齐                                                              |
+| `AiToolDefinitionDto`                        | 由 `ToolDefinition` 转换：name/description/parameterNames/tags/bindClass（简单类名）/bindMethod（方法名）                                                                                            |
+| `AiRequestToolMessage` / `AiEchoToolMessage` | 工具调用请求/结果回显载体（见 O-03）                                                                                                                                                                 |
+| `AiWebjsToolResult`                          | 转为 `HitlToolPreCalledResult{id, content}` 写入 `session.toolPreCalledResultList`                                                                                                        |
+| `AgentEventTypes`                            | 前端协议事件类型常量（见 O-02）                                                                                                                                                                    |
 
-- `OpsOpenAiConsts` 提供前端事件类型字符串常量：`echo_tool`、`request_tool`、`definition_tool`、`echo_skill`、
+### O-02 常量与事件类型（`AgentEventTypes`）
+
+- `AgentEventTypes` 为 ops agent
+  自包含的事件类型常量接口（不依赖外部常量接口），提供前端协议所需的全部事件类型常量：`echo_tool`、`request_tool`、`definition_tool`、`echo_skill`、
   `echo_lru_tools`、`echo_request_payload`、`echo_dynamic_tool`、`echo_loop_engineering`、`echo_truth_prompt/content/sync`、
   `echo_session_records_map`、`echo_recycle_map`、`echo_tool_intent_recommend`、`echo_attach_files`、`echo_async_tasks`、
-  `echo_progress`、`echo_interject`、`echo_system_inject`、`echo_usage`、`ACTION_SUMMARY_HISTORY`。
-- `AgentEventTypes extends OpsOpenAiConsts` 新增：`ASSISTANT_DONE = "assistant_done"`、
-  `ACTION_APPROVAL_REQUIRED = "action_approval_required"`、`ACTION_SUMMARY_DONE = "action_summary_done"`、
-  `ACTION_RUN_STATUS = "action_run_status"`、`ECHO_ERROR = "echo_error"`、`SSE_DONE = "[DONE]"`。
+  `echo_progress`、`echo_interject`、`echo_system_inject`、`echo_usage`、`ACTION_SUMMARY_HISTORY`，以及
+  `ASSISTANT_DONE = "assistant_done"`、`ACTION_APPROVAL_REQUIRED = "action_approval_required"`、
+  `ACTION_SUMMARY_DONE = "action_summary_done"`、`ACTION_RUN_STATUS = "action_run_status"`、`ECHO_ERROR = "echo_error"`、
+  `SSE_DONE = "[DONE]"`。
 
-### O-03 工具结果消息结构（`EchoOpenAiToolMessage` / `RequestOpenAiToolMessage`）
+### O-03 工具结果消息结构（`AiEchoToolMessage` / `AiRequestToolMessage`）
 
-- `EchoOpenAiToolMessage`：`role=echo_tool`，`content` 为 `call_id=...\nfunction_name=...\ncall_result=...`；
-- `RequestOpenAiToolMessage`：`role=request_tool`，`call` 为 OpenAI tool_call 形态，`content` 为
+- `AiEchoToolMessage`：`message`（`ToolMessage`）、`call`（`ToolCallRequest`）、`text` 为
+  `call_id=...\nfunction_name=...\ncall_result=...`；
+- `AiRequestToolMessage`：`call`（`ToolCallRequest`）、`text` 为
   `call_id=...\nfunction_name=...\narguments=...`；
-- 由 `AgentMessageConverter` 工厂方法从基座 `HitlMessage(type=tool)` / `ToolCallRequest` 构造，字段名与文案与前端
-  `echo_tool` 去重逻辑（比较 `json[json.type].content`）兼容；`echo_tool` 经 `OpenAiMessageVo` 包装写出。
+- 由 `AgentEventBridge` 从基座 `HitlMessage(type=tool)` / `ToolCallRequest`（copy）构造，经 `AiMessageVo` 的
+  `echo_tool` / `request_tool` 字段包装写出。
 
 ### O-04 `AgentOpsController` 职责划分
 
 - **`AgentOpsController` 提供**：`getMenus`（title `Agent`、subTitle `基于 HitlAgent 的 Ai 对话工具`、icon
   `el-icon-cpu`、href `./agent/index.html`、group AI）、`/` 转发、`/models`、`/tmp-file/upload`、`/tmp-file/download`、
   `/tmp-file/inline`、`/tool/tags`、`/async/task/query`，并将 `/stream`、`/interject`、`/cancel` 委托给 `AgentChatService`；
-  注入字段为 `OpsSecureTransfer`、`ObjectMapper`、`ToolManager`（可选）、`TmpFileTools`（可选）、`AsyncTaskDispatcher`、
+  注入字段为 `OpsSecureTransfer`、`ToolManager`（可选）、`TmpFileTools`（可选）、`AsyncTaskDispatcher`、
   `AgentChatService`。
 - **由 `AgentChatService` + 基座实现**：`/stream` 内的消息转换、系统提示注入、工具注入与过滤、工具执行、回收与回显、
   system 合并、模型 SSE 代理与 `[DONE]` 发送；`AgentChatService` 可选注入 `ToolManager`、`RagWorker`、`SkillsTools`、
-  `TmpFileTools`、`HitlAgent`、`DynamicToolLoaderTools`、`RecycleTools`、`HitlRuntimeContext`，并持有 `OpsSecureTransfer`、
-  `ObjectMapper`、`OpenAiOpsProperties`、驱动线程池 `driverPool` 与 `AgentPromptInjector`（上述可选依赖缺失时降级或由包装器补齐）。
+  `TmpFileTools`、`HitlAgent`、`DynamicToolLoaderTools`、`RecycleTools`，并持有 `OpsSecureTransfer`、
+  `ObjectMapper`、`OpenAiOpsProperties`、驱动线程池 `driverPool` 与 `AgentPromptInjector`（`HitlAgent` 缺失时请求抛出明确异常，
+  其余可选依赖缺失时对应能力不暴露）。
 - **SSE 写出与事件桥接**：`SseSecureWriter` 负责信封写出；`AgentEventBridge` + `AgentToolContextAdapter` 负责事件转换与补发，
   其中 `AgentToolContextAdapter.begin` 调用 `HttpServletToolContextUtil.fillToolContext` 注入请求级上下文。
 - **专用端点**：`/interject`、`/cancel`。
@@ -407,7 +442,8 @@
 ### O-05 `OpenAiMessageHelper`（`i2f.ai.rest.openai.model.OpenAiMessageHelper`）
 
 - **职责**：基座 `HttpOpenAiStreamAiModel` 通过 `toOpenAiCompletionReqDto` 组装工具定义与 OpenAI 消息，请求构造与
-  分片转换分别由 `convertRequest` / `convertChunk` 钩子完成。
+  分片转换分别由 `convertRequest` / `convertChunk` 钩子完成；该转换仅存在于基座模型适配层内部，ops 侧请求/响应协议
+  已直接使用基座 `AiMessage` 语义（`AiMessageVo` 承载 `UserMessage`/`AssistantMessage`/`SystemMessage`/`ToolMessage`）。
 - **用户消息约定**：`UserMessage.text` 由 `AgentMessageConverter` 拼接 `<upload_files>` 清单；`UserMessage.files`
   存放图片附件（`AiFile.url` 为压缩后的 base64 data-url）。`toOpenAiUserMessage` 把文本与图片组装为
   `OpenAiRichUserMessage`（文本项 + `image_url` 内容项）。
@@ -429,31 +465,31 @@
 
 ### O-07 工具类（`openai/tool/impl/**` 与基座托管工具）
 
-| 工具类                                                                                                                                                                                                                                                                                                                                                                                  | 复用方式                  | 改造/注意事项                                                                                                                                                                                                                                                 |
-|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `DatetimeTools`、`RandomTools`、`UidTools`、`LunarTools`、`CodecTools`、`CommandTools`、`PowershellTools`、`PythonTools`、`NodejsTools`、`GroovyTools`、`JceTools`、`DatabaseQueryTools`、`DatabaseUpdateTools`、`DatabaseMetadataTools`、`WebDownloadTools`、`LocalFileTools`、`SshTools`、`SkillManageTools`、`WebjsTools`、`OpsMcpServer*`、`sql/**`、`FileToolUtils`、`UrlSigner`、`SshToolsProperties` | 直接复用（注册进 ToolManager） | 无需改动；不依赖基座未提供的上下文键                                                                                                                                                                                                                                      |
-| `TmpFileTools`                                                                                                                                                                                                                                                                                                                                                                       | 直接复用                  | 被 `/tmp-file/*` 与 `hasAttachFiles` 固定工具使用；返回 `FileAttachMessage` 由包装器拦截                                                                                                                                                                                 |
-| `SessionRecordTools`                                                                                                                                                                                                                                                                                                                                                                 | 复用 + 上下文桥接            | 读取 `SessionRecordTools.TOOL_CONTEXT_KEY` 与 `ToolCallContextHolder`；`AgentChatService`/`AgentToolContextAdapter` 注入 `sessionRecordsMap`，收尾 `finishEcho` 发送 `echo_session_records_map`                                                                    |
-| `TruthStoreTools`                                                                                                                                                                                                                                                                                                                                                                    | 复用 + 上下文/提示桥接         | `AgentPromptInjector` 注入 Truth 提示并发送 `echo_truth_content`/`echo_truth_prompt`；收尾发送 `echo_truth_sync`（`req.truthContent`）                                                                                                                                |
-| `LoopEngineeringTools`                                                                                                                                                                                                                                                                                                                                                               | 复用 + 提示桥接             | `enableLoopEngineering` 时由 `AgentPromptInjector` 注入并发送 `echo_loop_engineering`                                                                                                                                                                          |
-| `WebjsTools`                                                                                                                                                                                                                                                                                                                                                                         | 直接复用（注册）              | 前端 webjs 表单结果映射到 `session.toolPreCalledResultList`，基座跳过重复执行                                                                                                                                                                                             |
-| `AgentTools`（a2a）                                                                                                                                                                                                                                                                                                                                                                    | 复用；意图识别推荐未启用          | 见 B-05                                                                                                                                                                                                                                                  |
-| `RecycleTools`（基座 `i2f.ai.std.agent.hitl.tools.RecycleTools`）                                                                                                                                                                                                                                                                                                                        | 统一使用基座类               | `ref_content` 从 `ToolCallContextHolder` 读取 `CONTEXT_KEY_RECYCLE_MAP`；`AgentToolContextAdapter.begin` 注入与 `session.recycleMap` 相同实例；`AiToolsAutoConfiguration` 注册 Bean（`i2f.springboot.ai.tools.recycle.enable`），`AgentChatService` 注入后传入包装器，未注册时包装器本地补齐 |
-| `MemoryTools`（`i2f.springboot.ai.rags.MemoryTools`）                                                                                                                                                                                                                                                                                                                                  | 复用 + 上下文桥接            | 驱动前 `MemoryTools.setMemoryBucket(memoryBucket)`，基座 `copyOf()` 传播到工具线程                                                                                                                                                                                   |
-| `DynamicToolLoaderTools`（基座 `i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools`）                                                                                                                                                                                                                                                                                                    | 统一使用基座类               | 委托 `ToolManager` 动态加载工具；`AiToolsAutoConfiguration` 注册 Bean（`i2f.springboot.ai.tools.dynamic-tool-loader.enable`），`AgentChatService` 注入后传入包装器，未注册时本地补齐（委托共享 `ToolManager`）                                                                               |
-| `FileAttachMessage` / `AsyncTaskMessage` 返回类型                                                                                                                                                                                                                                                                                                                                        | 适配层拦截                 | `AgentToolManagerWrapper.interceptResult` 采集到 `AgentActiveRun`，收尾回显（见 B-06/O-09）                                                                                                                                                                        |
+| 工具类                                                                                                                                                                                                                                                                                                                                                                                  | 复用方式                  | 改造/注意事项                                                                                                                                                                                                                                                       |
+|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DatetimeTools`、`RandomTools`、`UidTools`、`LunarTools`、`CodecTools`、`CommandTools`、`PowershellTools`、`PythonTools`、`NodejsTools`、`GroovyTools`、`JceTools`、`DatabaseQueryTools`、`DatabaseUpdateTools`、`DatabaseMetadataTools`、`WebDownloadTools`、`LocalFileTools`、`SshTools`、`SkillManageTools`、`WebjsTools`、`OpsMcpServer*`、`sql/**`、`FileToolUtils`、`UrlSigner`、`SshToolsProperties` | 直接复用（注册进 ToolManager） | 无需改动；不依赖基座未提供的上下文键                                                                                                                                                                                                                                            |
+| `TmpFileTools`                                                                                                                                                                                                                                                                                                                                                                       | 直接复用                  | 被 `/tmp-file/*` 与 `hasAttachFiles` 固定工具使用；返回 `FileAttachMessage` 由 `AgentToolResultInterceptor` 拦截                                                                                                                                                            |
+| `SessionRecordTools`                                                                                                                                                                                                                                                                                                                                                                 | 复用 + 上下文桥接            | 读取 `SessionRecordTools.TOOL_CONTEXT_KEY` 与 `ToolCallContextHolder`；`AgentChatService`/`AgentToolContextAdapter` 注入 `sessionRecordsMap`，收尾 `finishEcho` 发送 `echo_session_records_map`                                                                          |
+| `TruthStoreTools`                                                                                                                                                                                                                                                                                                                                                                    | 复用 + 上下文/提示桥接         | `AgentPromptInjector` 注入 Truth 提示并发送 `echo_truth_content`/`echo_truth_prompt`；收尾发送 `echo_truth_sync`（`req.truthContent`）                                                                                                                                      |
+| `LoopEngineeringTools`                                                                                                                                                                                                                                                                                                                                                               | 复用 + 提示桥接             | `enableLoopEngineering` 时由 `AgentPromptInjector` 注入并发送 `echo_loop_engineering`                                                                                                                                                                                |
+| `WebjsTools`                                                                                                                                                                                                                                                                                                                                                                         | 直接复用（注册）              | 前端 webjs 表单结果映射到 `session.toolPreCalledResultList`，基座跳过重复执行                                                                                                                                                                                                   |
+| `AgentTools`（a2a）                                                                                                                                                                                                                                                                                                                                                                    | 复用；意图识别推荐未启用          | 见 B-05                                                                                                                                                                                                                                                        |
+| `RecycleTools`（基座 `i2f.ai.std.agent.hitl.tools.RecycleTools`）                                                                                                                                                                                                                                                                                                                        | 统一使用基座类               | `ref_content` 从 `ToolCallContextHolder` 读取 `CONTEXT_KEY_RECYCLE_MAP`；`AgentToolContextAdapter.begin` 注入与 `session.recycleMap` 相同实例；`AiToolsAutoConfiguration` 注册 Bean（`i2f.springboot.ai.tools.recycle.enable`），`AgentChatService` 注入后传入包装器（仅复用 Bean，未注册时不暴露） |
+| `MemoryTools`（`i2f.springboot.ai.rags.MemoryTools`）                                                                                                                                                                                                                                                                                                                                  | 复用 + 上下文桥接            | 驱动前 `MemoryTools.setMemoryBucket(memoryBucket)`，基座 `copyOf()` 传播到工具线程                                                                                                                                                                                         |
+| `DynamicToolLoaderTools`（基座 `i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools`）                                                                                                                                                                                                                                                                                                    | 统一使用基座类               | 委托 `ToolManager` 动态加载工具；`AiToolsAutoConfiguration` 注册 Bean（`i2f.springboot.ai.tools.dynamic-tool-loader.enable`），`AgentChatService` 注入后传入包装器（仅复用 Bean，未注册时不暴露）                                                                                                |
+| `FileAttachMessage` / `AsyncTaskMessage` 返回类型                                                                                                                                                                                                                                                                                                                                        | 适配层拦截                 | `AgentToolResultInterceptor`（基座 `HitlToolCallInterceptor`）采集到 `AgentActiveRun`，收尾回显（见 B-06/O-09）                                                                                                                                                              |
 
 ### O-08 工具管理器与技能/知识库组件
 
 - **复用**：Spring 注入的 `ToolManager`、`SkillsTools`、`RagWorker`、`TmpFileTools`、`AgentTools`；`DynamicToolLoaderTools`、
   `RecycleTools`（`AiToolsAutoConfiguration` Bean）；embedding 缓存统一使用基座 `RagEmbeddingCache`。
 - **改造**：
-    - `AgentToolManagerWrapper implements ToolManager`：委托原始 `ToolManager`，`listTools()` 按请求开关过滤并合并本地工具，
-      `callTool()` 调用工具并拦截特殊返回；
+    - `AgentToolManagerWrapper implements ToolManager`：委托原始 `ToolManager`，`listTools()` 按请求开关过滤并合并本地
+      工具（仅复用 Bean，不本地创建兜底实例），`callTool()` 调用工具；特殊返回值由基座 `HitlToolCallInterceptor`
+      （`AgentToolResultInterceptor`）拦截；
     - 运行期依赖通过 `HitlRuntimeContext` 注入：`AiAgentAutoConfiguration` 注册默认 `HitlRuntimeContext`
       （`ContextHitlRuntimeContext`）与 `HitlAgent` Bean；`AiToolsAutoConfiguration` 注册 `DynamicToolLoaderTools`/
-      `RecycleTools`
-      Bean；`AgentChatService` 可选注入这些 Bean，缺失时由包装器本地补齐；
+      `RecycleTools` Bean；`AgentChatService` 可选注入这些 Bean，缺失时对应本地工具不暴露；
     - 会话级以 `DelegatingHitlRuntimeContext.withEmbeddingCache` 可按需注入共享缓存，未注入时默认实现回退
       `RagEmbeddingCache.sharedEmbeddingCache()`。
 
@@ -462,7 +498,7 @@
 - **复用**：`AsyncTaskDispatcher`、`AsyncTaskItem`、`AsyncTaskMessage`、`AsyncTaskHelper`、`AsyncTaskResolver`。
 - **改造**：
     - `/async/task/query` 在 `AgentOpsController` 中遍历 `req.asyncTasks` 调用 `asyncTaskDispatcher.query`，返回结构与前端一致；
-    - 工具返回 `AsyncTaskMessage` → `AgentToolManagerWrapper` 收集到 `AgentActiveRun.asyncTaskMessages`，
+  - 工具返回 `AsyncTaskMessage` → `AgentToolResultInterceptor` 收集到 `AgentActiveRun.asyncTaskMessages`，
       `AgentToolContextAdapter.finishEcho` 发送 `echo_async_tasks`；
     - 前端异步任务状态刷新继续调用 `./async/task/query`。
 
@@ -478,7 +514,7 @@
 
 - **复用**：`OpenAiOpsProperties`（`ai.openai.vision.*` 等），避免重复配置。
 - **改造**：后续如需独立配置可新增 `AgentOpsProperties`（前缀 `i2f.springboot.ops.agent`），优先读取自身配置、回退
-  `OpenAiOpsProperties`；迁移后移除对 `OpenAiOpsProperties` 的引用。
+  `OpenAiOpsProperties`。
 
 ### O-12 前端资源（`resources/assets/ops/agent`）
 
@@ -507,23 +543,21 @@
 
 ---
 
-## 四、逐步替代 openai 包的路线
+## 四、与 openai 包的边界与演进方向
 
-1. **阶段 0（并存）**：`agent` 模块与 `openai` 模块独立开关（`i2f.springboot.ops.agent.enable`）；agent 代码引用 `openai`
-   包类；前端独立入口 `/ops/agent/` 与独立存储 key。
-2. **阶段 1（能力迁移）**：把 agent 引用的 openai 能力迁入 agent（或公共模块）：
-    - DTO/常量/消息结构 → `agent.data`；
-    - 工具类 → `agent.tool` 或共享模块（与基座重名的工具类使用基座归属）；
-    - 异步任务/TTS/临时文件工具 → `agent.support`；
-    - 属性配置 → `AgentOpsProperties`；
-    - 完成后 agent 包不再 import `i2f.springboot.ops.openai.*`。
-3. **阶段 2（灰度）**：菜单入口切换到 agent（或隐藏 open-ai 菜单），观察期。
-4. **阶段 3（下线）**：移除 `OpenAiOpsController`、`openai` 包、`assets/ops/open-ai`、相关配置项；更新 Ops 首页菜单与文档。
-5. **前置条件/风险**：
+1. **模块边界**：`agent` 模块与 `openai` 模块独立开关（`i2f.springboot.ops.agent.enable`）；agent 代码复用 `openai`
+   包中的工具实现、异步任务、临时文件、TTS、`OpenAiMeta`、`OpenAiOpsProperties` 等能力；前端独立入口 `/ops/agent/`
+   与独立存储 key。
+2. **协议自包含**：请求/响应 DTO（`AgentOperateDto`/`AiOperateDto`/`AiMessageVo` 等）、常量与事件类型
+   （`AgentEventTypes`）均位于 `agent.data`，不依赖 `openai` 包的消息协议与常量接口。
+3. **演进方向（可选）**：
+    - 工具类可独立到 `agent.tool` 或共享模块（与基座重名的工具类使用基座归属）；
+    - 异步任务/TTS/临时文件工具可独立到 `agent.support`；
+    - 属性配置可新增 `AgentOpsProperties`（前缀 `i2f.springboot.ops.agent`）；
     - 若基座已按 B 系列完成原生改造，可优先采用基座能力替代适配层逻辑；
-    - 迁移 openai 工具/属性时需回归 `SessionRecordTools`、`TruthStoreTools`、`MemoryTools` 等对 `ToolCallContextHolder`
-      的隐性依赖；
-    - 前端 `localStorage` key 已独立（`ops:agent-chat:data`），下线 open-ai 页面不影响 agent 页面数据。
+    - 调整 openai 工具/属性引用时需回归 `SessionRecordTools`、`TruthStoreTools`、`MemoryTools` 等对
+      `ToolCallContextHolder` 的隐性依赖；
+    - 前端 `localStorage` key 独立（`ops:agent-chat:data`），页面数据互不影响。
 
 ---
 

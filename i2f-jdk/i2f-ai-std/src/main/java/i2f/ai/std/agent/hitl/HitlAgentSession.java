@@ -15,6 +15,7 @@ import lombok.ToString;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * HitlAgent 单会话数据面（Session）
@@ -22,8 +23,8 @@ import java.util.function.Consumer;
  * 承载单次会话的全量历史消息、工具快照、控制面引用、运行状态、
  * 运行态计数/审批/预执行/回收/结构化结果、待投递队列、单飞控制与事件消费者接线。
  * <p>
- * 除运行时接线字段（runtimeContext / running / mutex / eventConsumers / pendingMessageActionMap）外，
- * 其余状态均为 POJO、List、Map 通用结构，便于序列化实现状态外置持久化。
+ * 除运行时接线字段（runtimeContext / running / mutex / eventConsumers / promptInjector /
+ * pendingMessageActionMap / cache）外，其余状态均为 POJO、List、Map 通用结构，便于序列化实现状态外置持久化。
  *
  * @author Ice2Faith
  * @date 2026/12/7 10:01
@@ -144,18 +145,17 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      */
     protected long eventSeq;
 
-    /*
-     * 用户自定义拓展参数
+    /**
+     * 用户自定义扩展参数表（参与快照序列化；懒初始化与读写受会话互斥锁保护）
      */
-    protected Map<String, Object> extensions;
+    protected volatile Map<String, Object> extensions;
 
-    /*
-     * 自定义的缓存，不参与任何的序列化和反序列化
-     * 用于提供在特定场景下，内存中的对象进行复用等场景
+    /**
+     * 会话级内存缓存表（transient，不参与序列化与反序列化；懒初始化与读写受会话互斥锁保护，用于运行期对象复用）
      */
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    protected transient Map<String, Object> cache;
+    protected transient volatile Map<String, Object> cache;
 
     // ///////////////////////////////////////////////
     // 运行时接线（不参与快照）
@@ -173,7 +173,7 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      */
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    protected transient boolean running;
+    protected transient volatile boolean running;
 
     /**
      * 单飞监视器锁（懒创建）
@@ -302,12 +302,100 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
         return list;
     }
 
+    /**
+     * 写入扩展参数（在会话互斥锁内完成，返回当前会话便于链式调用）
+     *
+     * @param key   扩展键
+     * @param value 扩展值
+     * @return 当前会话
+     */
     public HitlAgentSession extension(String key, Object value) {
-        if (this.extensions == null) {
-            this.extensions = new HashMap<>();
-        }
-        this.extensions.put(key, value);
+        compute(session -> session.getExtension().put(key, value));
         return this;
+    }
+
+    /**
+     * 获取扩展参数表（非空自动懒初始化，受会话互斥锁保护；已初始化时锁外快速返回）
+     */
+    public Map<String, Object> getExtension() {
+        Map<String, Object> map = this.extensions;
+        if (map != null) {
+            return map;
+        }
+        synchronized (mutex()) {
+            map = this.extensions;
+            if (map == null) {
+                map = new HashMap<>();
+                this.extensions = map;
+            }
+            return map;
+        }
+    }
+
+    /**
+     * 获取扩展参数（受会话互斥锁保护；扩展表未初始化时直接返回 null，不进行互斥）
+     */
+    public Object getExtension(String key) {
+        Map<String, Object> map = this.extensions;
+        if (map == null) {
+            return null;
+        }
+        synchronized (mutex()) {
+            return map.get(key);
+        }
+    }
+
+    /**
+     * 获取扩展参数表（{@link #getExtension()} 的 JavaBean 便捷别名，非空自动懒初始化，受会话互斥锁保护）
+     */
+    public Map<String, Object> getExtensions() {
+        return getExtension();
+    }
+
+    /**
+     * 获取自定义内存缓存表（非空自动懒初始化，受会话互斥锁保护；已初始化时锁外快速返回）
+     */
+    public Map<String, Object> cache() {
+        Map<String, Object> map = this.cache;
+        if (map != null) {
+            return map;
+        }
+        synchronized (mutex()) {
+            map = this.cache;
+            if (map == null) {
+                map = new HashMap<>();
+                this.cache = map;
+            }
+            return map;
+        }
+    }
+
+    /**
+     * 获取自定义内存缓存表（{@link #cache()} 的 JavaBean 便捷别名，非空自动懒初始化，受会话互斥锁保护）
+     */
+    public Map<String, Object> getCache() {
+        return cache();
+    }
+
+    /**
+     * 写入自定义内存缓存（受会话互斥锁保护，返回当前会话便于链式）
+     */
+    public HitlAgentSession cache(String key, Object value) {
+        compute(session -> session.cache().put(key, value));
+        return this;
+    }
+
+    /**
+     * 获取自定义内存缓存值（受会话互斥锁保护；缓存表未初始化时直接返回 null，不进行互斥）
+     */
+    public Object getCache(String key) {
+        Map<String, Object> map = this.cache;
+        if (map == null) {
+            return null;
+        }
+        synchronized (mutex()) {
+            return map.get(key);
+        }
     }
 
     /**
@@ -406,6 +494,36 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
             }
         }
         return lock;
+    }
+
+    /**
+     * 在会话互斥锁保护下执行消费逻辑（传入当前会话）
+     *
+     * @param consumer 锁内消费逻辑，可为 null（直接返回）
+     */
+    public void compute(Consumer<HitlAgentSession> consumer) {
+        if (consumer == null) {
+            return;
+        }
+        synchronized (mutex()) {
+            consumer.accept(this);
+        }
+    }
+
+    /**
+     * 在会话互斥锁保护下执行计算并返回结果（传入当前会话）
+     *
+     * @param function 锁内计算逻辑，不能为 null
+     * @param <T>      结果类型
+     * @return 计算结果
+     */
+    public <T> T computeResult(Function<HitlAgentSession, T> function) {
+        if (function == null) {
+            throw new IllegalArgumentException("function must not be null!");
+        }
+        synchronized (mutex()) {
+            return function.apply(this);
+        }
     }
 
     /**

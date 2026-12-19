@@ -10,7 +10,6 @@ import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
-import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.*;
@@ -101,24 +100,45 @@ public class AgentChatService implements DisposableBean {
      */
     public static final String SESSION_EXT_SESSION_RECORDS_MAP = "agent.sessionRecordsMap";
 
+    /**
+     * ops 安全传输器（加解密请求/响应）
+     */
     @Autowired
     protected OpsSecureTransfer transfer;
 
+    /**
+     * JSON 序列化器
+     */
     @Autowired
     protected ObjectMapper objectMapper;
 
+    /**
+     * Spring 工具管理器（可选，包装器会优先合并本地工具后委托调用）
+     */
     @Autowired(required = false)
     protected ToolManager toolManager;
 
+    /**
+     * RAG 执行器（可选）
+     */
     @Autowired(required = false)
     protected RagWorker ragWorker;
 
+    /**
+     * 技能工具集（可选）
+     */
     @Autowired(required = false)
     protected SkillsTools skillsTools;
 
+    /**
+     * 临时文件工具（可选）
+     */
     @Autowired(required = false)
     protected TmpFileTools tmpFileTools;
 
+    /**
+     * 基座自动配置的 HitlAgent Bean（i2f.springboot.ai.agent.hitl.enable 默认 true）
+     */
     @Autowired(required = false)
     protected HitlAgent hitlAgent;
 
@@ -134,6 +154,9 @@ public class AgentChatService implements DisposableBean {
     @Autowired(required = false)
     protected RecycleTools recycleTools;
 
+    /**
+     * openai 模块属性（视觉图片压缩阈值等配置）
+     */
     @Autowired
     protected OpenAiOpsProperties properties;
 
@@ -142,6 +165,9 @@ public class AgentChatService implements DisposableBean {
      */
     protected final ExecutorService driverPool = createDriverPool();
 
+    /**
+     * 系统提示词注入器（封装 Truth/Memories/LoopEngineering/AgentsMarkdown 等提示词构建）
+     */
     protected final AgentPromptInjector promptInjector = new AgentPromptInjector();
 
     protected static ExecutorService createDriverPool() {
@@ -149,6 +175,9 @@ public class AgentChatService implements DisposableBean {
         return HitlAgent.createPool(cpus * 2 + 2, cpus * 4 + 2, DRIVER_POOL_QUEUE_SIZE);
     }
 
+    /**
+     * Spring 容器销毁时关闭自有驱动线程池
+     */
     @Override
     public void destroy() {
         shutdownQuietly(driverPool);
@@ -240,6 +269,8 @@ public class AgentChatService implements DisposableBean {
             AgentToolContextAdapter.clear();
             OpsTimeCounter.begin();
             run = buildRun(req, httpRequest, writer, sessionId);
+            // 先绑定驱动线程再注册，保证 /cancel 能立即中断阻塞点且不会被基座启动时的中断开关复位吞掉
+            run.bindDriverThread(Thread.currentThread());
             AgentActiveRunRegistry.register(run);
             AgentToolContextAdapter.begin(run);
 
@@ -256,9 +287,10 @@ public class AgentChatService implements DisposableBean {
         } finally {
             if (run != null) {
                 AgentActiveRunRegistry.unregister(sessionId, run);
+                run.unbindDriverThread(Thread.currentThread());
             }
+            // 清理工具上下文并复位线程中断标记，避免线程池复用串扰
             AgentToolContextAdapter.clear();
-            ToolCallContextHolder.clear();
         }
     }
 
@@ -407,7 +439,10 @@ public class AgentChatService implements DisposableBean {
     /**
      * 运行中插话：定位活跃 ActiveRun，转换消息并在运行态下只入待投递队列
      *
+     * @param req 插话请求（需携带合法 sessionId 与 interject 消息）
      * @return 处理结果（accepted + message）
+     * @throws IllegalArgumentException sessionId 非法、插话消息为空或消息类型不支持时抛出
+     * @throws Exception 消息转换过程中可能抛出的异常
      */
     public Map<String, Object> interject(AgentOperateDto req) throws Exception {
         if (req == null || !AgentActiveRunRegistry.isValidSessionId(req.getSessionId())) {
@@ -418,7 +453,7 @@ public class AgentChatService implements DisposableBean {
             throw new IllegalArgumentException("interject message must not be null!");
         }
         AgentActiveRun run = AgentActiveRunRegistry.get(req.getSessionId());
-        if (run == null || run.getSession() == null || !run.getSession().isRunning()) {
+        if (run == null || run.getSession() == null || !isSessionRunning(run.getSession())) {
             return buildResult(false, "session is not running!");
         }
         if (run.isSummaryHistoryAction()) {
@@ -429,16 +464,32 @@ public class AgentChatService implements DisposableBean {
         if (msg == null) {
             throw new IllegalArgumentException("unsupported interject message type: " + interject.getType());
         }
+        // 先登记原始 VO 映射，避免入队后被驱动线程立即投递回显时匹配不到
+        run.registerInterjectMessage(msg, interject);
         // 仅在会话处于运行态时入队，避免与驱动线程竞争导致重复驱动
         if (!enqueueInterject(run, msg)) {
             return buildResult(false, "session is not running!");
         }
-        run.registerInterjectMessage(msg, interject);
         return buildResult(true, "interject accepted!");
     }
 
     /**
-     * 取消运行中的请求：置位控制面中断开关（基座在下一检查点退出并触发 interrupted 状态事件）
+     * 在会话锁内读取运行态，保证与驱动线程状态迁移具备一致的可见性与互斥性
+     */
+    protected boolean isSessionRunning(HitlAgentSession session) {
+        if (session == null) {
+            return false;
+        }
+        return session.computeResult(s -> s.isRunning());
+    }
+
+    /**
+     * 取消运行中的请求：置位控制面中断开关并中断驱动线程（打断模型读取/工具等待等阻塞点，
+     * 基座识别为 interrupted 状态）
+     *
+     * @param sessionId 前端会话标识
+     * @return true 表示已发起取消；会话未在运行返回 false
+     * @throws IllegalArgumentException sessionId 不符合白名单格式时抛出
      */
     public boolean cancel(String sessionId) {
         if (!AgentActiveRunRegistry.isValidSessionId(sessionId)) {
@@ -455,15 +506,15 @@ public class AgentChatService implements DisposableBean {
      */
     protected boolean enqueueInterject(AgentActiveRun run, HitlMessage msg) {
         HitlAgentSession session = run.getSession();
-        synchronized (session.mutex()) {
-            if (!session.isRunning()) {
+        return session.computeResult(s -> {
+            if (!s.isRunning()) {
                 return false;
             }
             HitlRequest append = new HitlRequest();
             append.add(msg);
-            run.getAgent().append(session, append);
+            run.getAgent().append(s, append);
             return true;
-        }
+        });
     }
 
     protected Map<String, Object> buildResult(boolean accepted, String message) {

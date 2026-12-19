@@ -4,6 +4,12 @@
 > 所有产物（Java 代码、resources 资源、文档）均位于 `i2f.springboot.ops.agent` 包及 `assets/ops/agent` 目录下。
 > 关联文档：[feature.md](./feature.md)（基座能力适配与 openai 包复用方式）、[todo.md](./todo.md)（待办清单）。
 >
+> 消息与 DTO 语义：ops agent 采用基座 `AiMessage` 语义（`agent.data` 下的 `AiMessageVo`、`AiOperateDto`、
+> `AiToolDefinitionDto`、`AiToolCallApprovalDto`、`AiRequestToolMessage`、`AiEchoToolMessage` 等），
+> 协议字段为 `text`、`thinking`、`toolCallRequestList`、`usage` 等，不使用 `reasoning_content`、`tool_calls`、`tool_call_id` 等
+> OpenAI 协议字段。
+>
+>
 > 架构决策：**每次 `/stream` 请求临时创建一个 Session**，请求级模型与工具包装器通过会话级 `DelegatingHitlRuntimeContext`
 > 覆盖；
 > 服务端不跨请求保存会话状态，历史消息由前端全量携带重建。仅在单次请求的流式驱动期间保留临时 `AgentActiveRun` 上下文，
@@ -24,8 +30,13 @@ i2f/springboot/ops/agent/
 │   ├── AgentOpsController.java      // 统一入口：菜单、页面、模型/临时文件/标签/异步任务/SSE 对话/插话/取消
 │   └── AgentTtsOpsController.java   // TTS 适配端点（复用 openai TTS 能力）
 ├── data/
-│   ├── AgentOperateDto.java         // 继承 OpenAiOperateDto，扩展 sessionId/summaryNeedContinue/autoApprovalToolTags
-│   └── AgentEventTypes.java         // 扩展事件类型常量（继承 OpsOpenAiConsts）
+│   ├── AgentOperateDto.java         // 继承 AiOperateDto，扩展 sessionId/summaryNeedContinue/autoApprovalToolTags
+│   ├── AiOperateDto.java            // 基座消息语义的通用请求参数（meta/completion/toolApprovalList/interject）
+│   ├── AiMessageVo.java             // 前端消息与事件载体（直接承载基座 AiMessage 子类）
+│   ├── AiMeta.java / AiCompletionVo.java / AiWebjsToolResult.java
+│   ├── AiToolDefinitionDto.java / AiToolCallApprovalDto.java
+│   ├── AiRequestToolMessage.java / AiEchoToolMessage.java
+│   └── AgentEventTypes.java         // 自包含事件类型常量（不继承 OpsOpenAiConsts）
 ├── service/
 │   ├── AgentChatService.java        // 核心编排：/stream -> 请求级上下文 -> 种子转换 -> 驱动 -> SSE -> 清理
 │   ├── AgentActiveRunRegistry.java  // 运行期注册表：sessionId -> AgentActiveRun（仅驱动期间存在）
@@ -34,11 +45,12 @@ i2f/springboot/ops/agent/
 │   ├── AgentContextMapper.java      // AgentOperateDto -> HitlAgentContext（开关/限额/审批策略/回收/LRU）
 │   └── AgentApprovalStrategy.java   // 按前端 autoApprovalToolTags / enableFullAccess 判定审批的策略
 ├── support/
-│   ├── AgentMessageConverter.java   // 前端消息(OpenAiMessageVo/Ai 消息) <-> HitlMessage 双向转换
+│   ├── AgentMessageConverter.java   // 前端消息（AiMessageVo，承载基座 AiMessage）→ HitlMessage 转换，以及工具定义/请求载荷回显转换
 │   ├── AgentEventBridge.java        // HitlAgent 事件 -> 前端协议事件（加密/明文信封 + attrs.type）
 │   ├── SseSecureWriter.java         // SSE 安全写出（加密/明文、[DONE]、错误、连接断开保护）
 │   ├── AgentToolContextAdapter.java // ToolCallContextHolder 上下文注入/采集（sessionRecordsMap/memoryBucket 等）
-│   ├── AgentToolManagerWrapper.java // 包装 ToolManager：按请求开关过滤 + 工具返回结果拦截（附件/异步任务）
+│   ├── AgentToolManagerWrapper.java // 包装 ToolManager：合并本地工具、按请求开关过滤与委托调用
+│   ├── AgentToolResultInterceptor.java // 基座 HitlToolCallInterceptor：拦截附件/异步任务返回值
 │   └── AgentPromptInjector.java     // Truth/Memories/LoopEngineering/AgentsMarkdown 等系统提示注入与回显
 └── util/
     └── AgentJsonUtil.java           // 统一 JSON 转换（toJson/toPrettyJson/fromJson/readTree/toMap/readMap）
@@ -57,9 +69,9 @@ resources/assets/ops/agent/
 
 ### 1.2 与 openai 包的关系
 
-- `agent` 包**引用** `openai` 包中的 DTO、工具、异步任务、临时文件、TTS 等能力，不复制代码。
+- 前端消息与操作 DTO 使用基座消息语义（`agent.data` 下的 `AiMessageVo`/`AiOperateDto`/`AiToolDefinitionDto` 等）；
+  `agent` 包**复用** `openai` 包中的工具实现、异步任务、临时文件、TTS、`OpenAiMeta` 等能力，不复制代码。
 - 前端 `assets/ops/agent` 与 `assets/ops/open-ai` 独立存储 key 与请求路径，互不影响。
-- 被引用的 openai 类迁移路线见 `feature.md` 第四节。
 
 ---
 
@@ -79,14 +91,14 @@ resources/assets/ops/agent/
 | `/tool/tags`         | POST | 返回全部工具标签（`TreeSet`）                                                             |
 | `/async/task/query`  | POST | 查询 `AsyncTaskDispatcher` 任务状态                                                   |
 | `/stream`            | POST | SSE 主入口（5 分钟超时）：每次请求构建本次会话并驱动                                                   |
-| `/interject`         | POST | 运行中插话：查活跃运行上下文 → 在会话锁内写入 `pendingMessageList` 入队，立即返回                           |
-| `/cancel`            | POST | 取消当前运行：对驱动线程 interrupt，基座识别为 interrupted                                        |
+| `/interject`         | POST | 运行中插话：查活跃运行上下文 → 锁内确认运行态并经 `agent.append` 入待投递队列，登记原 VO 映射后立即返回                 |
+| `/cancel`            | POST | 取消当前运行：置中断开关并 interrupt 驱动线程，基座识别为 interrupted                                  |
 | `/tts/qwen/generate` | POST | 千问 TTS 生成（复用 openai TTS，`AgentTtsOpsController`）                                |
 | `/tts/server/speak`  | POST | 服务端 TTS 播放（复用 openai TTS，`AgentTtsOpsController`）                               |
 
 ### 2.1 加密链路
 
-- 请求：`POST` body 为前端加密产出（`OpsSecureDto`），后端 `transfer.recvJson(reqDto)` 解密出原始 JSON，再反序列化为
+- 请求：`POST` body 为前端加密产出（`OpsSecureDto`），后端 `transfer.recv(reqDto, AgentOperateDto.class)` 解密并反序列化为
   `AgentOperateDto`；`/tmp-file/upload` 在 Multipart 中携带 `OpsSecureDto` 字段。
 - 普通响应：`OpsSecureReturn<OpsSecureDto>`（加密 `transfer.success/error` / 明文 `OpsSecureReturn.success/error`）。
 - SSE 每条数据事件（`SseSecureWriter`）：
@@ -110,9 +122,9 @@ resources/assets/ops/agent/
   `webjsToolResults`、`toolApprovalList` 等全部由前端随请求携带。
 - **运行期上下文分层**：基座 `HitlRuntimeContext` 统一提供
   `model()/toolManager()/ragWorker()/skillsTools()/jsonSerializer()/toolPool()/embeddingCache()`（全部无参获取方法）。
-    - Agent 自身上下文：优先复用容器中注册的 `HitlAgent` Bean（`AiAgentAutoConfiguration` 注册，已挂载
-      `ContextHitlRuntimeContext` Bean）；未注册时新建 `HitlAgent`，并把容器中可用的 `HitlRuntimeContext` Bean
-      挂载为自身上下文，容器中不存在时使用 `HitlAgent` 内建 `DefaultHitlRuntimeContext`。
+    - Agent 自身上下文：直接复用容器中注册的 `HitlAgent` Bean（`AiAgentAutoConfiguration` 注册，已挂载
+      `ContextHitlRuntimeContext` Bean）；Bean 缺失时抛 `IllegalStateException`，提示开启
+      `i2f.springboot.ai.agent.hitl.enable=true`，不提供本地兜底实例。
     - 会话级覆盖：创建 Session 后以 `new DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 包装，
       依次 `withToolManager(toolWrapper)`、`withModel(AgentModelFactory.create(req))`、`withRagWorker(ragWorker)`、
       `withSkillsTools(skillsTools)`，并 `session.setRuntimeContext(...)`。
@@ -124,9 +136,9 @@ resources/assets/ops/agent/
     - `toolPool`：基座默认指向进程级共享 `HitlAgent.SHARED_TOOL_POOL`（核心 `cpus*2+2`、最大 `cpus*4+2`、队列 512、
       `CallerRunsPolicy`），适配层不显式设置；
     - `embeddingCache`：未显式注入时由默认实现回退 `RagEmbeddingCache.sharedEmbeddingCache()` 进程级共享单例；
-    - `DynamicToolLoaderTools` / `RecycleTools`：优先复用 `AiToolsAutoConfiguration` 注册的 Bean（属性
-      `i2f.springboot.ai.tools.dynamic-tool-loader.enable`、`i2f.springboot.ai.tools.recycle.enable`），未注册时由
-      `AgentToolManagerWrapper` 本地补齐；
+  - `DynamicToolLoaderTools` / `RecycleTools`：仅复用 `AiToolsAutoConfiguration` 注册的 Bean（属性
+    `i2f.springboot.ai.tools.dynamic-tool-loader.enable`、`i2f.springboot.ai.tools.recycle.enable`），
+    `AgentChatService.collectLocalToolBeans()` 收集后传入 `AgentToolManagerWrapper`，不本地创建兜底实例；
     - `driverPool`：由 `AgentChatService` 持有，`HitlAgent.createPool(cpus*2+2, cpus*4+2, 16)`，`destroy()` 时关闭；
       不关闭 `SHARED_TOOL_POOL`。
 - **模型按请求构建、会话级隔离**：`AgentModelFactory.create(req)` 基于 `meta.baseUrl/apiKey` 与 `completion.model`
@@ -134,7 +146,7 @@ resources/assets/ops/agent/
   基座 `HitlModelInvoker` 每轮推理通过 `agent.resolveRuntime(session).model()` 获取，请求结束随 Session 丢弃。
 - **上下文按请求创建**：`AgentContextMapper.map(req, fixedToolCount)` 构建新的 `HitlAgentContext`（不含模型配置）。
 - **会话扩展按请求写入**：创建 Session 后写入 `session.extensions` 请求级扩展键（`agent.sessionId`、`agent.action`、
-  `agent.model`、`agent.sessionRecordsMap`），不写入 apiKey 等敏感信息。
+  `agent.model`、`agent.sessionRecordsMap`，以及提示词注入时写入的 `agent.promptMessages` 载体队列），不写入 apiKey 等敏感信息。
 - 请求处理完成（含异常）即丢弃临时 Session 与运行期上下文，可被 GC 回收。
 
 ### 3.2 运行期临时 ActiveRun 注册表
@@ -146,16 +158,16 @@ resources/assets/ops/agent/
   `SESSION_ID_PATTERN = "^[A-Za-z0-9_-]{1,128}$"`。
 - `register` 使用 `putIfAbsent`：同一 `sessionId` 已有活跃运行时抛出
   `IllegalStateException("session is already running: ...")`，
-  注册成功后标记 running；`unregister(sessionId, run)` 仅当仍是同一实例时移除；`cancel(sessionId)` 对运行中实例的驱动线程
-  执行中断并返回是否成功取消。
+  注册成功后标记 running；`unregister(sessionId, run)` 仅当仍是同一实例时移除；`cancel(sessionId)` 对运行中实例
+  置位中断开关并中断驱动线程，返回是否成功取消。
 - `AgentActiveRun` 字段：
     - `sessionId`、`AgentOperateDto req`、`HitlAgent agent`、`HitlAgentSession session`、`SseSecureWriter writer`、
       `HttpServletRequest httpRequest`；
     - `AtomicBoolean hasAttachFiles`、`CopyOnWriteArrayList<FileAttachMessage> toolFileMessages`、
       `CopyOnWriteArrayList<AsyncTaskMessage> asyncTaskMessages`；
-    - `Map<String, Object> sessionRecordsMap`、`Map<String, String> recycleMap`、
-      `IdentityHashMap<HitlMessage, OpenAiMessageVo> interjectMessageMap`；
-    - `volatile Thread driverThread`、`volatile boolean running`、`startTime`；
+  - `Map<String, String> sessionRecordsMap`、
+    `Map<HitlMessage, AiMessageVo> interjectMessageMap`（`IdentityHashMap` 包装，按对象身份找回插话原 VO）；
+  - `volatile Thread driverThread`（`bindDriverThread/unbindDriverThread` 同步维护）、`startTime`；
     - 提供 `collectSendToLlmAttachFiles/collectSendToUserAttachFiles/collectAsyncTasks/clearCollectedToolMessages`
       等采集方法。
 
@@ -163,10 +175,10 @@ resources/assets/ops/agent/
 
 `AgentChatService.stream(reqDto, httpRequest, emitter)`：
 
-1. **解密与解析**：`transfer.recvJson(reqDto)` → `objectMapper.readValue(rawJson, AgentOperateDto.class)`；
+1. **解密与解析**：`transfer.recv(reqDto, AgentOperateDto.class)` 解密并反序列化为 `AgentOperateDto`；
    解密/解析失败直接发送解码错误信封（`sendError` → `sendDone` → `complete`）。
 2. **校验**：`meta` 非空；`meta.baseUrl` 非空且以 `http(s)` 开头；`completion` 非空；`completion.model` 非空；
-   `completion.messages` 非空且数量 ≤ 2000；每条 user/system/tool/assistant 文本长度 ≤ 2MB。校验失败发送错误信封并结束。
+   `completion.messages` 非空且数量 ≤ 2000；每条 user/system/tool/assistant 文本（`getText()`）长度 ≤ 2MB。校验失败发送错误信封并结束。
 3. **异步驱动**：`CompletableFuture.runAsync(() -> executeStream(...), driverPool)`。
 4. **准备会话与请求级上下文**（`buildRun`）：
     - `resolveSessionId(req)`：合法则使用原值，否则 `HitlAgentSession.newSessionId()`；
@@ -174,23 +186,27 @@ resources/assets/ops/agent/
     - 规范化 `recycleMap`（`ConcurrentHashMap`，过滤 null key/value 并写回 req）；
       `SessionRecordTools.replaceAllInContextHolder(req.getSessionRecordsMap())` 并将结果写回 req；
       `MemoryTools.setMemoryBucket(req.getMemoryBucket())`；
-    - `AgentMessageConverter` 转换 `completion.messages` 为种子 `HitlMessage`（`extractReasoningContents(rawJson)`
-      从原始 JSON 的 `completion.messages[i].assistant.reasoning_content` 提取）；
+   - `AgentMessageConverter.toHitlMessage` 将 `AiMessageVo` 列表转换为种子 `HitlMessage`（`thinking` 直接由
+     `AiMessageVo.assistant.thinking` 携带）；
     - `new AgentToolManagerWrapper(toolManager, req, collectLocalToolBeans())`，并
       `collectFixedToolNames(req, hasAttachFiles, wrapper.listTools())`；
-   - `AgentContextMapper.map(req, fixedToolNames.size())` 与 `createAgent()`（直接使用基座 `AiAgentAutoConfiguration` 注入的
-     `hitlAgent` Bean，缺失时抛异常提示开启 `i2f.springboot.ai.agent.hitl.enable`）；
+   - `AgentContextMapper.map(req, fixedToolNames.size())` 与 `createAgent()`（直接使用基座 `AiAgentAutoConfiguration`
+     注入的 `hitlAgent` Bean，缺失时抛异常提示开启 `i2f.springboot.ai.agent.hitl.enable`）；
     - `agent.createSession(seedReq, ctx)`，设置 `session.setSessionId(sessionId)`、写入扩展键
       `agent.sessionId/agent.action/agent.model/agent.sessionRecordsMap`，并
       `session.setRuntimeContext(buildSessionRuntime(agent, toolWrapper, req))`；
-    - 创建 `AgentActiveRun`，记录 `hasAttachFiles`，`toolWrapper.bindRun(run)`；
-    - `promptInjector.inject(run, seedMessages)` 后 `session.setMessageList(new CopyOnWriteArrayList<>(seedMessages))`；
+   - 创建 `AgentActiveRun`，记录 `hasAttachFiles`，并
+     `ctx.setToolCallInterceptor(new AgentToolResultInterceptor(run))`（基座 `HitlToolCallInterceptor` 拦截附件/异步任务返回值）；
+   - 系统提示词注入：`promptInjector.needInjectSystemPrompt(seedMessages)` 计算一次后
+     `session.promptInjector(promptInjector.forRequest(req, needInjectSystemPrompt))`，由基座每轮推理前回调，不写入
+     Session 历史；
     - `session.setRecycleMap(recycleMap)`；
       `session.setLruToolNames(buildLruToolNames(req.getLruToolNames(), fixedToolNames))`
       （固定工具前置并去重）；`session.setToolPreCalledResultList(buildPreCalledResults(req.getWebjsToolResults()))`；
     - `new AgentEventBridge(run, converter, modelName)` 订阅 `session.onEvent(bridge::handle)`。
 5. **注册与驱动**（`executeStream`）：
-    - `AgentActiveRunRegistry.register(run)`（同 sessionId 运行中抛异常）→ `run.setDriverThread(currentThread)` →
+    - `run.bindDriverThread(Thread.currentThread())`（先绑定驱动线程，保证 `/cancel` 及时中断且不被基座启动时的中断开关复位吞掉）→
+      `AgentActiveRunRegistry.register(run)`（同 sessionId 运行中抛异常）→
       `AgentToolContextAdapter.begin(run)` → 发送 progress 事件 `"请求处理中..."`；
     - `drive(run)` 分支：
         - `req.toolApprovalList` 非空：转换为 `HitlToolCallApproval` 后 `agent.resolveApproval(session, approvals)`；
@@ -202,14 +218,15 @@ resources/assets/ops/agent/
 6. **收尾与清理**：
     - 正常结束：`AgentToolContextAdapter.finishEcho(run)` → `writer.sendDone()` → `writer.complete()`；
     - 异常：发送错误信封 → `sendDone` → `complete`；
-   - finally：`unregister(sessionId, run)`（运行态由基座 `session.isRunning()` 维护）、`AgentToolContextAdapter.clear()`、
-      `ToolCallContextHolder.clear()`。
+   - finally：`AgentActiveRunRegistry.unregister(sessionId, run)` → `run.unbindDriverThread(Thread.currentThread())` →
+     `AgentToolContextAdapter.clear()`（内含 `ToolCallContextHolder.clear()` 与 `Thread.interrupted()`）。
 
 ### 3.4 审批流程（跨请求重建）
 
-1. 请求 1：模型返回 `assistant(tool_calls)`，基座判定需审批 → 暂停 `approval`，发 `ACTION_APPROVAL_REQUIRED`
+1. 请求 1：模型返回 `assistant(toolCallRequestList)`，基座判定需审批 → 暂停 `approval`，发 `ACTION_APPROVAL_REQUIRED`
    （data 含 `toolCalls`/`approvals`）→ 桥接层转发 `action_approval_required` 后结束流。
-2. 前端弹窗确认/拒绝 → 请求 2：全量 `completion.messages`（末尾仍是 `assistant(tool_calls)`）+ `req.toolApprovalList`。
+2. 前端弹窗确认/拒绝 → 请求 2：全量 `completion.messages`
+   （末尾仍是 `assistant(toolCallRequestList)`）+ `req.toolApprovalList`。
 3. 后端重建 Session 后 `agent.resolveApproval(session, approvals)`；基座执行工具（拒绝项工具结果文案为
    `call tool error! class java.lang.IllegalStateException: user reject tool execute` + 拒绝原因）→ 自动继续推理。
 
@@ -228,7 +245,7 @@ resources/assets/ops/agent/
 
 - 与普通对话**完全一致**：前端全量消息末尾附带总结提示 user 消息，后端按普通 `UserMessage` 输入驱动推理；
 - 不启用基座 `HitlMessage.fromSummary` / `HitlRequest.Action.summary` / `ACTION_SUMMARY_DONE`；
-  因此 `summary_done` 暂停态与 `action_summary_done` 事件均不产生（桥接层仍保留转发该事件的分支）；
+  因此 `summary_done` 暂停态与 `action_summary_done` 事件均不产生（桥接层包含该事件的转发分支）；
 - `action == "summary-history"` 时忽略 `interject`（`/interject` 也拒绝总结轮）；
 - 前端使用 `options.action == 'summary-history'` 执行本地归档，`summaryNeedContinue` 仅前端用于后续追加 `continue`
   消息发起下一轮 `/stream`，后端不依赖该字段。
@@ -237,19 +254,22 @@ resources/assets/ops/agent/
 
 - `/interject`（POST 加密信封，携带 `sessionId` + 插话消息）：
     1. 校验 `sessionId` 符合白名单格式、`interject` 非空；
-  2. 查 `AgentActiveRunRegistry` 得到活跃 `AgentActiveRun`，不存在或 `session.isRunning()` 为 false 返回
+  2. 查 `AgentActiveRunRegistry` 得到活跃 `AgentActiveRun`，不存在或 `isSessionRunning(session)`（通过
+     `session.computeResult(s -> s.isRunning())` 在会话互斥锁内读取运行态）为 false 返回
        `{accepted:false, message:"session is not running!"}`；总结轮返回
        `{accepted:false, message:"summary history round does not accept interject!"}`；
     3. 转换插话消息为 `HitlMessage`（不支持的消息类型抛
        `IllegalArgumentException("unsupported interject message type: ...")`）；
-    4. `enqueueInterject(run, msg)`：在 `synchronized(session.mutex())` 内确认 `session.isRunning()` 后仅写入
-       `session.pendingMessageList`（不调用驱动），失败返回 `{accepted:false, message:"session is not running!"}`；
-    5. `run.registerInterjectMessage(msg, interject)` 记录原始消息用于回显，返回
-       `{accepted:true, message:"interject accepted!"}`；
-    6. 基座在安全边界消费队列时发 `ECHO_INTERJECT`，桥接层通过身份映射找回原 `OpenAiMessageVo` 转发 `echo_interject`。
+  4. `run.registerInterjectMessage(msg, interject)` 先登记原始 `AiMessageVo` 映射，避免入队后被驱动线程立即投递回显时匹配不到；
+  5. `enqueueInterject(run, msg)`：通过 `session.computeResult(...)` 在会话互斥锁内确认 `session.isRunning()` 后仅经
+     `agent.append` 入待投递队列（运行态下只入队不驱动），失败返回 `{accepted:false, message:"session is not running!"}`；
+  6. 返回 `{accepted:true, message:"interject accepted!"}`；
+  7. 基座在安全边界消费队列时发 `ECHO_INTERJECT`，桥接层通过身份映射找回原 `AiMessageVo` 转发 `echo_interject`。
 - `/stream` 请求中若携带 `interject` 字段：在驱动前转换并注册后通过 `agent.append(session, append)` 入队，由基座在安全边界投递并回显。
-- `/cancel`（POST 加密信封，携带 `sessionId`）：校验后 `AgentActiveRunRegistry.cancel(sessionId)` → 对驱动线程
-  `interrupt()`；基座 `runGenerateLoop` 在下一轮检查中断并置 `interrupted` 返回；驱动线程 finally 复位中断状态。
+- `/cancel`（POST 加密信封，携带 `sessionId`）：校验后 `AgentActiveRunRegistry.cancel(sessionId)` →
+  `AgentActiveRun.cancel()` 先 `ctx.setInterrupt(true)`，再在同步块内对 `driverThread` 执行 `interrupt()`；
+  基座 `runGenerateLoop` 在检查点识别中断，驱动异常路径中 `HitlAgent.drive` 的 catch 会先判断 `isInterrupted(session)`
+  并统一映射为 `interrupted` 状态（不会标成 error）；驱动线程 finally 经 `AgentToolContextAdapter.clear()` 复位中断状态。
 
 ### 3.7 驱动线程
 
@@ -263,32 +283,32 @@ resources/assets/ops/agent/
 
 ## 4. 事件映射表（基座 → 前端协议）
 
-| HitlAgentEventType         | 前端 attrs.type              | 前端 data 结构                                                             | 说明                                                                   |
-|----------------------------|----------------------------|------------------------------------------------------------------------|----------------------------------------------------------------------|
-| `ECHO_PROGRESS`            | `echo_progress`            | `String`                                                               | 驱动阶段进度                                                               |
-| `ECHO_SYSTEM_INJECT`       | `echo_system_inject`       | `OpenAiMessageVo{echo_system_inject: OpenAiSystemMessage}`             | 系统注入（技能推荐/主动 RAG）                                                    |
-| `ECHO_SKILL`               | `echo_skill`               | `OpenAiMessageVo{echo_skill: OpenAiSystemMessage}`                     | 技能清单                                                                 |
-| `ECHO_DYNAMIC_TOOL`        | `echo_dynamic_tool`        | `OpenAiMessageVo{echo_dynamic_tool: OpenAiSystemMessage}`              | 动态工具提示                                                               |
-| `ECHO_LRU_TOOLS`           | `echo_lru_tools`           | `List<String>`（data 透传）                                                | 最终暴露工具名                                                              |
-| `DEFINITION_TOOL`          | `definition_tool`          | `OpenAiToolDefinitionDto`                                              | 工具定义（name/description/parameterNames/tags/bindClass/bindMethod）      |
-| `REQUEST_TOOL`             | `request_tool`             | `OpenAiMessageVo{request_tool: RequestOpenAiToolMessage}`              | 工具调用请求（桥接层按 id 记录 function 映射）                                       |
-| `ECHO_TOOL`                | `echo_tool`                | `OpenAiMessageVo{echo_tool: EchoOpenAiToolMessage}`                    | 工具结果回显                                                               |
-| `TOOL`                     | `tool`                     | `OpenAiMessageVo{tool: OpenAiToolMessage}`                             | 工具结果消息入历史                                                            |
-| `ECHO_ASSISTANT_DELTA`     | `assistant`                | `OpenAiCompletionChunkRespDto`（delta 结构）                               | content / reasoning_content / tool_calls 增量；chunk 携带有效 usage 时标记本轮已发 |
-| `ASSISTANT`                | `assistant_done`           | `{type:"assistant_done", assistant, usage}`                            | 每轮完整助手消息；若本轮尚未发 usage 且有效，先补发 `echo_usage` 再发本事件                     |
-| `ECHO_INTERJECT`           | `echo_interject`           | `OpenAiMessageVo`                                                      | 插话回显（身份映射找回原消息，否则由 `HitlMessage` 反向构建）                               |
-| `ECHO_RECYCLE_MAP`         | `echo_recycle_map`         | `Map<String,String>`（data 透传）                                          | 回收引用映射                                                               |
-| `ECHO_REQUEST_PAYLOAD`     | `echo_request_payload`     | OpenAI 风格请求载荷 Map（`{model, stream:true, messages, tools}`）             | 请求载荷调试回显                                                             |
-| `ECHO_ERROR`               | （错误信封，无 type）              | `OpsSecureReturn.error(msg)`                                           | 异常输出                                                                 |
-| `ACTION_APPROVAL_REQUIRED` | `action_approval_required` | `{type, toolCalls, approvals}`（`OpenAiToolApprovalDto` 含 functionName） | 审批暂停；前端弹窗/审批列表                                                       |
-| `ACTION_SUMMARY_DONE`      | `action_summary_done`      | `OpenAiAssistantMessage`                                               | 当前流程不触发，桥接层保留转发                                                      |
-| `ACTION_RUN_STATUS`        | `action_run_status`        | `String`（data 透传）                                                      | 运行状态变化                                                               |
-| （结束）                       | 无（普通信封）                    | `"[DONE]"`                                                             | 流结束标记（按加密开关输出）                                                       |
+| HitlAgentEventType         | 前端 attrs.type                 | 前端 data 结构                                                                           | 说明                                                                                           |
+|----------------------------|-------------------------------|--------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| `ECHO_PROGRESS`            | `echo_progress`               | `String`                                                                             | 驱动阶段进度                                                                                       |
+| `ECHO_SYSTEM_INJECT`       | `echo_system_inject`（或载体细分事件） | `AiMessageVo{echo_system_inject: SystemMessage}`                                     | 系统注入；若命中 `AgentPromptInjector` 预构建载体队列（文本一致），直接发送队首 `AiMessageVo` 并以其 `type` 作为事件类型          |
+| `ECHO_SKILL`               | `echo_skill`                  | `AiMessageVo{echo_skill: SystemMessage}`                                             | 技能清单                                                                                         |
+| `ECHO_DYNAMIC_TOOL`        | `echo_dynamic_tool`           | `AiMessageVo{echo_dynamic_tool: SystemMessage}`                                      | 动态工具提示                                                                                       |
+| `ECHO_LRU_TOOLS`           | `echo_lru_tools`              | `List<String>`（data 透传）                                                              | 最终暴露工具名                                                                                      |
+| `DEFINITION_TOOL`          | `definition_tool`             | `AiToolDefinitionDto`                                                                | 工具定义（name/description/parameterNames/tags/bindClass/bindMethod）                              |
+| `REQUEST_TOOL`             | `request_tool`                | `AiMessageVo{request_tool: AiRequestToolMessage}`                                    | 工具调用请求（对 `ToolCallRequest` 做 copy，并按 id 记录映射）                                                |
+| `ECHO_TOOL`                | `echo_tool`                   | `AiMessageVo{echo_tool: AiEchoToolMessage}`                                          | 工具结果回显                                                                                       |
+| `TOOL`                     | `tool`                        | `AiMessageVo{tool: ToolMessage}`                                                     | 工具结果消息入历史                                                                                    |
+| `ECHO_ASSISTANT_DELTA`     | `assistant`                   | `AssistantMessageChunk`（data 透传）                                                     | text / thinking / toolCallRequestList / finishReason / usage 增量；chunk 携带有效 usage 时标记本轮已发     |
+| `ASSISTANT`                | `assistant_done`              | `{type:"assistant_done", assistant, usage}`                                          | 每轮完整助手消息（`assistant.copy()` 脱敏 transient rawMessage）；若本轮尚未发 usage 且有效，先补发 `echo_usage` 再发本事件 |
+| `ECHO_INTERJECT`           | `echo_interject`              | `AiMessageVo`                                                                        | 插话回显（身份映射找回原消息，否则由 `HitlMessage` 反向构建）                                                       |
+| `ECHO_RECYCLE_MAP`         | `echo_recycle_map`            | `Map<String,String>`（data 透传）                                                        | 回收引用映射                                                                                       |
+| `ECHO_REQUEST_PAYLOAD`     | `echo_request_payload`        | 基座消息语义请求载荷 Map（`{model, stream:true, messages, tools}`）                              | 请求载荷调试回显（messages 为 type/text/thinking/finishReason/toolCallRequestList 等结构）                 |
+| `ECHO_ERROR`               | （错误信封，无 type）                 | `OpsSecureReturn.error(msg)`                                                         | 异常输出                                                                                         |
+| `ACTION_APPROVAL_REQUIRED` | `action_approval_required`    | `{type, toolCalls, approvals}`（`AiToolCallApprovalDto{id,name,reject,rejectReason}`） | 审批暂停；前端弹窗/审批列表                                                                               |
+| `ACTION_SUMMARY_DONE`      | `action_summary_done`         | `AssistantMessage`（copy()）                                                           | 当前流程不触发，桥接层保留转发                                                                              |
+| `ACTION_RUN_STATUS`        | `action_run_status`           | `String`（data 透传）                                                                    | 运行状态变化                                                                                       |
+| （结束）                       | 无（普通信封）                       | `"[DONE]"`                                                                           | 流结束标记（按加密开关输出）                                                                               |
 
 补充说明：
 
-- 桥接层仅转换上述基座事件；`ECHO_USAGE` 由桥接层在 `ASSISTANT` 时按需补发（
-  `{prompt_tokens, completion_tokens, total_tokens}`），
+- 桥接层仅转换上述基座事件；`ECHO_USAGE` 由桥接层在 `ASSISTANT` 时按需补发（data 为基座 `AiUsage`：
+  `{inputTokens, outputTokens, totalTokens}`），
   避免与 chunk 中的 usage 重复累加。
 - 适配层在驱动线程内直接通过 `SseSecureWriter` 发送的事件（不经过 `session.fireEvent`）：
   `echo_truth_content`、`echo_truth_prompt`、`echo_loop_engineering`、`echo_session_records_map`、`echo_truth_sync`、
@@ -300,36 +320,37 @@ resources/assets/ops/agent/
 
 ### 5.1 前端消息 → HitlMessage（入参，全量种子）
 
-输入类型：`List<OpenAiMessageVo>`（`completion.messages`）。每项形如
-`{ type, hidden, user:{role,content}, assistant:{role,content,tool_calls?}, system:{role,content}, tool:{role,tool_call_id,content} }`。
+输入类型：`List<AiMessageVo>`（`completion.messages`）。`AiMessageVo` 直接承载基座消息子类，每项形如
+`{ type, user?: UserMessage{text,files}, assistant?: AssistantMessage{text,thinking,finishReason,toolCallRequestList,usage}, system?: SystemMessage{text}, tool?: ToolMessage{id,text,request}, attachFiles?, echo_*? }`。
 
 - `user`：
-    - 文本 → `UserMessage(content)`；
-  - 存在 `attachFiles` 时：`enableVisionImage=true` 时遍历附件生成 `filesList`（`metadata.toMap()`），图片后缀
-    （`.png/.jpg/.jpeg/.webp/.bmp`）经 `ImageCompressor.compressImage(file, "compress.jpg",
+    - `UserMessage.text` 为文本（`AiMessage` 语义，字段名为 `text`）；
+    - 存在 `attachFiles` 时：`enableVisionImage=true` 时遍历附件生成 `filesList`（`metadata.toMap()`），图片后缀
+      （`.png/.jpg/.jpeg/.webp/.bmp`）经 `ImageCompressor.compressImage(file, "compress.jpg",
       vision.imageMaxSizeKb, vision.imageMaxDimension)` 压缩（输出文件已存在则复用，quality<0 用原图）后转为 base64
-    data-url 并写入 `UserMessage.files`（`AiFile`），同时在对应 `filesList` 项写入 `imageIndex`；用户文本追加
-    `\n\n<upload_files>\n{prettyJson(filesList)}\n</upload_files>`；存在附件时置 `hasAttachFiles=true`；
-- `assistant`：`content` → `text`；`reasoning_content` → `thinking`（DTO 无该字段，由原始 JSON 树提取补充）；
-  `tool_calls` → `ToolCallRequest` 列表并以 `TOOL_CALL` 结束，否则以 `STOP` 结束；
-- `tool`：`ToolMessage(tool_call_id, content)`；
-- `system`：`SystemMessage(content)`；
+      data-url 并写入 `UserMessage.files`（`AiFile`），同时在对应 `filesList` 项写入 `imageIndex`；用户文本追加
+      `\n\n<upload_files>\n{prettyJson(filesList)}\n</upload_files>`；存在附件时置 `hasAttachFiles=true`；
+- `assistant`：直接读取 `AssistantMessage` 的 `text` / `thinking` / `toolCallRequestList`
+  （`thinking` 字段直接携带，无需从原始 JSON 提取）；规范化时 `toolCallRequestList` 非空则 `finishReason=TOOL_CALL`，
+  否则 `finishReason=STOP`，且不复制 transient `rawMessage`；
+- `tool`：`ToolMessage(id, text)`，`request`（`ToolCallRequest`）存在时 `copy()`；
+- `system`：`SystemMessage(text)`；
 - 其余非标准类型（`echo_*`、`request_tool` 等展示项）返回 null 并被忽略。
 
 ### 5.2 Hitl 事件 → 前端协议（出参）
 
-- `ECHO_ASSISTANT_DELTA` → `OpenAiCompletionChunkRespDto`（type=`assistant`）：
-  `{ id:"chatcmpl-agent", object:"chat.completion.chunk", created, model, choices:[{index:0, delta:{role:"assistant", content, reasoning_content, tool_calls:[{index,id,type:"function",function:{name,arguments}}]}, finish_reason}], usage? }`；
-  delta 全空返回 null。
-- `ASSISTANT` → `assistant_done`：`{type:"assistant_done", assistant: OpenAiAssistantMessage(content, tool_calls), usage: OpenAiCompletionUsage}`；
-  若本轮尚未在分片中发送 usage 且 usage 有效，先发 `echo_usage`。
-- `REQUEST_TOOL` → `RequestOpenAiToolMessage`（OpenAI tool_call 形态 + `content` 为 `call_id/function_name/arguments`
-  展示文本）。
-- `ECHO_TOOL` → `EchoOpenAiToolMessage`；`TOOL` → `OpenAiMessageVo{type:"tool", tool: OpenAiToolMessage}`。
-- `DEFINITION_TOOL` → `OpenAiToolDefinitionDto`（name/description/parameterNames/tags/bindClass 简单类名/bindMethod 方法名）。
-- `ECHO_REQUEST_PAYLOAD` → `{model, stream:true, messages, tools}` 的 OpenAI 风格 Map。
-- `ECHO_INTERJECT` → 桥接层用 `IdentityHashMap<HitlMessage, OpenAiMessageVo>` 找回原消息转发；找不到时由
-  `HitlMessage` 反向构建。
+- `ECHO_ASSISTANT_DELTA` → `assistant`：直接透传基座 `AssistantMessageChunk`（字段 `text` / `thinking` /
+  `finishReason` / `toolCallRequestList` / `usage`）；空分片由基座过滤，chunk 携带有效 usage 时标记本轮已发。
+- `ASSISTANT` → `assistant_done`：`{type:"assistant_done", assistant: AssistantMessage(copy), usage: AiUsage}`；
+  若本轮尚未在分片中发送 usage 且 usage 有效，先发 `echo_usage`（`AiUsage`：`inputTokens/outputTokens/totalTokens`）。
+- `REQUEST_TOOL` → `AiRequestToolMessage{call: ToolCallRequest(copy), text:"call_id=...\nfunction_name=...\narguments=..."}`。
+- `ECHO_TOOL` → `AiEchoToolMessage{message: ToolMessage, call: ToolCallRequest, text:"call_id=...\nfunction_name=...\ncall_result=..."}`；
+  `TOOL` → `AiMessageVo{type:"tool", tool: ToolMessage}`。
+- `DEFINITION_TOOL` → `AiToolDefinitionDto`（name/description/parameterNames/tags/bindClass 简单类名/bindMethod 方法名）。
+- `ECHO_REQUEST_PAYLOAD` → `{model, stream:true, messages, tools}` 的基座消息语义 Map（messages 的每一项包含
+  `type` 及对应 `text` / `thinking` / `finishReason` / `toolCallRequestList` / `files` / `request` 等）。
+- `ECHO_INTERJECT` → 桥接层用 `IdentityHashMap<HitlMessage, AiMessageVo>` 找回原消息转发；找不到时由
+  `HitlMessage` 反向构建（assistant/tool 使用 `copy()`）。
 
 ### 5.3 工具上下文适配
 
@@ -345,14 +366,16 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 
 驱动结束收尾（`finishEcho(run)`，按序发送）：
 
-1. `echo_truth_sync`：`enableTruth=true` 时，发送最新 `req.truthContent`（`OpenAiSystemMessage` 包装）；
+1. `echo_truth_sync`：`enableTruth=true` 时，发送最新 `req.truthContent`（`SystemMessage` 放入 `echo_truth_sync`
+   字段，载体 `AiMessageVo`）；
 2. `echo_attach_files`：
-    - 面向用户：`OpenAiMessageVo{type:"echo_attach_files", echo_attach_files:"tool response files", attachFiles}`；
-    - 面向模型：`OpenAiMessageVo{type:"user", user:"here is tool returns files", attachFiles}`（`sendToLlm` 附件）；
+    -
+    面向用户：`AiMessageVo{type:"echo_attach_files", echo_attach_files: SystemMessage("tool response files"), attachFiles}`；
+    - 面向模型：`AiMessageVo{type:"user", user: UserMessage("here is tool returns files"), attachFiles}`（`sendToLlm` 附件）；
 3. `echo_async_tasks`：
-   `OpenAiMessageVo{type:"echo_async_tasks", echo_async_tasks:"tool response async tasks", asyncTasks}`；
+   `AiMessageVo{type:"echo_async_tasks", echo_async_tasks: SystemMessage("tool response async tasks"), asyncTasks}`；
 4. `echo_session_records_map`：`sessionRecordsMap` 非 null 时发送；
-5. `echo_recycle_map`：由基座 `HitlHistoryCompactor.recycleToolMessage` 发射 `ECHO_RECYCLE_MAP`，经桥接层转发（收尾不再重复补发）。
+5. `echo_recycle_map`：由基座 `HitlHistoryCompactor.recycleToolMessage` 发射 `ECHO_RECYCLE_MAP`，经桥接层转发（收尾阶段不重复补发）。
 
 清理（`clear()`）：`ToolCallContextHolder.clear()` 并复位线程中断状态 `Thread.interrupted()`。
 
@@ -369,10 +392,10 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
     - `RecycleTools`：`enableRecycleToolMessage || enableRecycleToolArgument`；
 - 本地工具：仅复用基座 `AiToolsAutoConfiguration` 注入的 `DynamicToolLoaderTools`/`RecycleTools`
   Bean（`collectLocalToolBeans()`），
-  不再本地兜底 new；
+  不本地创建兜底实例；
 - `callTool()`：本地工具走 `ToolRawHelper.invokeTool`，其余委托原始 `ToolManager`；
-- `interceptResult()`：拦截返回值为 `TmpFileTools.FileAttachMessage` / `AsyncTaskMessage` 的结果，分别采集到
-  `AgentActiveRun` 并返回其 `getContent()` 文本；
+- 特殊返回值拦截：由基座 `HitlToolCallInterceptor`（`AgentToolResultInterceptor`）拦截
+  `TmpFileTools.FileAttachMessage` / `AsyncTaskMessage`，采集到 `AgentActiveRun` 并返回其 `getContent()` 文本；
 - 固定工具集合（不被 LRU 裁剪）：按 `name.contains(checkName)` 匹配以下分组：
     - 无条件：`DynamicToolLoaderTools`、`SessionRecordTools`；
     - `hasAttachFiles` 时：`TmpFileTools`；
@@ -385,31 +408,31 @@ openai 包工具（`SessionRecordTools`、`LoopEngineeringTools`、`TruthStoreTo
 
 ---
 
-## 6. 配置映射（AgentOperateDto / OpenAiOperateDto → HitlAgentContext）
+## 6. 配置映射（AgentOperateDto / AiOperateDto → HitlAgentContext）
 
-| 前端字段                                                                                                                                                              | HitlAgentContext 映射                                                                    | 说明                        |
-|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------|---------------------------|
-| `enableTools`                                                                                                                                                     | `enableTools`                                                                          | 工具总开关；并行执行与结果顺序对齐固定为 true |
-| `enableSkills`                                                                                                                                                    | `enableSkills`；`enableSkillRecommend` = `enableToolRecommendByIntentRecognize`；推荐个数 5  | 技能开关                      |
-| `enableRags`                                                                                                                                                      | `enableRags`；`enablePositiveRag=false`                                                 | RAG 开关                    |
-| `enableLruTools`                                                                                                                                                  | `enableLruTools`                                                                       | LRU 开关                    |
-| `lruToolMaxSize`                                                                                                                                                  | `maxLruToolsCount` = `lruToolMaxSize`（默认 20）+ 固定工具数                                    | 固定工具名额补偿                  |
-| `enableToolRecommendByIntentRecognize`                                                                                                                            | `enableLruToolRecommend`（基座 embedding 语义推荐）                                            | 工具推荐开关                    |
-| `enableEchoRequestPayload`                                                                                                                                        | `enableEchoRequestPayload`                                                             | 请求载荷回显                    |
-| `enableMergedSystemMsg`                                                                                                                                           | `enableMergeTopSystemMessage`                                                          | 合并置顶 system               |
-| `enableRecycleToolMessage` + `recycleToolMessageLastKeepCount/MinLength`                                                                                          | `enableRecycleToolMessage`；保留条数/最小长度（非正数回退 10/512）                                     | 回收工具结果                    |
-| `enableRecycleToolArgument` + `recycleToolArgumentLastKeepCount/MinLength`                                                                                        | `enableRecycleToolArgument`；保留条数/最小长度（非正数回退 10/512）                                    | 回收工具参数                    |
-| `enableFullAccess`                                                                                                                                                | 基座 `FullAccessHitlToolCallApprovalStrategy`（全部免审批）                                     | 全量放行                      |
-| `autoApprovalToolTags`                                                                                                                                            | `AgentApprovalStrategy`（自动审批标签集）                                                       | 前端自动审批标签                  |
-| `action`                                                                                                                                                          | `action == "summary-history"` 仅控制忽略插话与拒绝 `/interject`                                  | 不映射基座 summary action      |
-| `completion.model` / `meta.baseUrl` / `meta.apiKey`                                                                                                               | 会话级 `DelegatingHitlRuntimeContext.withModel(AgentModelFactory.create(req))`            | 每请求构建模型、会话级隔离             |
-| `webjsToolResults`                                                                                                                                                | `session.toolPreCalledResultList`（`HitlToolPreCalledResult{id=tool_call_id, content}`） | 预执行结果                     |
-| `recycleMap`                                                                                                                                                      | `session.recycleMap`                                                                   | 回收映射同步                    |
-| `lruToolNames`                                                                                                                                                    | `session.lruToolNames`（固定工具名前置并去重）                                                     | 同步暴露工具                    |
-| `toolApprovalList`                                                                                                                                                | `agent.resolveApproval(session, approvals)`（`tool_call_id→id`、`reject`、`rejectReason`） | 审批回填                      |
-| `sessionRecordsMap` / `memoryBucket` / `truthContent` / `enableTruth` / `enableMemories` / `enableLoopEngineering` / `enableAgentsMarkdown` / `enableVisionImage` | 请求级扩展状态 + 提示注入 + 工具上下文                                                                 | 见第 5 节与 feature.md 第二节    |
+| 前端字段                                                                                                                                                              | HitlAgentContext 映射                                                                                                                              | 说明                        |
+|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------|
+| `enableTools`                                                                                                                                                     | `enableTools`                                                                                                                                    | 工具总开关；并行执行与结果顺序对齐固定为 true |
+| `enableSkills`                                                                                                                                                    | `enableSkills`；`enableSkillRecommend` = `enableToolRecommendByIntentRecognize`；推荐个数 5                                                            | 技能开关                      |
+| `enableRags`                                                                                                                                                      | `enableRags`；`enablePositiveRag=false`                                                                                                           | RAG 开关                    |
+| `enableLruTools`                                                                                                                                                  | `enableLruTools`                                                                                                                                 | LRU 开关                    |
+| `lruToolMaxSize`                                                                                                                                                  | `maxLruToolsCount` = `lruToolMaxSize`（默认 20）+ 固定工具数                                                                                              | 固定工具名额补偿                  |
+| `enableToolRecommendByIntentRecognize`                                                                                                                            | `enableLruToolRecommend`（基座 embedding 语义推荐）                                                                                                      | 工具推荐开关                    |
+| `enableEchoRequestPayload`                                                                                                                                        | `enableEchoRequestPayload`                                                                                                                       | 请求载荷回显                    |
+| `enableMergedSystemMsg`                                                                                                                                           | `enableMergeTopSystemMessage`                                                                                                                    | 合并置顶 system               |
+| `enableRecycleToolMessage` + `recycleToolMessageLastKeepCount/MinLength`                                                                                          | `enableRecycleToolMessage`；保留条数/最小长度（非正数回退 10/512）                                                                                               | 回收工具结果                    |
+| `enableRecycleToolArgument` + `recycleToolArgumentLastKeepCount/MinLength`                                                                                        | `enableRecycleToolArgument`；保留条数/最小长度（非正数回退 10/512）                                                                                              | 回收工具参数                    |
+| `enableFullAccess`                                                                                                                                                | 基座 `FullAccessHitlToolCallApprovalStrategy`（全部免审批）                                                                                               | 全量放行                      |
+| `autoApprovalToolTags`                                                                                                                                            | `AgentApprovalStrategy`（自动审批标签集）                                                                                                                 | 前端自动审批标签                  |
+| `action`                                                                                                                                                          | `action == "summary-history"` 仅控制忽略插话与拒绝 `/interject`                                                                                            | 不映射基座 summary action      |
+| `completion.model` / `meta.baseUrl` / `meta.apiKey`                                                                                                               | 会话级 `DelegatingHitlRuntimeContext.withModel(AgentModelFactory.create(req))`                                                                      | 每请求构建模型、会话级隔离             |
+| `webjsToolResults`                                                                                                                                                | `session.toolPreCalledResultList`（`HitlToolPreCalledResult{id, content}`）                                                                        | 预执行结果                     |
+| `recycleMap`                                                                                                                                                      | `session.recycleMap`                                                                                                                             | 回收映射同步                    |
+| `lruToolNames`                                                                                                                                                    | `session.lruToolNames`（固定工具名前置并去重）                                                                                                               | 同步暴露工具                    |
+| `toolApprovalList`                                                                                                                                                | `agent.resolveApproval(session, approvals)`（`AiToolCallApprovalDto{id,name,reject,rejectReason} → HitlToolCallApproval{id,reject,rejectReason}`） | 审批回填                      |
+| `sessionRecordsMap` / `memoryBucket` / `truthContent` / `enableTruth` / `enableMemories` / `enableLoopEngineering` / `enableAgentsMarkdown` / `enableVisionImage` | 请求级扩展状态 + 提示注入 + 工具上下文                                                                                                                           | 见第 5 节与 feature.md 第二节    |
 
-ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余配置默认沿用基座 `HitlAgentContext`
+ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余配置使用基座 `HitlAgentContext` 默认值
 （`enableParallelToolCalls=true`、`enableAlignToolCallResultOrder=true`、`enablePositiveRag=false`、`enableTruncateHistory=true`、
 `enableStructureResult=false`、`maxInferCount=300`、`maxToolCallCount=300`、推荐个数 5 等）；模型、工具包装器、RAG、技能通过会话运行期上下文注入。
 
@@ -427,17 +450,17 @@ ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余�
     - `summary-history` 时 `req.summaryNeedContinue = !!options.needContinue`（前端后续追加 `continue` 消息使用，后端不依赖）；
     - 每次 `/stream` 携带全量 `completion.messages`。
 4. **流式事件处理**：
-    - `assistant` delta 累积 + `assistant_done` 定稿当前轮助手消息（写入 `tool_calls`、usage），随后创建新的助手占位；
+    - `assistant` delta 累积 + `assistant_done` 定稿当前轮助手消息（写入 `toolCallRequestList`、usage），随后创建新的助手占位；
     - `request_tool`：插入工具调用请求展示（按 id 去重）；
     - `action_approval_required`：根据 `approvals` 构建 `form.toolApprovalList` 并弹审批弹窗；
     - `action_run_status`：可选状态更新；
     - `[DONE]`：仅收尾，不自动续跑（后端在同一请求内完成多轮工具循环，仅审批暂停会结束流）。
-    - 审批确认后以请求携带 `toolApprovalList` 与全量消息（末尾 `assistant(tool_calls)`）发起新的 `/stream`。
+    - 审批确认后以请求携带 `toolApprovalList` 与全量消息（末尾 `assistant(toolCallRequestList)`）发起新的 `/stream`。
 5. **运行中插话**：运行中分支 `POST ./interject`（加密信封，携带 `sessionId` 与插话消息）；收到 `echo_interject` 后清理
    待回显项；后端返回非运行态时回退为普通发送队列；请求中的 `interject` 字段仍受支持。
 6. **webjs 表单工具**：请求前拦截最后一条 assistant 的 webjs 工具调用 → 弹表单 → 写入 `webjsToolResults` 再发请求。
 7. **总结**：`summarySessionHistory` / `requestAutoSummary` / `continueAfterSummaryHistory` 保持可用；
-   `action === 'summary-history'` 时归档旧消息并保留摘要，`needContinue` 时追加 `continue` 用户消息发起下一轮。
+   `action === 'summary-history'` 时归档已有消息并保留摘要，`needContinue` 时追加 `continue` 用户消息发起下一轮。
 8. **TTS / 工具标签 / 模型列表 / 上传下载 / 异步任务**：路径均为 `./...`，由 `AgentOpsController` 与
    `AgentTtsOpsController` 提供。
 
@@ -447,11 +470,11 @@ ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余�
 
 - 编译：`mvn -o -q -pl i2f-springboot/i2f-springboot-ops-starter -am compile -DskipTests`（JDK8）。
 - 核心逻辑单元测试：
-    - 消息双向转换（user/assistant/tool/system/附件/图片压缩）；
-    - chunk → OpenAI delta 转换（text/thinking/tool_calls/usage）；
-    - 工具定义 → `OpenAiToolDefinitionDto`；
-    - 事件映射表覆盖（每个事件类型）；
-    - sessionId 校验、审批策略、ActiveRun 注册/注销/重复注册拒绝。
+    - 消息双向转换（user/assistant/tool/system/附件/图片压缩，`AiMessageVo` ↔ `HitlMessage`）；
+    - `AssistantMessageChunk` 透传与 `assistant_done` 定稿（text/thinking/toolCallRequestList/usage）；
+    - 工具定义 → `AiToolDefinitionDto`；审批项 → `AiToolCallApprovalDto`；
+    - 事件映射表覆盖（每个事件类型，含提示词载体队列消费）；
+    - sessionId 校验、审批策略、ActiveRun 注册/注销/重复注册拒绝/取消。
 - 人工/集成验收项（见 `todo.md` 验收清单）：加密开关、模型列表、工具标签、临时文件上传/下载/预览、普通对话流式、
   工具调用自动执行/审批暂停/拒绝回传、多轮工具循环展示顺序、LRU/回收映射/载荷回显、插话、总结、异步任务、webjs 表单、
   TTS、取消/断连后状态、多会话并发隔离。
@@ -467,7 +490,7 @@ ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`；其余�
 - **工具对 `ToolCallContextHolder` 的隐性依赖**：驱动前注入、finally 清理，避免线程复用污染或 NPE。
 - **多轮流式的前端复杂度**：明确「轮次定稿（`assistant_done`）/新建占位」时序，避免重复或丢失消息；`[DONE]` 仅作收尾。
 - **临时 ActiveRun 并发安全**：注册/注销用 `ConcurrentHashMap` + 同一实例校验；`/interject` 仅运行中受理，
-  入队写入在 `session.mutex()` 锁内完成；`/stream` 同 sessionId 单飞拒绝。
+  运行态判定与入队在 `session.computeResult(...)`（会话互斥锁）内完成；`/stream` 同 sessionId 单飞拒绝。
 - **资源释放**：SSE `complete()/completeWithError()`；`restTemplate` 读取流与临时文件句柄 try-with-resources；
   驱动线程中断状态复位。
 - **安全**：所有输入（sessionId、fileUrl、摘要字段、baseUrl）做格式校验与 SSRF/路径穿越防护；不记录 apiKey / cert 等敏感信息；

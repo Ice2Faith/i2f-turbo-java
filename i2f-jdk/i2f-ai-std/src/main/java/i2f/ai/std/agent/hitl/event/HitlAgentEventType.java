@@ -7,7 +7,7 @@ package i2f.ai.std.agent.hitl.event;
  * <ul>
  *     <li>回显类：{@code echo_} 前缀</li>
  *     <li>控制类：{@code action_} 前缀</li>
- *     <li>事件值命名与 ops 协议兼容，但本模块不依赖 ops 任何类型</li>
+ *     <li>事件值为小写下划线命名（如 {@code echo_tool}、{@code action_run_status}），本模块不依赖外部协议类型</li>
  * </ul>
  *
  * @author Ice2Faith

@@ -10,35 +10,84 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 /**
+ * HitlAgent 会话消息载体
+ * <p>
+ * 以 {@code type} 区分消息形态：标准类型 user / assistant / system / tool 与扩展类型 summary，
+ * 对应负载字段直接持有基座 {@link AiMessage} 的具体实现，负责与 {@code AiMessage} 互转及深拷贝。
+ *
  * @author Ice2Faith
  * @date 2026/12/7 10:21
- * @desc
+ * @desc 会话消息载体（标准类型 + summary 扩展类型）
  */
 @Data
 @NoArgsConstructor
 public class HitlMessage implements BaseMutator<HitlMessage> {
+    /**
+     * 消息类型常量
+     */
     public static interface Type {
+        /**
+         * 用户消息
+         */
         String user = "user";
+        /**
+         * 助手消息
+         */
         String assistant = "assistant";
+        /**
+         * 系统消息
+         */
         String system = "system";
+        /**
+         * 工具结果消息
+         */
         String tool = "tool";
 
+        /**
+         * 标准消息类型集合（不含扩展类型）
+         */
         String[] stdTypes = {
                 user, assistant, system, tool
         };
         // 拓展类型
+        /**
+         * 会话总结轮扩展类型，负载为 {@code summary} 字段中的 {@link UserMessage}
+         */
         String summary = "summary";
     }
 
+    /**
+     * 消息类型，取值见 {@link Type}
+     */
     protected String type;
 
+    /**
+     * type=user 时的消息负载
+     */
     protected UserMessage user;
+    /**
+     * type=assistant 时的消息负载
+     */
     protected AssistantMessage assistant;
+    /**
+     * type=system 时的消息负载
+     */
     protected SystemMessage system;
+    /**
+     * type=tool 时的消息负载
+     */
     protected ToolMessage tool;
 
+    /**
+     * type=summary 时的消息负载
+     */
     protected UserMessage summary;
 
+    /**
+     * 转换为基座 {@link AiMessage}
+     *
+     * @return 对应类型的消息负载；type 为空或未识别时返回 null
+     */
     public AiMessage toAiMessage() {
         if (Type.user.equals(type)) {
             return user;
@@ -54,6 +103,13 @@ public class HitlMessage implements BaseMutator<HitlMessage> {
         return null;
     }
 
+    /**
+     * 由基座 {@link AiMessage} 构造消息载体
+     *
+     * @param msg 基座消息（user / assistant / system / tool 实现类）
+     * @return 对应类型的 {@link HitlMessage}
+     * @throws IllegalArgumentException msg 为 null 或不属于受支持的消息类型时抛出
+     */
     public static HitlMessage fromAiMessage(AiMessage msg) {
         if (msg instanceof UserMessage) {
             return new HitlMessage().toMutator()
@@ -79,6 +135,12 @@ public class HitlMessage implements BaseMutator<HitlMessage> {
         throw new IllegalArgumentException("un-support cast type: " + (msg == null ? null : msg.getClass()));
     }
 
+    /**
+     * 构造会话总结轮消息（type=summary，负载为固定提示词的 {@link UserMessage}）
+     *
+     * @param needContinue 是否要求模型在总结完成后立即停止生成（对应需要后续 continue 续跑的场景）
+     * @return 总结消息载体
+     */
     public static HitlMessage fromSummary(boolean needContinue) {
         String content = "Summarize all previous conversations, keep it brief, accurate, and to the point. " +
                 "Unfinished tasks, to-dos, task progress, session record types, interaction/tool/etc. preferences, and key user information or issues. " +

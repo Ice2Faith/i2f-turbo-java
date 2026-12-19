@@ -23,16 +23,44 @@ import java.util.concurrent.ExecutorService;
  */
 public class DelegatingHitlRuntimeContext implements HitlRuntimeContext {
 
+    /**
+     * 父上下文，未覆盖的依赖均委托给它
+     */
     protected final HitlRuntimeContext parent;
 
+    /**
+     * 覆盖的模型实例（非空时优先）
+     */
     protected AiModel model;
+    /**
+     * 覆盖的工具管理器（非空时优先）
+     */
     protected ToolManager toolManager;
+    /**
+     * 覆盖的 RAG 工作器（非空时优先）
+     */
     protected RagWorker ragWorker;
+    /**
+     * 覆盖的技能工具（非空时优先）
+     */
     protected SkillsTools skillsTools;
+    /**
+     * 覆盖的 JSON 序列化器（非空时优先）
+     */
     protected IJsonSerializer jsonSerializer;
+    /**
+     * 覆盖的工具并行执行线程池（非空时优先）
+     */
     protected ExecutorService toolPool;
+    /**
+     * 覆盖的 embedding 缓存（非空时优先）
+     */
     protected RagEmbeddingCache embeddingCache;
 
+    /**
+     * @param parent 父上下文，不能为 null
+     * @throws IllegalArgumentException parent 为 null 时抛出
+     */
     public DelegatingHitlRuntimeContext(HitlRuntimeContext parent) {
         if (parent == null) {
             throw new IllegalArgumentException("parent runtime context must not be null!");
@@ -40,40 +68,85 @@ public class DelegatingHitlRuntimeContext implements HitlRuntimeContext {
         this.parent = parent;
     }
 
+    /**
+     * @return 父上下文
+     */
     public HitlRuntimeContext getParent() {
         return parent;
     }
 
+    /**
+     * 覆盖模型实例；传入 null 表示恢复委托父上下文
+     *
+     * @param model 模型实例
+     * @return 当前委托上下文，便于链式调用
+     */
     public DelegatingHitlRuntimeContext withModel(AiModel model) {
         this.model = model;
         return this;
     }
 
+    /**
+     * 覆盖工具管理器；传入 null 表示恢复委托父上下文
+     *
+     * @param toolManager 工具管理器
+     * @return 当前委托上下文，便于链式调用
+     */
     public DelegatingHitlRuntimeContext withToolManager(ToolManager toolManager) {
         this.toolManager = toolManager;
         return this;
     }
 
+    /**
+     * 覆盖 RAG 工作器；传入 null 表示恢复委托父上下文
+     *
+     * @param ragWorker RAG 工作器
+     * @return 当前委托上下文，便于链式调用
+     */
     public DelegatingHitlRuntimeContext withRagWorker(RagWorker ragWorker) {
         this.ragWorker = ragWorker;
         return this;
     }
 
+    /**
+     * 覆盖技能工具；传入 null 表示恢复委托父上下文
+     *
+     * @param skillsTools 技能工具
+     * @return 当前委托上下文，便于链式调用
+     */
     public DelegatingHitlRuntimeContext withSkillsTools(SkillsTools skillsTools) {
         this.skillsTools = skillsTools;
         return this;
     }
 
+    /**
+     * 覆盖 JSON 序列化器；传入 null 表示恢复委托父上下文
+     *
+     * @param jsonSerializer JSON 序列化器
+     * @return 当前委托上下文，便于链式调用
+     */
     public DelegatingHitlRuntimeContext withJsonSerializer(IJsonSerializer jsonSerializer) {
         this.jsonSerializer = jsonSerializer;
         return this;
     }
 
+    /**
+     * 覆盖工具并行执行线程池；传入 null 表示恢复委托父上下文
+     *
+     * @param toolPool 工具线程池
+     * @return 当前委托上下文，便于链式调用
+     */
     public DelegatingHitlRuntimeContext withToolPool(ExecutorService toolPool) {
         this.toolPool = toolPool;
         return this;
     }
 
+    /**
+     * 覆盖 embedding 缓存；传入 null 表示恢复委托父上下文
+     *
+     * @param embeddingCache embedding 缓存
+     * @return 当前委托上下文，便于链式调用
+     */
     public DelegatingHitlRuntimeContext withEmbeddingCache(RagEmbeddingCache embeddingCache) {
         this.embeddingCache = embeddingCache;
         return this;

@@ -2,6 +2,7 @@ package i2f.springboot.ops.agent.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.file.AiFile;
@@ -14,6 +15,7 @@ import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.image.common.ImageCompressor;
+import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.data.AiOperateDto;
 import i2f.springboot.ops.agent.data.AiToolDefinitionDto;
@@ -41,7 +43,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Slf4j
 public class AgentMessageConverter {
 
+    /**
+     * 用户文本附件清单前缀
+     */
     protected static final String UPLOAD_FILES_PREFIX = "\n\n<upload_files>\n";
+    /**
+     * 用户文本附件清单后缀
+     */
     protected static final String UPLOAD_FILES_SUFFIX = "\n</upload_files>";
 
     /**
@@ -50,10 +58,27 @@ public class AgentMessageConverter {
     protected static final List<String> VISION_IMAGE_SUFFIXES =
             Arrays.asList(".png", ".jpg", ".jpeg", ".webp", ".bmp");
 
+    /**
+     * JSON 序列化器
+     */
     protected final ObjectMapper objectMapper;
+    /**
+     * 临时文件工具（读取图片附件与解析临时文件路径，可为 null）
+     */
     protected final TmpFileTools tmpFileTools;
+    /**
+     * openai 模块属性（视觉图片压缩阈值等配置，可为 null）
+     */
     protected final OpenAiOpsProperties properties;
 
+    /**
+     * 创建消息转换器
+     *
+     * @param objectMapper JSON 序列化器，不能为 null
+     * @param tmpFileTools 临时文件工具（可为 null）
+     * @param properties   openai 模块属性（可为 null）
+     * @throws IllegalArgumentException objectMapper 为 null 时抛出
+     */
     public AgentMessageConverter(ObjectMapper objectMapper,
                                  TmpFileTools tmpFileTools,
                                  OpenAiOpsProperties properties) {
@@ -75,6 +100,7 @@ public class AgentMessageConverter {
      * @param req            请求参数（视觉开关等）
      * @param hasAttachFiles 附件标记（存在附件时置 true）
      * @return 基座消息，非标准类型返回 null
+     * @throws Exception 附件读取、压缩或序列化失败时抛出
      */
     public HitlMessage toHitlMessage(AiMessageVo item,
                                      AiOperateDto req,
@@ -236,6 +262,9 @@ public class AgentMessageConverter {
         return ret;
     }
 
+    /**
+     * 提取文件名后缀（小写，含点号），无后缀时返回空串
+     */
     protected String resolveSuffix(String fileName) {
         if (fileName == null || fileName.isEmpty()) {
             return "";
@@ -312,6 +341,9 @@ public class AgentMessageConverter {
         return ret;
     }
 
+    /**
+     * 基座消息转为请求载荷回显用的 Map 结构
+     */
     protected Map<String, Object> toMessageMap(AiMessage msg) {
         Map<String, Object> ret = new LinkedHashMap<>();
         if (msg instanceof SystemMessage) {
@@ -377,6 +409,9 @@ public class AgentMessageConverter {
         return null;
     }
 
+    /**
+     * 工具调用请求转为回显用 Map 结构
+     */
     protected Map<String, Object> toToolCallMap(ToolCallRequest request) {
         Map<String, Object> call = new LinkedHashMap<>();
         call.put("id", request.getId());
@@ -399,6 +434,65 @@ public class AgentMessageConverter {
         AiMessageVo vo = new AiMessageVo();
         vo.setType(type);
         return vo;
+    }
+
+    /**
+     * 按事件类型构建系统提示类事件消息载体（type 与对应 SystemMessage 负载字段一并填充）
+     * <p>
+     * 支持：{@code echo_system_inject}、{@code echo_skill}、{@code echo_dynamic_tool}、
+     * {@code echo_truth_prompt}、{@code echo_truth_content}、{@code echo_truth_sync}、
+     * {@code echo_loop_engineering}。
+     */
+    public static AiMessageVo buildSystemEventVo(String eventType, SystemMessage system) {
+        AiMessageVo vo = new AiMessageVo();
+        vo.setType(eventType);
+        if (AgentEventTypes.ECHO_SYSTEM_INJECT.equals(eventType)) {
+            vo.setEcho_system_inject(system);
+        } else if (AgentEventTypes.ECHO_SKILL.equals(eventType) || HitlAgentEventType.ECHO_SKILL.equals(eventType)) {
+            vo.setEcho_skill(system);
+        } else if (AgentEventTypes.ECHO_DYNAMIC_TOOL.equals(eventType) || HitlAgentEventType.ECHO_DYNAMIC_TOOL.equals(eventType)) {
+            vo.setEcho_dynamic_tool(system);
+        } else if (AgentEventTypes.ECHO_TRUTH_CONTENT.equals(eventType)) {
+            vo.setEcho_truth_content(system);
+        } else if (AgentEventTypes.ECHO_LOOP_ENGINEERING.equals(eventType)) {
+            vo.setEcho_loop_engineering(system);
+        } else if (AgentEventTypes.ECHO_TRUTH_PROMPT.equals(eventType)) {
+            vo.setEcho_truth_prompt(system);
+        } else if (AgentEventTypes.ECHO_TRUTH_SYNC.equals(eventType)) {
+            vo.setEcho_truth_sync(system);
+        }
+        return vo;
+    }
+
+    /**
+     * 提取系统提示类事件消息载体中的 SystemMessage 负载
+     */
+    public static SystemMessage extractSystemEventMessage(AiMessageVo vo) {
+        if (vo == null) {
+            return null;
+        }
+        if (vo.getEcho_truth_prompt() != null) {
+            return vo.getEcho_truth_prompt();
+        }
+        if (vo.getEcho_loop_engineering() != null) {
+            return vo.getEcho_loop_engineering();
+        }
+        if (vo.getEcho_truth_content() != null) {
+            return vo.getEcho_truth_content();
+        }
+        if (vo.getEcho_system_inject() != null) {
+            return vo.getEcho_system_inject();
+        }
+        if (vo.getEcho_skill() != null) {
+            return vo.getEcho_skill();
+        }
+        if (vo.getEcho_dynamic_tool() != null) {
+            return vo.getEcho_dynamic_tool();
+        }
+        if (vo.getEcho_truth_sync() != null) {
+            return vo.getEcho_truth_sync();
+        }
+        return null;
     }
 
     /**

@@ -31,11 +31,22 @@ import java.util.concurrent.ExecutorService;
 @Data
 @NoArgsConstructor
 public class ContextHitlRuntimeContext implements HitlRuntimeContext {
+    /**
+     * 依赖容器，默认空容器（未注册任何 Bean）
+     */
     protected IContext context = new ListableNamingContext();
+    /**
+     * 工具并行执行线程池，默认进程级共享 {@link HitlAgent#SHARED_TOOL_POOL}
+     */
     protected ExecutorService toolPool = HitlAgent.SHARED_TOOL_POOL;
-    // 容器中未注册 IJsonSerializer 时使用的回退序列化器
+    /**
+     * 容器中未注册 IJsonSerializer 时使用的回退序列化器
+     */
     private final IJsonSerializer fallbackJsonSerializer = new Json2Serializer();
 
+    /**
+     * @param context 依赖容器，不能为 null
+     */
     public ContextHitlRuntimeContext(IContext context) {
         this.context = context;
     }

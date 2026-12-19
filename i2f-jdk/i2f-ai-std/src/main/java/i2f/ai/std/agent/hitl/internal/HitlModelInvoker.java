@@ -30,6 +30,9 @@ public class HitlModelInvoker {
 
     protected final HitlAgent agent;
 
+    /**
+     * @param agent 所属 Agent，用于按会话解析运行期上下文中的模型
+     */
     public HitlModelInvoker(HitlAgent agent) {
         this.agent = agent;
     }
@@ -40,6 +43,7 @@ public class HitlModelInvoker {
      * @param session  会话数据面，用于发射打字机增量事件
      * @param modelReq 模型请求
      * @return 完整助手消息；流式模式下由全部分片合并得到
+     * @throws IllegalStateException 会话生效的运行期上下文中未配置模型（model 为 null）时抛出
      */
     public AssistantMessage invoke(HitlAgentSession session, AiRequest modelReq) {
         AiModel model = agent.resolveRuntime(session).model();

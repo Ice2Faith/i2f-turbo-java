@@ -29,18 +29,31 @@ public class AgentActiveRunRegistry {
     private AgentActiveRunRegistry() {
     }
 
-    public static boolean isValidSessionId(String sessionId) {
-        if (sessionId == null || sessionId.isEmpty()) {
-            return false;
-        }
-        return SESSION_ID_REGEX.matcher(sessionId).matches();
-    }
-
+    /**
+     * 校验并返回 sessionId
+     *
+     * @param sessionId 待校验的会话标识
+     * @return 原样返回的 sessionId
+     * @throws IllegalArgumentException sessionId 不符合白名单时抛出
+     */
     public static String requireValidSessionId(String sessionId) {
         if (!isValidSessionId(sessionId)) {
             throw new IllegalArgumentException("invalid sessionId!");
         }
         return sessionId;
+    }
+
+    /**
+     * 校验 sessionId 是否符合白名单格式
+     *
+     * @param sessionId 待校验的会话标识
+     * @return true 表示格式合法
+     */
+    public static boolean isValidSessionId(String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) {
+            return false;
+        }
+        return SESSION_ID_REGEX.matcher(sessionId).matches();
     }
 
     /**
@@ -91,6 +104,9 @@ public class AgentActiveRunRegistry {
         return run.cancel();
     }
 
+    /**
+     * 获取当前正在驱动的请求数量
+     */
     public static int size() {
         return RUNS.size();
     }

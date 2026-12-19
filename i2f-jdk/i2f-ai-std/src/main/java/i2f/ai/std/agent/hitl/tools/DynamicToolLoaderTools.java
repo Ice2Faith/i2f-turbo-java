@@ -19,12 +19,20 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
+ * HitlAgent 动态工具加载内置工具
+ * <p>
+ * 面向模型提供工具供应商枚举、供应商工具列举、正则搜索与按名加载能力：
+ * 加载的工具列表写入工具调用上下文 {@link #CONTEXT_KEY_LOADED_TOOLS}，由驱动在工具执行后收集进 LRU 工具集合。
+ *
  * @author Ice2Faith
  * @date 2026/7/5 17:27
- * @desc
+ * @desc 动态工具查找与加载内置工具
  */
 @McpServerExpose(false)
 public class DynamicToolLoaderTools {
+    /**
+     * 本类暴露的 {@link Tool} 方法名集合
+     */
     private static final Set<String> exposeTools;
 
     static {
@@ -45,15 +53,33 @@ public class DynamicToolLoaderTools {
         exposeTools = Collections.unmodifiableSet(names);
     }
 
+    /**
+     * 获取本类暴露的工具名集合副本
+     */
     public static Set<String> toolNames() {
         return new HashSet<>(exposeTools);
     }
 
+    /**
+     * 工具名：列出所有工具供应商
+     */
     public static final String NAME_LIST_PROVIDER = "tools_provider_list";
+    /**
+     * 工具名：列出指定供应商的工具
+     */
     public static final String NAME_LIST_TOOLS = "list_tools_from_providers";
+    /**
+     * 工具名：按正则在全部供应商工具中搜索
+     */
     public static final String NAME_SEARCH_TOOLS = "search_tools";
+    /**
+     * 工具名：按工具名加载工具
+     */
     public static final String NAME_LOAD_TOOLS = "load_tools_by_names";
 
+    /**
+     * 面向模型的动态工具使用说明系统提示词
+     */
     public static final String SYSTEM_PROMPT = "# 动态工具查找与加载\n" +
             "\n" +
             "- 系统集成多个工具供应商\n" +
@@ -70,28 +96,51 @@ public class DynamicToolLoaderTools {
             "\t- 【重要】只能加载来自 `" + NAME_LIST_TOOLS + "` 或 `" + NAME_SEARCH_TOOLS + "` 中能够提供的工具\n" +
             "- 工具数量有限制，使用LRU策略自动卸载最久未使用的工具\n" +
             "- 因此，需要动态加载工具";
-    ;
 
+    /**
+     * 底层工具管理器（提供工具清单与加载）
+     */
     private ToolManager toolManager;
 
+    /**
+     * @param toolManager 底层工具管理器
+     */
     public DynamicToolLoaderTools(ToolManager toolManager) {
         this.toolManager = toolManager;
     }
 
+    /**
+     * 工具调用上下文中已加载工具列表的键
+     */
     public static final String CONTEXT_KEY_LOADED_TOOLS = McpToolProvider.class.getName() + ".loaded_tools";
 
+    /**
+     * 获取当前工具调用上下文中已加载的工具列表（未初始化时创建空列表）
+     */
     public static List<ToolDefinition> getLoadedTools() {
         return ToolCallContextHolder.getOr(CONTEXT_KEY_LOADED_TOOLS, ArrayList::new);
     }
 
+    /**
+     * 设置当前工具调用上下文中已加载的工具列表
+     */
     public static void setLoadedTools(List<ToolDefinition> list) {
         ToolCallContextHolder.put(CONTEXT_KEY_LOADED_TOOLS, list);
     }
 
+    /**
+     * 工具名与描述的展示条目
+     */
     @Data
     @NoArgsConstructor
     public static class NameDescriptionItem {
+        /**
+         * 名称（供应商名或工具名）
+         */
         protected String name;
+        /**
+         * 描述
+         */
         protected String description;
     }
 

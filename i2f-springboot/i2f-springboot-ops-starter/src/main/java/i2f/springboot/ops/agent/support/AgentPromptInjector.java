@@ -4,15 +4,21 @@ import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.HitlPromptInjector;
 import i2f.ai.std.agent.hitl.internal.HitlContextInjector;
+import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.prompts.AgentsPrompt;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
+import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.openai.tool.impl.LoopEngineeringTools;
 import i2f.springboot.ops.openai.tool.impl.SessionRecordTools;
 import i2f.springboot.ops.openai.tool.impl.TruthStoreTools;
 
 import java.security.SecureRandom;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * 请求级系统提示词注入器（基座 {@link HitlPromptInjector} 实现）
@@ -21,7 +27,7 @@ import java.util.*;
  * 由基座 {@code HitlContextInjector#injectPrompt} 在每轮推理构建模型请求时回调，
  * 注入内容仅写入本轮模型请求、不写入 Session 历史。
  * <p>
- * 提示词最终在模型请求头部的顺序（与旧适配层种子消息头部顺序保持一致）：
+ * 提示词在模型请求头部的顺序：
  * <ol>
  *     <li>TruthStore 使用说明（needInject）→ {@code echo_truth_prompt}</li>
  *     <li>LoopEngineering 指南（needInject）→ {@code echo_loop_engineering}</li>
@@ -29,8 +35,8 @@ import java.util.*;
  *     <li>Truth 关键事实内容（不受 needInject 控制，补 {@code # 关键事实} 前缀）→ {@code echo_truth_content}</li>
  *     <li>SessionRecord 指南（不受 needInject 控制）→ {@code echo_system_inject}</li>
  * </ol>
- * 基座统一发射 {@code echo_system_inject} 事件，本类在 session.extensions 中记录
- * “提示词内容 -> 前端细分事件类型” 映射，由 {@link AgentEventBridge} 还原对应的细分事件；
+ * 基座统一发射 {@code echo_system_inject} 事件，本类在 session.extensions 中按基座的发射顺序
+ * 预构建 {@link AiMessageVo} 载体队列，由 {@link AgentEventBridge} 直接消费并回显对应的细分事件；
  * 技能推荐/技能清单/动态工具提示由基座 {@code HitlContextInjector} 在推理轮次内承担。
  *
  * @author Ice2Faith
@@ -50,9 +56,9 @@ public class AgentPromptInjector implements HitlPromptInjector {
     public static final double NEED_INJECT_RANDOM_THRESHOLD = 0.3;
 
     /**
-     * session.extensions 扩展键：注入提示词内容 -> 前端细分事件类型映射
+     * session.extensions 扩展键：按基座发射顺序预构建的提示词消息载体队列（{@code Queue<AiMessageVo>}）
      */
-    public static final String SESSION_EXT_PROMPT_EVENT_TYPES = "agent.promptEventTypes";
+    public static final String SESSION_EXT_PROMPT_MESSAGES = "agent.promptMessages";
 
     protected final SecureRandom random;
 
@@ -67,22 +73,43 @@ public class AgentPromptInjector implements HitlPromptInjector {
     protected final boolean needInject;
 
     /**
-     * 本次请求的提示词列表懒缓存（条件只依赖请求参数，运行期内不变）
+     * 本次请求的提示词载体列表懒缓存（条件只依赖请求参数，运行期内不变）
      */
-    protected volatile List<PromptItem> cachedPrompts;
+    protected volatile List<AiMessageVo> cachedPrompts;
 
+    /**
+     * 创建不带请求参数的注入器（不执行任何注入，仅作为请求级注入器的随机源模板）
+     */
     public AgentPromptInjector() {
         this(new SecureRandom(), null, false);
     }
 
+    /**
+     * 使用自定义随机源创建不带请求参数的注入器
+     *
+     * @param random 随机源（为 null 时使用新 {@link SecureRandom}）
+     */
     public AgentPromptInjector(SecureRandom random) {
         this(random, null, false);
     }
 
+    /**
+     * 创建请求级注入器（使用新随机源）
+     *
+     * @param req        本次请求参数（为 null 时不注入）
+     * @param needInject 是否需要注入引导类提示词
+     */
     public AgentPromptInjector(AgentOperateDto req, boolean needInject) {
         this(new SecureRandom(), req, needInject);
     }
 
+    /**
+     * 创建请求级注入器
+     *
+     * @param random     随机源（为 null 时使用新 {@link SecureRandom}）
+     * @param req        本次请求参数（为 null 时不注入）
+     * @param needInject 是否需要注入引导类提示词
+     */
     public AgentPromptInjector(SecureRandom random, AgentOperateDto req, boolean needInject) {
         this.random = random == null ? new SecureRandom() : random;
         this.req = req;
@@ -107,18 +134,22 @@ public class AgentPromptInjector implements HitlPromptInjector {
         if (session == null || req == null) {
             return Collections.emptyList();
         }
-        List<PromptItem> items = requirePrompts();
+        List<AiMessageVo> items = requirePrompts();
         if (items.isEmpty()) {
             return Collections.emptyList();
         }
         List<String> prompts = new ArrayList<>(items.size());
-        Map<String, String> eventTypeMap = new LinkedHashMap<>();
-        for (PromptItem item : items) {
-            prompts.add(item.content);
-            eventTypeMap.put(item.content, item.eventType);
+        for (AiMessageVo item : items) {
+            SystemMessage system = AgentMessageConverter.extractSystemEventMessage(item);
+            prompts.add(system == null ? null : system.getText());
         }
-        // 记录内容到前端细分事件的映射，供事件桥接器将基座 echo_system_inject 还原为前端协议细分事件
-        session.extension(SESSION_EXT_PROMPT_EVENT_TYPES, eventTypeMap);
+        // 基座 HitlContextInjector 按逆序（从后往前）发射注入提示词，这里按相同的发射顺序构建 AiMessageVo 队列
+        Queue<AiMessageVo> messageQueue = new ConcurrentLinkedQueue<>();
+        for (int i = items.size() - 1; i >= 0; i--) {
+            messageQueue.add(items.get(i));
+        }
+        // 记录预构建的提示词消息载体，供事件桥接器直接发送对应的前端细分事件
+        session.extension(SESSION_EXT_PROMPT_MESSAGES, messageQueue);
         return prompts;
     }
 
@@ -145,10 +176,10 @@ public class AgentPromptInjector implements HitlPromptInjector {
     }
 
     /**
-     * 获取本次请求的提示词列表（懒缓存：条件只依赖请求参数，运行期内不变）
+     * 获取本次请求的提示词载体列表（懒缓存：条件只依赖请求参数，运行期内不变）
      */
-    protected List<PromptItem> requirePrompts() {
-        List<PromptItem> ret = this.cachedPrompts;
+    protected List<AiMessageVo> requirePrompts() {
+        List<AiMessageVo> ret = this.cachedPrompts;
         if (ret == null) {
             synchronized (this) {
                 ret = this.cachedPrompts;
@@ -162,10 +193,10 @@ public class AgentPromptInjector implements HitlPromptInjector {
     }
 
     /**
-     * 按模型请求头部的最终顺序构建提示词列表
+     * 按模型请求头部的最终顺序构建提示词载体列表
      */
-    protected List<PromptItem> buildPrompts() {
-        List<PromptItem> ret = new ArrayList<>();
+    protected List<AiMessageVo> buildPrompts() {
+        List<AiMessageVo> ret = new ArrayList<>();
 
         // 1. 事实系统使用说明（needInject）
         if (req.isEnableTruth() && needInject) {
@@ -208,23 +239,10 @@ public class AgentPromptInjector implements HitlPromptInjector {
         return ret;
     }
 
-    protected void addPrompt(List<PromptItem> list, String content, String eventType) {
-        if (content == null || content.isEmpty()) {
+    protected void addPrompt(List<AiMessageVo> list, String content, String eventType) {
+        if (content == null || content.trim().isEmpty()) {
             return;
         }
-        list.add(new PromptItem(content, eventType));
-    }
-
-    /**
-     * 单条提示词及其对应的前端细分事件类型
-     */
-    protected static class PromptItem {
-        protected final String content;
-        protected final String eventType;
-
-        protected PromptItem(String content, String eventType) {
-            this.content = content;
-            this.eventType = eventType;
-        }
+        list.add(AgentMessageConverter.buildSystemEventVo(eventType, new SystemMessage(content)));
     }
 }

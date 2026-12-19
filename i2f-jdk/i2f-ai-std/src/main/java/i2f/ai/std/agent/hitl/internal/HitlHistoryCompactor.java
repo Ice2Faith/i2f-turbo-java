@@ -118,9 +118,13 @@ public class HitlHistoryCompactor {
     }
 
     /**
-     * 归档被丢弃的历史消息：将旧列表中未保留在新列表中的消息（按对象身份判定）深拷贝追加到 session.historyList，
+     * 归档被丢弃的历史消息：将原列表中未保留在新列表中的消息（按对象身份判定）深拷贝追加到 session.historyList，
      * 保证 historyList + messageList 组成完整会话历史，且后续仍保留在 messageList 中的消息不会重复归档；
      * 控制面 enableKeepHistoryList=false 时不归档
+     *
+     * @param session    会话
+     * @param beforeList 归档前的消息列表
+     * @param afterList  归档后的消息列表（其中的消息不归档）
      */
     protected void archiveDiscardedHistory(HitlAgentSession session,
                                            List<HitlMessage> beforeList,

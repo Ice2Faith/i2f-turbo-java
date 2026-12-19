@@ -89,9 +89,7 @@ import i2f.ai.std.agent.hitl.runtime.impl.ContextHitlRuntimeContext;
 
 // 需要把模型/工具等按类型注册进 context
 HitlAgent agent = new HitlAgent();
-agent.
-
-        setRuntimeContext(new ContextHitlRuntimeContext(context));
+agent.setRuntimeContext(new ContextHitlRuntimeContext(context));
 ```
 
 如需引用回收（`ref://`）或动态工具加载能力，还需把内置工具注册进 `ToolManager`（基座不会自动装载）：
@@ -238,18 +236,10 @@ if (HitlAgentSession.RunStatus.finish.equals(session.getRunStatus())) {
 import i2f.ai.std.model.message.impl.UserMessage;
 
 // 线程 A：长任务驱动（可能阻塞较久）
-new Thread(() ->agent.
-
-append(session, new HitlRequest().
-
-user("帮我分析这个目录"))).
-
-start();
+new Thread(() -> agent.append(session, new HitlRequest().user("帮我分析这个目录"))).start();
 
 // 线程 B：运行中插话，只入队，由线程 A 的驱动者在安全边界消费
-agent.
-
-appendMessage(session, HitlMessage.fromAiMessage(new UserMessage("顺便统计一下文件数量")));
+agent.appendMessage(session, HitlMessage.fromAiMessage(new UserMessage("顺便统计一下文件数量")));
 ```
 
 注意：
@@ -385,40 +375,20 @@ agent.append(session, new HitlRequest().user("继续处理长任务，总结后�
 
 ```java
 HitlAgentContext ctx = new HitlAgentContext();
-ctx.
-
-setEnableStructureResult(true);
-ctx.
-
-setStructureResultType(DateVo .class);
-ctx.
-
-setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
+ctx.setEnableStructureResult(true);
+ctx.setStructureResultType(DateVo.class);
+ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
 
 HitlAgentSession session = agent.createSession(new HitlRequest().system("你是一个简洁的助手。"), ctx);
-agent.
-
-append(session, new HitlRequest().
-
-user("现在几点了？"));
+agent.append(session, new HitlRequest().user("现在几点了？"));
 
 // 若过程中有工具审批暂停，循环放行
-        while(HitlAgentSession.RunStatus.approval.
-
-equals(session.getRunStatus())){
-        agent.
-
-resolveApproval(session, null);
+while (HitlAgentSession.RunStatus.approval.equals(session.getRunStatus())) {
+    agent.resolveApproval(session, null);
 }
 
 HitlStructureResult result = session.structureResult();
-System.out.
-
-println(agent.resolveRuntime(session).
-
-jsonSerializer().
-
-serialize(result));
+System.out.println(agent.resolveRuntime(session).jsonSerializer().serialize(result));
 // 形如 {"data":{"year":2026,"month":12,"day":14,"hour":22,"min":4,"sec":19},"success":true,"message":null}
 ```
 
@@ -504,28 +474,18 @@ HitlAgentSession autoSession2 = agent.completeAutoContinue(
 ## 10. 事件监听与状态判断
 
 ```java
-session.onEvent(event ->{
-String type = event.getType();
-    if(HitlAgentEventType.ECHO_ERROR.
-
-equals(type)){
+session.onEvent(event -> {
+    String type = event.getType();
+    if (HitlAgentEventType.ECHO_ERROR.equals(type)) {
         // 驱动/推理异常，data 为异常类 + 消息
-        System.err.
-
-println(event.getData());
-        }else if(HitlAgentEventType.ACTION_RUN_STATUS.
-
-equals(type)){
+        System.err.println(event.getData());
+    } else if (HitlAgentEventType.ACTION_RUN_STATUS.equals(type)) {
         // runStatus 变更，data 为新状态值
-        System.out.
-
-println("status => "+event.getData());
-        }else if(HitlAgentEventType.ACTION_APPROVAL_REQUIRED.
-
-equals(type)){
+        System.out.println("status => " + event.getData());
+    } else if (HitlAgentEventType.ACTION_APPROVAL_REQUIRED.equals(type)) {
         // data 为 Map：toolCalls=List<ToolCallRequest>，approvals=List<HitlToolCallApproval>
-        }
-        });
+    }
+});
 ```
 
 常用状态判断：

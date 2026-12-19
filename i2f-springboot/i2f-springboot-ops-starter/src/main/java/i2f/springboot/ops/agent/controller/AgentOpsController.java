@@ -87,29 +87,55 @@ public class AgentOpsController implements IOpsProvider {
             ".doc", ".dot", ".dotx", ".dotm", ".rtf",
             ".wps", ".wpt", ".odt", ".ott", ".fodt", ".epub"
     );
+    /**
+     * 需要转换为 pdf/html 再内联预览的表格后缀
+     */
     protected static final List<String> OFFICE_XLS_SUFFIXES = Arrays.asList(
             ".xls", ".xlsm", ".xlt", ".xltm", ".tsv",
             ".ods", ".ots", ".et", ".ett"
     );
+    /**
+     * 需要转换为 pdf/html 再内联预览的演示文稿后缀
+     */
     protected static final List<String> OFFICE_PPT_SUFFIXES = Arrays.asList(
             ".ppt", ".pps", ".dps", ".odp", ".otp", ".ppsx"
     );
 
+    /**
+     * ops 安全传输器（加解密请求/响应）
+     */
     @Autowired
     protected OpsSecureTransfer transfer;
 
+    /**
+     * Spring 工具管理器（可选）
+     */
     @Autowired(required = false)
     protected ToolManager toolManager;
 
+    /**
+     * 临时文件工具（可选，未启用临时文件功能时相关端点报错）
+     */
     @Autowired(required = false)
     protected TmpFileTools tmpFileTools;
 
+    /**
+     * 异步任务派发器（查询异步任务状态）
+     */
     @Autowired
     protected AsyncTaskDispatcher asyncTaskDispatcher;
 
+    /**
+     * Agent 对话编排服务
+     */
     @Autowired
     protected AgentChatService chatService;
 
+    /**
+     * 提供 Ops 首页 Agent 菜单入口
+     *
+     * @return 首页菜单项列表
+     */
     @Override
     public List<OpsHomeMenuDto> getMenus() {
         return Collections.singletonList(new OpsHomeMenuDto()
@@ -121,6 +147,9 @@ public class AgentOpsController implements IOpsProvider {
         );
     }
 
+    /**
+     * 转发 Agent 页面入口
+     */
     @RequestMapping("/")
     public void index(HttpServletRequest request, HttpServletResponse response) throws Exception {
         request.getRequestDispatcher("./index.html").forward(request, response);
@@ -129,6 +158,9 @@ public class AgentOpsController implements IOpsProvider {
     // ///////////////////////////////////////////////
     // 模型列表
 
+    /**
+     * 解密请求后查询模型列表（GET {baseUrl}/models，Bearer apiKey）
+     */
     @PostMapping("/models")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> models(@RequestBody OpsSecureDto reqDto) throws Exception {
@@ -156,6 +188,9 @@ public class AgentOpsController implements IOpsProvider {
     // ///////////////////////////////////////////////
     // 临时文件
 
+    /**
+     * 上传临时文件：校验 SHA-256 摘要（请求字段名为 md5）后保存
+     */
     @PostMapping("/tmp-file/upload")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> uploadTmpFile(MultipartFile file, OpsSecureDto reqDto,
@@ -209,6 +244,9 @@ public class AgentOpsController implements IOpsProvider {
         return builder.toString();
     }
 
+    /**
+     * 解析上传文件名，原始文件名为空时使用默认下载文件名
+     */
     protected String resolveUploadFileName(MultipartFile file) {
         String name = file.getOriginalFilename();
         if (name == null || name.trim().isEmpty()) {
@@ -217,6 +255,9 @@ public class AgentOpsController implements IOpsProvider {
         return name;
     }
 
+    /**
+     * 下载临时文件，parsedText=true 时先解析为文本并在文件名后追加 .parsed.txt
+     */
     @PostMapping("/tmp-file/download")
     public void downloadTmpFile(@RequestBody OpsSecureDto reqDto,
                                 HttpServletRequest request,
@@ -243,6 +284,9 @@ public class AgentOpsController implements IOpsProvider {
         }
     }
 
+    /**
+     * 在线预览临时文件（inline），Office 文档先转换为 pdf/html 再输出
+     */
     @GetMapping("/tmp-file/inline")
     public void inlineTmpFile(@RequestParam("fileUrl") String fileUrl,
                               HttpServletRequest request,
@@ -267,6 +311,9 @@ public class AgentOpsController implements IOpsProvider {
         }
     }
 
+    /**
+     * 解析真实文件名：优先使用上传元数据中的原始文件名，否则回退文件实际名称或默认名
+     */
     protected String resolveRealFileName(TmpFileTools tools, String fileUrl, File file) {
         String realName = null;
         if (tools != null && fileUrl != null && !fileUrl.isEmpty()) {
@@ -284,6 +331,9 @@ public class AgentOpsController implements IOpsProvider {
         return realName;
     }
 
+    /**
+     * 判断文件后缀是否属于需要转换后再内联预览的 Office 文档
+     */
     protected boolean needOfficeConvert(String fileName) {
         if (fileName == null || fileName.isEmpty()) {
             return false;
@@ -298,6 +348,9 @@ public class AgentOpsController implements IOpsProvider {
                 || OFFICE_PPT_SUFFIXES.contains(suffix);
     }
 
+    /**
+     * 向响应写入 500 错误（写入失败时仅记录调试日志）
+     */
     protected void writeInternalServerError(HttpServletResponse response) {
         try {
             response.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
@@ -312,6 +365,9 @@ public class AgentOpsController implements IOpsProvider {
     // ///////////////////////////////////////////////
     // 工具标签与异步任务
 
+    /**
+     * 查询全部工具标签（TreeSet 去重排序）
+     */
     @PostMapping("/tool/tags")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> toolTags(@RequestBody OpsSecureDto reqDto) throws Exception {
@@ -339,6 +395,9 @@ public class AgentOpsController implements IOpsProvider {
         }
     }
 
+    /**
+     * 查询异步任务状态（逐项调用 AsyncTaskDispatcher.query）
+     */
     @PostMapping("/async/task/query")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> queryAsyncTask(@RequestBody OpsSecureDto reqDto) throws Exception {
@@ -368,6 +427,9 @@ public class AgentOpsController implements IOpsProvider {
     // ///////////////////////////////////////////////
     // 对话流、插话、取消
 
+    /**
+     * SSE 对话主入口：创建超时控制的 SseEmitter 并委托 AgentChatService 异步驱动
+     */
     @PostMapping("/stream")
     public SseEmitter stream(@RequestBody OpsSecureDto reqDto,
                              HttpServletRequest request) throws Exception {
@@ -376,6 +438,9 @@ public class AgentOpsController implements IOpsProvider {
         return emitter;
     }
 
+    /**
+     * 运行中插话：委托 AgentChatService 入待投递队列
+     */
     @PostMapping("/interject")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> interject(@RequestBody OpsSecureDto reqDto) throws Exception {
@@ -389,6 +454,9 @@ public class AgentOpsController implements IOpsProvider {
         }
     }
 
+    /**
+     * 取消运行中的对话请求
+     */
     @PostMapping("/cancel")
     @ResponseBody
     public OpsSecureReturn<OpsSecureDto> cancel(@RequestBody OpsSecureDto reqDto) throws Exception {
@@ -405,6 +473,9 @@ public class AgentOpsController implements IOpsProvider {
     // ///////////////////////////////////////////////
     // 通用工具
 
+    /**
+     * 规整基础地址：去除首尾空白与末尾斜杠
+     */
     public String extraStandardBaseUrl(String url) {
         if (url == null) {
             return null;
@@ -416,6 +487,11 @@ public class AgentOpsController implements IOpsProvider {
         return ret;
     }
 
+    /**
+     * 校验并返回 http(s) 地址
+     *
+     * @throws IllegalArgumentException 地址为空或不是 http(s) 开头时抛出
+     */
     protected String requireHttpUrl(String url, String fieldName) {
         if (url == null || url.trim().isEmpty()) {
             throw new IllegalArgumentException(fieldName + " must not be blank!");

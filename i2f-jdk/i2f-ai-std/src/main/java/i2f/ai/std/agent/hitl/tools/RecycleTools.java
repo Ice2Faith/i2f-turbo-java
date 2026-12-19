@@ -12,13 +12,22 @@ import java.lang.reflect.Method;
 import java.util.*;
 
 /**
+ * HitlAgent 引用回收内置工具
+ * <p>
+ * 将过长的历史工具结果或工具参数替换为 {@link #PROTOCOL}{@code xxx} 引用，原始内容存入会话回收映射
+ * （经 {@link #setRecycleMap(Map)} 写入工具调用上下文）；
+ * 模型通过 {@link #REF_CONTENT} 工具按引用读取原始内容。
+ *
  * @author Ice2Faith
  * @date 2026/7/17 9:32
- * @desc
+ * @desc 引用回收内置工具
  */
 @McpServerExpose(false)
 @Tools
 public class RecycleTools {
+    /**
+     * 本类暴露的 {@link Tool} 方法名集合
+     */
     private static final Set<String> exposeTools;
 
     static {
@@ -39,12 +48,26 @@ public class RecycleTools {
         exposeTools = Collections.unmodifiableSet(names);
     }
 
+    /**
+     * 获取本类暴露的工具名集合副本
+     */
     public static Set<String> toolNames() {
         return new HashSet<>(exposeTools);
     }
 
+    /**
+     * 引用协议前缀
+     */
     public static final String PROTOCOL = "ref://";
 
+    /**
+     * 递归回收参数中的超长文本：超过 {@code recycleMinLength} 且占位文本更短时替换为引用并写入回收映射
+     *
+     * @param arguments        待回收参数（CharSequence / Map / List / 数组会被递归处理）
+     * @param recycleMinLength 触发回收的最小内容长度
+     * @param recycleMap       回收映射（可为 null，为 null 时仍返回占位文本但不记录原文）
+     * @return 回收后的参数
+     */
     public static Object recycleArguments(Object arguments, int recycleMinLength, Map<String, String> recycleMap) {
         if (arguments == null) {
             return arguments;
@@ -89,16 +112,28 @@ public class RecycleTools {
         return arguments;
     }
 
+    /**
+     * 工具调用上下文中回收映射的键
+     */
     public static final String CONTEXT_KEY_RECYCLE_MAP = RecycleTools.class.getName() + ".recycle_map";
 
+    /**
+     * 获取当前工具调用上下文的回收映射（未初始化时创建空映射）
+     */
     public static Map<String, String> getRecycleMap() {
         return ToolCallContextHolder.getOr(CONTEXT_KEY_RECYCLE_MAP, HashMap::new);
     }
 
+    /**
+     * 设置当前工具调用上下文的回收映射
+     */
     public static void setRecycleMap(Map<String, String> map) {
         ToolCallContextHolder.put(CONTEXT_KEY_RECYCLE_MAP, map);
     }
 
+    /**
+     * 工具名：按引用读取原始内容
+     */
     public static final String REF_CONTENT = "ref_content";
 
     @Tool(

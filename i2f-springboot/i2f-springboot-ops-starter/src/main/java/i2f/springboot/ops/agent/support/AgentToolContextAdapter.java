@@ -26,7 +26,7 @@ import java.util.Map;
  * （{@code echo_truth_sync}、{@code echo_session_records_map}、
  * {@code echo_attach_files}、{@code echo_async_tasks}）。
  * <p>
- * 说明：{@code echo_recycle_map} 由基座历史回收阶段发射并经事件桥接转发，此处不再重复补发。
+ * 说明：{@code echo_recycle_map} 由基座历史回收阶段发射并经事件桥接转发，此处不重复补发。
  * <p>
  * 上下文在驱动线程调用 {@link #begin(AgentActiveRun)} 注入，基座在工具执行前通过
  * {@code ToolCallContextHolder.copyOf()} 采集全部键并传播到工具线程，因此工具键可在
@@ -49,9 +49,13 @@ public class AgentToolContextAdapter {
     public static final String TOOL_RETURNS_FILE_CONTENT = "here is tool returns files";
 
     /**
-     * 回显给前端的工具附件/异步任务系统提示文案
+     * 回显给前端的工具附件系统提示文案
      */
     public static final String TOOL_RESPONSE_FILES_PROMPT = "tool response files";
+
+    /**
+     * 回显给前端的异步任务系统提示文案
+     */
     public static final String TOOL_RESPONSE_ASYNC_TASKS_PROMPT = "tool response async tasks";
 
     private AgentToolContextAdapter() {
@@ -86,10 +90,11 @@ public class AgentToolContextAdapter {
     }
 
     /**
-     * 清理当前线程工具上下文
+     * 清理当前线程工具上下文与中断标记（线程池复用前必须清理，避免残留中断状态串扰后续任务）
      */
     public static void clear() {
         ToolCallContextHolder.clear();
+        Thread.interrupted();
     }
 
     /**

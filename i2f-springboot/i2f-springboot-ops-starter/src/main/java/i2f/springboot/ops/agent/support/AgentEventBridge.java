@@ -29,7 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@code OpsSecureReturn} 加密/明文信封事件，通过 {@link SseSecureWriter} 串行写出。
  * <p>
  * 说明：流式分片、usage、助手消息、工具消息等直接透传基座消息语义对象；
- * 基座不产生的事件（如 truth_sync、attach_files）由适配层在收尾阶段补发，避免重复。
+ * 基座不产生的事件（{@code echo_truth_sync}、{@code echo_attach_files}、{@code echo_async_tasks}、
+ * {@code echo_session_records_map}）由适配层在收尾阶段补发。
  *
  * @author Ice2Faith
  * @date 2026/12/16
@@ -52,6 +53,14 @@ public class AgentEventBridge {
      */
     private volatile boolean usageSentInCurrentRound = false;
 
+    /**
+     * 创建事件桥接器
+     *
+     * @param run       当前请求的运行上下文
+     * @param converter 消息转换器
+     * @param model     本次请求模型名称
+     * @throws IllegalArgumentException run 或 converter 为 null 时抛出
+     */
     public AgentEventBridge(AgentActiveRun run, AgentMessageConverter converter, String model) {
         if (run == null) {
             throw new IllegalArgumentException("run must not be null!");
@@ -148,35 +157,26 @@ public class AgentEventBridge {
 
     protected void handleSystemInject(String eventType, Object data, SseSecureWriter writer) {
         String text = extractSystemText(data);
-        // 基座 HitlPromptInjector 统一发射 echo_system_inject，按内容映射还原前端协议细分事件
+        // 基座 HitlPromptInjector 统一发射 echo_system_inject，优先消费预构建的 AiMessageVo 载体直接回显
         if (HitlAgentEventType.ECHO_SYSTEM_INJECT.equals(eventType)) {
-            String mappedType = resolvePromptEventType(text);
-            if (mappedType != null && !mappedType.isEmpty()) {
-                eventType = mappedType;
+            AiMessageVo prompted = pollPromptMessage(text);
+            if (prompted != null) {
+                writer.sendObject(prompted, prompted.getType());
+                return;
             }
         }
         SystemMessage system = new SystemMessage(text);
-        AiMessageVo vo = converter.buildMessageVo(eventType);
-        if (HitlAgentEventType.ECHO_SYSTEM_INJECT.equals(eventType)) {
-            vo.setEcho_system_inject(system);
-        } else if (HitlAgentEventType.ECHO_SKILL.equals(eventType)) {
-            vo.setEcho_skill(system);
-        } else if (HitlAgentEventType.ECHO_DYNAMIC_TOOL.equals(eventType)) {
-            vo.setEcho_dynamic_tool(system);
-        } else if (AgentEventTypes.ECHO_TRUTH_CONTENT.equals(eventType)) {
-            vo.setEcho_truth_content(system);
-        } else if (AgentEventTypes.ECHO_LOOP_ENGINEERING.equals(eventType)) {
-            vo.setEcho_loop_engineering(system);
-        } else if (AgentEventTypes.ECHO_TRUTH_PROMPT.equals(eventType)) {
-            vo.setEcho_truth_prompt(system);
-        }
+        AiMessageVo vo = AgentMessageConverter.buildSystemEventVo(eventType, system);
         writer.sendObject(vo, eventType);
     }
 
     /**
-     * 查找注入提示词对应的前端细分事件类型（由 {@link AgentPromptInjector} 写入 session.extensions）
+     * 取出下一条预构建的提示词消息载体（由 {@link AgentPromptInjector} 按基座发射顺序写入 session.extensions）
+     * <p>
+     * 仅当队首载体与当前回显文本一致时才消费，避免其他来源的 echo_system_inject（如主动 RAG/技能推荐）
+     * 误消费提示词载体。
      */
-    protected String resolvePromptEventType(String text) {
+    protected AiMessageVo pollPromptMessage(String text) {
         if (text == null) {
             return null;
         }
@@ -184,16 +184,23 @@ public class AgentEventBridge {
         if (session == null) {
             return null;
         }
-        Map<String, Object> extensions = session.getExtensions();
-        if (extensions == null) {
+        Object messages = session.getExtension(AgentPromptInjector.SESSION_EXT_PROMPT_MESSAGES);
+        if (!(messages instanceof Queue)) {
             return null;
         }
-        Object eventTypes = extensions.get(AgentPromptInjector.SESSION_EXT_PROMPT_EVENT_TYPES);
-        if (!(eventTypes instanceof Map)) {
+        Queue<?> queue = (Queue<?>) messages;
+        Object head = queue.peek();
+        if (!(head instanceof AiMessageVo)) {
             return null;
         }
-        Object eventType = ((Map<?, ?>) eventTypes).get(text);
-        return eventType == null ? null : String.valueOf(eventType);
+        AiMessageVo vo = (AiMessageVo) head;
+        SystemMessage system = AgentMessageConverter.extractSystemEventMessage(vo);
+        String queuedText = system == null ? null : system.getText();
+        if (!text.equals(queuedText)) {
+            return null;
+        }
+        queue.poll();
+        return vo;
     }
 
     protected String extractSystemText(Object data) {
@@ -320,7 +327,8 @@ public class AgentEventBridge {
 
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("type", AgentEventTypes.ASSISTANT_DONE);
-        payload.put("assistant", assistant);
+        // 使用 copy 脱敏 transient rawMessage，避免被 Jackson 序列化透传
+        payload.put("assistant", assistant.copy());
         payload.put("usage", usage);
         writer.sendObject(payload, AgentEventTypes.ASSISTANT_DONE);
     }
@@ -379,9 +387,9 @@ public class AgentEventBridge {
         } else if (msg.getSystem() != null) {
             vo.setSystem(new SystemMessage(msg.getSystem().getText()));
         } else if (msg.getAssistant() != null) {
-            vo.setAssistant(msg.getAssistant());
+            vo.setAssistant(msg.getAssistant().copy());
         } else if (msg.getTool() != null) {
-            vo.setTool(msg.getTool());
+            vo.setTool(msg.getTool().copy());
         }
         return vo;
     }
@@ -449,6 +457,6 @@ public class AgentEventBridge {
         if (assistant == null) {
             return;
         }
-        writer.sendObject(assistant, AgentEventTypes.ACTION_SUMMARY_DONE);
+        writer.sendObject(assistant.copy(), AgentEventTypes.ACTION_SUMMARY_DONE);
     }
 }

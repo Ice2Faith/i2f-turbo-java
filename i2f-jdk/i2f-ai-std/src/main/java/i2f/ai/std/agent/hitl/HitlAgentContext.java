@@ -68,7 +68,7 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     protected boolean enableLruTools = true;
     // LRU的工具个数，这个个数加上框架固定的个数（大概10个）就是总共暴露的工具个数
     protected int maxLruToolsCount = 20;
-    // 是否需要根据用户提供提供工具推荐能力，需要配置embedding支持
+    // 是否需要根据用户输入提供工具推荐能力，需要配置embedding支持
     protected boolean enableLruToolRecommend = true;
     // 语义相似度推荐的工具个数
     protected int lruToolRecommendCount = 5;
@@ -78,7 +78,7 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // 是否开启技能
     protected boolean enableSkills = true;
 
-    // 是否需要根据用户提供提供技能推荐能力，需要配置embedding支持
+    // 是否需要根据用户输入提供技能推荐能力，需要配置embedding支持
     protected boolean enableSkillRecommend = true;
     // 语义相似度推荐的技能个数
     protected int skillRecommendCount = 5;

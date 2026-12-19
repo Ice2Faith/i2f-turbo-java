@@ -27,10 +27,23 @@ public class AgentToolResultInterceptor implements HitlToolCallInterceptor {
      */
     protected final AgentActiveRun run;
 
+    /**
+     * 创建拦截器
+     *
+     * @param run 本次请求运行期上下文（为 null 时仅透传结果文本，不收集消息）
+     */
     public AgentToolResultInterceptor(AgentActiveRun run) {
         this.run = run;
     }
 
+    /**
+     * 委托 {@link ToolManagerContract#callTool} 执行工具并拦截特殊返回值
+     *
+     * @param request 工具调用请求
+     * @param manager 工具管理器
+     * @return 工具执行结果（特殊返回值替换为其 content 文本）
+     * @throws Throwable 工具执行或拦截过程中抛出的异常
+     */
     @Override
     public Object callTool(ToolBaseCallRequest request, ToolManagerContract manager) throws Throwable {
         Object ret = manager.callTool(request);
