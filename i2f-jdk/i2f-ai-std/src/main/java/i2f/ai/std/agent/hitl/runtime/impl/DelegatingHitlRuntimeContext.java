@@ -1,5 +1,7 @@
 package i2f.ai.std.agent.hitl.runtime.impl;
 
+import i2f.ai.std.agent.hitl.plugin.HitlAgentPlugin;
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
 import i2f.ai.std.model.AiModel;
@@ -56,6 +58,10 @@ public class DelegatingHitlRuntimeContext implements HitlRuntimeContext {
      * 覆盖的 embedding 缓存（非空时优先）
      */
     protected RagEmbeddingCache embeddingCache;
+    /**
+     * 追加的插件注册表（非空时与父插件合并，同名后者覆盖前者）
+     */
+    protected HitlPluginRegistry plugins;
 
     /**
      * @param parent 父上下文，不能为 null
@@ -185,5 +191,36 @@ public class DelegatingHitlRuntimeContext implements HitlRuntimeContext {
     @Override
     public RagEmbeddingCache embeddingCache() {
         return embeddingCache != null ? embeddingCache : parent.embeddingCache();
+    }
+
+    /**
+     * 覆盖插件注册表；传入 null 表示恢复委托父上下文
+     *
+     * @param plugins 插件注册表
+     * @return 当前委托上下文，便于链式调用
+     */
+    public DelegatingHitlRuntimeContext withPlugins(HitlPluginRegistry plugins) {
+        this.plugins = plugins;
+        return this;
+    }
+
+    /**
+     * 追加编程式插件；传入 null 或空表示恢复委托父上下文
+     *
+     * @param plugins 插件列表
+     * @return 当前委托上下文，便于链式调用
+     */
+    public DelegatingHitlRuntimeContext withPlugins(HitlAgentPlugin... plugins) {
+        this.plugins = HitlPluginRegistry.of(plugins);
+        return this;
+    }
+
+    @Override
+    public HitlPluginRegistry plugins() {
+        if (plugins == null) {
+            return parent.plugins();
+        }
+        // 父插件 + 子追加，同名后者覆盖前者
+        return HitlPluginRegistry.merge(parent.plugins(), plugins);
     }
 }

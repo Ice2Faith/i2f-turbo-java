@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * 请求级系统提示词注入器（基座 {@link HitlPromptInjector} 实现）
  * <p>
  * 通过 {@link HitlAgentSession#setPromptInjector(HitlPromptInjector)} 挂接到临时会话，
- * 由基座 {@code HitlContextInjector#injectPrompt} 在每轮推理构建模型请求时回调，
+ * 由基座 {@code PromptInjectorPluginAdapter} 适配为提示词插件后，在每轮推理构建模型请求时回调，
  * 注入内容仅写入本轮模型请求、不写入 Session 历史。
  * <p>
  * 提示词在模型请求头部的顺序：
@@ -35,9 +35,9 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  *     <li>Truth 关键事实内容（不受 needInject 控制，补 {@code # 关键事实} 前缀）→ {@code echo_truth_content}</li>
  *     <li>SessionRecord 指南（不受 needInject 控制）→ {@code echo_system_inject}</li>
  * </ol>
- * 基座统一发射 {@code echo_system_inject} 事件，本类在 session.extensions 中按基座的发射顺序
+ * 基座按模型请求头部的顺序正序逐段发射 {@code echo_system_inject} 事件，本类在 session.extensions 中按相同顺序
  * 预构建 {@link AiMessageVo} 载体队列，由 {@link AgentEventBridge} 直接消费并回显对应的细分事件；
- * 技能推荐/技能清单/动态工具提示由基座 {@code HitlContextInjector} 在推理轮次内承担。
+ * 技能推荐/技能清单/动态工具提示由基座内置 {@code PromptContributor} 插件在推理轮次内承担。
  *
  * @author Ice2Faith
  * @date 2026/12/16
@@ -143,9 +143,9 @@ public class AgentPromptInjector implements HitlPromptInjector {
             SystemMessage system = AgentMessageConverter.extractSystemEventMessage(item);
             prompts.add(system == null ? null : system.getText());
         }
-        // 基座 HitlContextInjector 按逆序（从后往前）发射注入提示词，这里按相同的发射顺序构建 AiMessageVo 队列
+        // 基座插件管线按模型请求头部顺序（正序）逐段发射注入提示词，这里按相同的发射顺序构建 AiMessageVo 队列
         Queue<AiMessageVo> messageQueue = new ConcurrentLinkedQueue<>();
-        for (int i = items.size() - 1; i >= 0; i--) {
+        for (int i = 0; i < items.size(); i++) {
             messageQueue.add(items.get(i));
         }
         // 记录预构建的提示词消息载体，供事件桥接器直接发送对应的前端细分事件

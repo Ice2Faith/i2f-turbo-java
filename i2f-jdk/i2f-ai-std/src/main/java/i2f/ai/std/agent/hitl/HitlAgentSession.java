@@ -1,6 +1,9 @@
 package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
+import i2f.ai.std.agent.hitl.plugin.HitlAgentPlugin;
+import i2f.ai.std.agent.hitl.plugin.HitlPipeline;
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
@@ -24,7 +27,8 @@ import java.util.function.Function;
  * 运行态计数/审批/预执行/回收/结构化结果、待投递队列、单飞控制与事件消费者接线。
  * <p>
  * 除运行时接线字段（runtimeContext / running / mutex / eventConsumers / promptInjector /
- * pendingMessageActionMap / cache）外，其余状态均为 POJO、List、Map 通用结构，便于序列化实现状态外置持久化。
+ * pendingMessageActionMap / cache / plugins / pluginPipeline / pluginPipelineDirty）外，
+ * 其余状态均为 POJO、List、Map 通用结构，便于序列化实现状态外置持久化。
  *
  * @author Ice2Faith
  * @date 2026/12/7 10:01
@@ -203,6 +207,27 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
     protected transient Map<HitlMessage, String> pendingMessageActionMap;
+
+    /**
+     * 会话级编程式插件注册表（不参与序列化）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient HitlPluginRegistry plugins = HitlPluginRegistry.EMPTY;
+
+    /**
+     * 会话级解析后的不可变插件管线快照（不参与序列化，懒重建）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient HitlPipeline pluginPipeline;
+
+    /**
+     * 插件管线是否需要重建（运行时接线或插件注册变化时置位）
+     */
+    @EqualsAndHashCode.Exclude
+    @ToString.Exclude
+    protected transient volatile boolean pluginPipelineDirty = true;
 
     public static interface RunStatus {
         /**
@@ -403,6 +428,52 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      */
     public HitlAgentSession promptInjector(HitlPromptInjector promptInjector) {
         this.promptInjector = promptInjector;
+        return this;
+    }
+
+    /**
+     * 获取会话级插件注册表（非空）
+     */
+    public HitlPluginRegistry getPlugins() {
+        return plugins == null ? HitlPluginRegistry.EMPTY : plugins;
+    }
+
+    /**
+     * 设置会话级插件注册表（覆盖式，置管线脏标记以便下次驱动重建）
+     */
+    public void setPlugins(HitlPluginRegistry plugins) {
+        this.plugins = plugins == null ? HitlPluginRegistry.EMPTY : plugins;
+        this.pluginPipelineDirty = true;
+    }
+
+    /**
+     * 获取会话级插件注册表（{@link #getPlugins()} 的便捷别名）
+     */
+    public HitlPluginRegistry pluginRegistry() {
+        return getPlugins();
+    }
+
+    /**
+     * 编程式设置会话级插件（覆盖式，返回当前会话便于链式）
+     */
+    public HitlAgentSession plugins(HitlPluginRegistry plugins) {
+        setPlugins(plugins);
+        return this;
+    }
+
+    /**
+     * 编程式设置会话级插件（覆盖式，返回当前会话便于链式）
+     */
+    public HitlAgentSession plugins(HitlAgentPlugin... plugins) {
+        setPlugins(HitlPluginRegistry.of(plugins));
+        return this;
+    }
+
+    /**
+     * 编程式追加会话级插件（按 name 合并，同名后者覆盖前者，返回当前会话便于链式）
+     */
+    public HitlAgentSession addPlugin(HitlAgentPlugin... plugins) {
+        setPlugins(HitlPluginRegistry.merge(getPlugins(), HitlPluginRegistry.of(plugins)));
         return this;
     }
 

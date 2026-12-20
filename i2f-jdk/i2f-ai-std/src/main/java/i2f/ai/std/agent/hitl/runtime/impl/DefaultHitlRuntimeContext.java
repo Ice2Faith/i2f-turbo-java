@@ -1,6 +1,7 @@
 package i2f.ai.std.agent.hitl.runtime.impl;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
 import i2f.ai.std.model.AiModel;
@@ -59,6 +60,11 @@ public class DefaultHitlRuntimeContext implements HitlRuntimeContext {
      */
     protected RagEmbeddingCache embeddingCache;
 
+    /**
+     * 插件注册表（默认为空，可由 Agent / Session 编程式追加）
+     */
+    protected HitlPluginRegistry plugins = HitlPluginRegistry.EMPTY;
+
     @Override
     public AiModel model() {
         return this.model;
@@ -99,5 +105,10 @@ public class DefaultHitlRuntimeContext implements HitlRuntimeContext {
             return this.embeddingCache;
         }
         return RagEmbeddingCache.sharedEmbeddingCache();
+    }
+
+    @Override
+    public HitlPluginRegistry plugins() {
+        return this.plugins == null ? HitlPluginRegistry.EMPTY : this.plugins;
     }
 }

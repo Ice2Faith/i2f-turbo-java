@@ -1,6 +1,6 @@
 # HitlAgent 通用 Agent 底座 —— 插件化改造方案（plugin）
 
-> 状态：方案设计，未实施（先验证现有运行情况，再按本方案进行插件化改造）
+> 状态：已实施（阶段一/二/三均已落地，实施与验证记录见 §16）
 > 所在模块：`i2f-jdk/i2f-ai-std`，包路径：`i2f.ai.std.agent.hitl`
 > 关联文档：[framework.md](./framework.md)（框架设计）、[plan.md](./plan.md)（需求与设计）、[quickstart.md](./quickstart.md)
 > （快速上手）、[todo.md](./todo.md)（待办清单）
@@ -593,7 +593,7 @@ public interface HitlRuntimeContext {
 
 ## 14. 分阶段落地计划
 
-### 阶段一：抽象与内置插件迁移（行为不变）
+### 阶段一：抽象与内置插件迁移（行为不变）——已完成
 
 1. 新增 `plugin` 包：`HitlAgentPlugin`、`HitlPluginRegistry`、`HitlPipeline`、`HitlTurnContext`、能力接口与阶段枚举；
 2. 将 `HitlContextInjector` / `HitlHistoryCompactor` / `HitlToolCallExecutor` / `HitlModelInvoker`
@@ -603,14 +603,14 @@ public interface HitlRuntimeContext {
 5. 回归验证：使用 [plan.md](./plan.md) §10 的独立测试工程执行 `chat` / `structure` / `persist` / `stream` / `gui`
    ，事件序列与行为与改造前一致。
 
-### 阶段二：管道语义完善
+### 阶段二：管道语义完善——已完成
 
 1. `PromptSlot` 统一装配系统提示词前缀，替换各注入点的 `add(0, ...)`；
 2. `ModelCallChain`（around 重试 / 降级 / 短路）与 `onChunk` 流式钩子；
 3. `ToolFilter` 链与引擎保护名单兜底，拆分 LRU / 推荐逻辑；
 4. `HistoryCompressPolicy` + `CompressDecision` 引擎统一应用与归档。
 
-### 阶段三：容器装配接入
+### 阶段三：容器装配接入——已完成
 
 1. `HitlRuntimeContext.plugins()` 增加默认方法；
 2. `ContextHitlRuntimeContext` 从 `IContext.getBeans(HitlAgentPlugin.class)` 解析插件；
@@ -628,3 +628,82 @@ public interface HitlRuntimeContext {
 - 是否需要 `ToolContributor` 作为独立工具源（当前仅从 `ToolManager` 取工具）；
 - 压缩是否需要 token 维度触发器（当前仅轮次维度 `maxHistoryCount`）；
 - 插件诊断信息（命中 / 跳过 / 耗时）是否需要汇总事件或日志字段。
+
+---
+
+## 16. 实施与验证记录
+
+### 16.1 落地文件
+
+- 新增 `plugin` 包，按功用拆分子包且接口实现分离（接口与数据模型在功能子包，实现放对应 `impl` 子包）：
+    - 根包（核心骨架）：`HitlAgentPlugin`、`HitlPluginRegistry`、`HitlPipeline`、`HitlTurnContext`、`HitlPluginSupport`；
+    - `plugin.prompt`：`PromptContributor`、`PromptSection`、`PromptSlot`；
+      `plugin.prompt.impl`：`DynamicToolPromptContributor`（`builtin:prompt:dynamic-tool-loader`, 100）、
+      `SkillListPromptContributor`（`builtin:prompt:skill-list`, 200）、
+      `SkillRecommendPromptContributor`（`builtin:prompt:skill-recommend`, 300）、
+      `PositiveRagPromptContributor`（`builtin:prompt:positive-rag`, 400）、
+      `PromptInjectorPluginAdapter`（`adapter:prompt-injector`, `Integer.MAX_VALUE`）；
+    - `plugin.message`：`HitlMessageStage`、`MessageLifecycleHook`、`MessageCodec`；
+    - `plugin.model`：`ModelCallHook`、`ModelCallAround`、`ModelCallChain`；
+    - `plugin.tool`：`ToolFilter`、`ToolContributor`、`ToolCallAround`、`ToolCallChain`；
+      `plugin.tool.impl`：`LruToolFilter`（`builtin:tool:lru-filter`, 1000）、
+      `ToolCallInterceptorPluginAdapter`（`adapter:tool-call-interceptor`, `Integer.MAX_VALUE`，位于 tool around 最内层）；
+    - `plugin.compress`：`HistoryCompressPolicy`、`CompressDecision`、`SummaryGenerator`；
+      `plugin.compress.impl`：`DefaultHistoryCompressPolicy`（`builtin:compress:default`, 1000）；
+    - `plugin.approval`：`ApprovalPolicy`；
+      `plugin.approval.impl`：`ApprovalStrategyPluginAdapter`（`adapter:approval-strategy`, 0）；
+    - `plugin.impl`：聚合入口 `HitlBuiltinPlugins`（最低优先级内置插件集合）与
+      `HitlLegacyAdapterPlugins`（旧 API 适配器集合）。
+- 引擎与接线改造：`HitlAgent`（薄门面，保留会话、事件与既有公共 API，插件编排委托 `internal` 支撑类）、
+  `HitlAgentSession`（`plugins` / `pluginPipeline` / `pluginPipelineDirty` 运行时接线字段与编程式入口）、
+  `runtime/HitlRuntimeContext`（`plugins()` 默认方法）、`ContextHitlRuntimeContext`（从 `IContext` 收集插件 Bean）、
+  `DefaultHitlRuntimeContext`（`plugins` 字段）、`DelegatingHitlRuntimeContext`（`withPlugins` 与合并视图）、
+  `internal/*`（`HitlPluginCoordinator` 管线构建/提示词槽位/消息阶段/压缩应用、
+  `HitlPluginInvoker` 模型与工具调用链编排、`HitlStructureResultSupport` 结构化结果回传、
+  `HitlSessionSupport` 会话运行时与消息队列；`HitlContextInjector` / `HitlHistoryCompactor` /
+  `HitlModelInvoker` / `HitlToolCallExecutor` 保留类与静态入口并委托新实现）。
+- 单元测试（plain main 风格，假 `AiModel` / `ToolManager` / `StreamAiModel`，无网络依赖，位于
+  `i2f-jdk/i2f-ai-std/src/test/java/i2f/ai/std/agent/hitl/plugin/`）：`HitlPluginMechanismTest`（注册表与管线、
+  提示词/工具/模型/工具调用 around 等前 10 组用例）、`HitlPluginMessageMechanismTest`（消息阶段、压缩、审批、
+  编解码、合并优先级与异常分级后 7 组用例）、`HitlPluginTestSupport`（断言辅助与测试夹具）。
+
+### 16.2 合并优先级与关键语义
+
+- 管线合并顺序（低 → 高）：内置默认插件 → 旧 API 适配器 → 容器 `runtime.plugins()` → Agent 级 `agent.plugins` → Session
+  级 `session.plugins`；
+  同名插件后者覆盖并移至尾部，组内按 `(order, 注册顺序)` 稳定排序。
+- 异常分级：观察类（消息阶段钩子、`onChunk`）异常隔离并发射 `echo_error`；
+  变换/决策类默认 fail-fast（进入 `error` 状态），`failOpen=true` 时降级忽略继续执行。
+- 提示词槽位顺序：`STABLE_SYSTEM` → `TOOL_DYNAMIC` → `SKILL_LIST` → `SKILL_RECOMMEND` → `RAG_POSITIVE` → `DYNAMIC_TURN`，
+  逐段按 `PromptSection.eventType` 回显（默认 `echo_system_inject`）。
+- 压缩：取首个 `triggered` 决策，引擎统一执行配对修复、深拷贝归档（逐个 `HISTORY_ARCHIVED`）后再 `HISTORY_COMPRESSED`。
+
+### 16.3 验证记录
+
+- 编译：JDK8（`JAVA_HOME=C:\Java\jdk1.8.0_201`）离线执行
+  `mvn -o -pl i2f-jdk/i2f-ai-std -am -DskipTests install` 与
+  `mvn -f i2f-tools/i2f-tools-hitl-test/pom.xml -o -DskipTests package` 均 BUILD SUCCESS。
+- 独立测试工程真实模型冒烟回归（`i2f-tools/i2f-tools-hitl-test`）：
+  `chat`（两轮
+  finish，事件序列 `echo_dynamic_tool → echo_skill → echo_system_inject → definition_tool... → echo_lru_tools → echo_progress → assistant → echo_progress → action_run_status(finish)`）、
+  `structure`、`persist`（输出 `persist regression PASS`）、`stream`（`deltaCount=27 stepHistory=[think, content]`）均退出码
+  0；
+  `gui` 仅编译验证未运行。
+- 插件机制单元测试：`HitlPluginMechanismTest` 运行输出 `ALL PASS: 17 assertions groups` 与
+  `HitlPluginMechanismTest PASS`（退出码 0），覆盖：注册表合并/覆盖/稳定排序、管线快照与内置插件、
+  提示词槽位与事件、模型钩子路由/归约与流式 `onChunk` 隔离、模型 around 链/短路/重试、
+  工具过滤链与保护名单、工具调用 around 与旧拦截器最内层顺序、消息阶段钩子隔离、
+  压缩决策与归档、默认压缩策略、审批策略与旧策略回退、自定义消息编解码、
+  容器/Agent/Session 插件合并优先级、fail-fast 与 failOpen 异常分级。
+- 包拆分后回归：清理 `i2f-ai-std`
+  旧包编译产物后重新编译（`mvn -B -ntp -o -q -pl i2f-jdk/i2f-ai-std -am -DskipTests compile`）退出码 0，
+  `HitlPluginMechanismTest` 重新编译并运行输出 `ALL PASS: 17 assertions groups` 与 `HitlPluginMechanismTest PASS`（退出码
+  0）。
+- 规范检查与修正：排查 `agent/hitl` 下全部 76 个源码文件，确认 `package` 与目录路径一致（已清理迁移遗留的旧路径重复文件）；
+  `HitlAgent` 由 1852 行缩减到 980 行、所有方法均不超过 100 行，测试拆分为 3 个文件且均不超过 1000 行；
+  修正 `HitlPluginSupport.isEnabled` 冗余分支、`HitlPluginRegistry.enabled` 空值语义、`LruToolFilter` 魔法值抽常量与
+  `embeddingCache` 提到循环外、`DefaultHistoryCompressPolicy` 与 `PositiveRagPromptContributor` 空值安全、
+  测试类未使用导入；`if/for/while` 均带语句块。修正后重新编译（`javac` 退出码 0）并运行测试输出
+  `ALL PASS: 17 assertions groups` 与 `HitlPluginMechanismTest PASS`（退出码 0）。
+- 备注：`i2f-tools/i2f-tools-hitl-test` 的 `TestAgent.java` 同时修正了三处既有漂移导入
+  （`i2f.springboot.ops.openai.tool.impl.*` → `i2f.springboot.ops.ai.tools.*`）以便测试工程编译。

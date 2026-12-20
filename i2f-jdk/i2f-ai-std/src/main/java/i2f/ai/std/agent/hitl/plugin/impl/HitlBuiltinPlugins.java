@@ -1,0 +1,38 @@
+package i2f.ai.std.agent.hitl.plugin.impl;
+
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.hitl.plugin.compress.impl.DefaultHistoryCompressPolicy;
+import i2f.ai.std.agent.hitl.plugin.prompt.impl.DynamicToolPromptContributor;
+import i2f.ai.std.agent.hitl.plugin.prompt.impl.PositiveRagPromptContributor;
+import i2f.ai.std.agent.hitl.plugin.prompt.impl.SkillListPromptContributor;
+import i2f.ai.std.agent.hitl.plugin.prompt.impl.SkillRecommendPromptContributor;
+import i2f.ai.std.agent.hitl.plugin.tool.impl.LruToolFilter;
+
+/**
+ * 内置默认插件集合
+ * <p>
+ * 由原 {@code internal/*} 协作组件迁移而来，固定为最低合并优先级，
+ * 与容器 / Agent / Session 插件按 {@code name()} 后者覆盖前者。
+ *
+ * @author Ice2Faith
+ * @date 2026/12/20
+ * @desc 内置默认插件注册表
+ */
+public class HitlBuiltinPlugins {
+
+    protected static final HitlPluginRegistry REGISTRY = HitlPluginRegistry.of(
+            new DynamicToolPromptContributor(),
+            new SkillListPromptContributor(),
+            new SkillRecommendPromptContributor(),
+            new PositiveRagPromptContributor(),
+            new LruToolFilter(),
+            new DefaultHistoryCompressPolicy()
+    );
+
+    /**
+     * 获取内置默认插件注册表（不可变单例）
+     */
+    public static HitlPluginRegistry registry() {
+        return REGISTRY;
+    }
+}

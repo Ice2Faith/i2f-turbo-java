@@ -5,6 +5,8 @@ import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.hitl.plugin.HitlTurnContext;
+import i2f.ai.std.agent.hitl.plugin.message.HitlMessageStage;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiRequest;
@@ -15,7 +17,10 @@ import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -51,178 +56,18 @@ public class HitlHistoryCompactor {
     }
 
     /**
-     * 历史截断 / 总结压缩
+     * 历史截断 / 总结压缩（兼容入口，委托引擎按插件管线执行）
      *
      * @return true 表示发生了截断或压缩，调用方应继续下一轮推理
      */
     public boolean truncateOrCompressMessageList(HitlAgentSession session) {
-        HitlAgentContext ctx = session.getContext();
-        if (!ctx.isEnableTruncateHistory()) {
-            return false;
-        }
-        List<HitlMessage> messageList = session.getMessageList();
-        if (messageList == null || messageList.isEmpty()) {
-            return false;
-        }
-        // 获取尾部标准类型的数量
-        int lastEffectIdx = -1;
-        List<HitlMessage> effectList = new ArrayList<>();
-        int effectCount = 0;
-        int size = messageList.size();
-        for (int i = size - 1; i > 0; i--) {
-            HitlMessage item = messageList.get(i);
-            lastEffectIdx = i;
-
-            effectList.add(0, item);
-            if (isStdType(item.getType())) {
-                effectCount++;
-            }
-            if (effectCount >= ctx.getMaxHistoryCount()) {
-                break;
-            }
-        }
-
-        if (effectCount < ctx.getMaxHistoryCount()) {
-            // 未达到上限，不做任何处理
-            return false;
-        }
-
-        // 第一条用户消息 / 系统消息
-        int firstUserMsgIdx = findFirstIndex(messageList, HitlMessage.Type.user);
-        int firstSystemMsgIdx = findFirstIndex(messageList, HitlMessage.Type.system);
-
-        // 最后一条用户消息
-        int lastUserMsgIdx = findLastIndex(messageList, HitlMessage.Type.user);
-
-        // 为了保持 tool_calls/tool 的配对，这里截断得到的 effectList
-        // 如果一开头就是 tool 消息，那就是没用的，直接移除掉
-        int trimHeadCount = trimHeadUnpairedToolCalls(effectList);
-
-        // 上下文长度处理
-        if (ctx.isEnableSummaryHistory()) {
-            // 会话总结模式
-            compressBySummary(effectList, trimHeadCount);
-        } else {
-            // 截断模式
-            truncateHistory(messageList, effectList, trimHeadCount,
-                    firstSystemMsgIdx, firstUserMsgIdx, lastUserMsgIdx, lastEffectIdx);
-        }
-
-        // 仅归档被丢弃的消息，保证 historyList + messageList 为完整会话历史且尽量不重复
-        archiveDiscardedHistory(session, messageList, effectList);
-
-        // 替换为截断的消息列表
-        session.setMessageList(new CopyOnWriteArrayList<>(effectList));
-
-        return true;
-    }
-
-    /**
-     * 归档被丢弃的历史消息：将原列表中未保留在新列表中的消息（按对象身份判定）深拷贝追加到 session.historyList，
-     * 保证 historyList + messageList 组成完整会话历史，且后续仍保留在 messageList 中的消息不会重复归档；
-     * 控制面 enableKeepHistoryList=false 时不归档
-     *
-     * @param session    会话
-     * @param beforeList 归档前的消息列表
-     * @param afterList  归档后的消息列表（其中的消息不归档）
-     */
-    protected void archiveDiscardedHistory(HitlAgentSession session,
-                                           List<HitlMessage> beforeList,
-                                           List<HitlMessage> afterList) {
-        if (session == null || beforeList == null || beforeList.isEmpty()) {
-            return;
-        }
-        HitlAgentContext ctx = session.getContext();
-        if (ctx != null && !ctx.isEnableKeepHistoryList()) {
-            // 控制面关闭保留历史归档：直接丢弃被替换的消息，避免深拷贝与常驻内存增长
-            return;
-        }
-        Map<HitlMessage, Boolean> keptMap = new IdentityHashMap<>();
-        if (afterList != null) {
-            for (HitlMessage item : afterList) {
-                if (item != null) {
-                    keptMap.put(item, Boolean.TRUE);
-                }
-            }
-        }
-        List<HitlMessage> archive = new ArrayList<>();
-        for (HitlMessage item : beforeList) {
-            if (item == null || keptMap.containsKey(item)) {
-                continue;
-            }
-            HitlMessage copy = item.copy();
-            if (copy != null) {
-                archive.add(copy);
-            }
-        }
-        if (!archive.isEmpty()) {
-            session.historyList().addAll(archive);
-        }
-    }
-
-    /**
-     * 会话总结模式压缩：腾出总结位置并清空最后一条有效标准助手消息的工具调用，最后追加总结消息
-     */
-    protected void compressBySummary(List<HitlMessage> effectList, int trimHeadCount) {
-        // 需要额外移除一个位置来使用
-        if (trimHeadCount < 1) {
-            removeEffectHeadMessage(effectList, 1);
-        }
-
-        // 如果最后一条有效标准消息是助手消息，则清空其工具调用，保证配对
-        int summSize = effectList.size();
-        for (int i = summSize - 1; i > 0; i--) {
-            HitlMessage item = effectList.get(i);
-            if (isStdType(item.getType())) {
-                if (HitlMessage.Type.assistant.equals(item.getType())) {
-                    AssistantMessage callMsg = (AssistantMessage) item.toAiMessage();
-                    callMsg.setToolCallRequestList(null);
-                }
-                break;
-            }
-        }
-
-        // 添加一条会话总结的消息
-        HitlMessage summaryMsg = HitlMessage.fromSummary(true);
-        effectList.add(summaryMsg);
-    }
-
-    /**
-     * 截断模式：保留第一条系统消息、第一条用户消息（任务总目标）与最后一条用户消息（最后指令）
-     */
-    protected void truncateHistory(List<HitlMessage> messageList, List<HitlMessage> effectList,
-                                   int trimHeadCount, int firstSystemMsgIdx, int firstUserMsgIdx,
-                                   int lastUserMsgIdx, int lastEffectIdx) {
-        List<HitlMessage> replaceMsgList = new ArrayList<>();
-        if (firstSystemMsgIdx >= 0
-                && firstSystemMsgIdx < lastEffectIdx) {
-            replaceMsgList.add(messageList.get(firstSystemMsgIdx));
-        }
-        if (firstUserMsgIdx >= 0
-                && firstUserMsgIdx < lastEffectIdx) {
-            replaceMsgList.add(messageList.get(firstUserMsgIdx));
-        }
-        if (lastUserMsgIdx >= 0
-                && lastUserMsgIdx != firstUserMsgIdx
-                && lastUserMsgIdx < lastEffectIdx) {
-            replaceMsgList.add(messageList.get(lastUserMsgIdx));
-        }
-
-        // 需要额外移除替换个数位置来使用
-        if (trimHeadCount < replaceMsgList.size()) {
-            removeEffectHeadMessage(effectList, replaceMsgList.size() - trimHeadCount);
-        }
-
-        // 逆序插入头部以保持替换消息原有顺序（含下标 0）
-        for (int i = replaceMsgList.size() - 1; i >= 0; i--) {
-            effectList.add(0, replaceMsgList.get(i));
-        }
+        return agent.applyHistoryCompress(session);
     }
 
     /**
      * 查找第一个指定类型的消息下标
      */
-    protected static int findFirstIndex(List<HitlMessage> messageList, String type) {
+    public static int findFirstIndex(List<HitlMessage> messageList, String type) {
         for (int i = 0; i < messageList.size(); i++) {
             HitlMessage item = messageList.get(i);
             if (item != null && type.equals(item.getType())) {
@@ -235,7 +80,7 @@ public class HitlHistoryCompactor {
     /**
      * 查找最后一个指定类型的消息下标（不检查下标 0）
      */
-    protected static int findLastIndex(List<HitlMessage> messageList, String type) {
+    public static int findLastIndex(List<HitlMessage> messageList, String type) {
         for (int i = messageList.size() - 1; i > 0; i--) {
             HitlMessage item = messageList.get(i);
             if (item != null && type.equals(item.getType())) {
@@ -246,11 +91,22 @@ public class HitlHistoryCompactor {
     }
 
     /**
-     * 上下文总结后的下一轮次消息装配
+     * 上下文总结后的下一轮次消息装配（兼容入口）
      *
      * @return true 表示总结结果已就绪并完成消息重组
      */
     public boolean resolvedSummaryResult(HitlAgentSession session) {
+        return resolvedSummaryResult(session, agent.createTurnContext(session));
+    }
+
+    /**
+     * 上下文总结后的下一轮次消息装配
+     * <p>
+     * 引擎负责归档被丢弃消息、替换历史列表并触发 SUMMARY_RESOLVED 阶段钩子。
+     *
+     * @return true 表示总结结果已就绪并完成消息重组
+     */
+    public boolean resolvedSummaryResult(HitlAgentSession session, HitlTurnContext turn) {
         List<HitlMessage> messageList = session.getMessageList();
         if (messageList == null || messageList.isEmpty()) {
             return false;
@@ -282,19 +138,21 @@ public class HitlHistoryCompactor {
             replaceMsgList.add(messageList.get(lastUserMsgIdx));
         }
 
-        replaceMsgList.add(HitlMessage.fromAiMessage(new UserMessage("summary all.")));
+        replaceMsgList.add(agent.fromAiMessage(session, new UserMessage("summary all.")));
 
         if (lastAssistantMsgIdx >= 0) {
             replaceMsgList.add(messageList.get(lastAssistantMsgIdx));
         }
 
-        replaceMsgList.add(HitlMessage.fromAiMessage(new UserMessage("continue")));
+        replaceMsgList.add(agent.fromAiMessage(session, new UserMessage("continue")));
 
         // 仅归档总结重组丢弃的消息，保证 historyList + messageList 为完整会话历史且尽量不重复
-        archiveDiscardedHistory(session, messageList, replaceMsgList);
+        agent.archiveDiscardedHistory(session, messageList, replaceMsgList, turn);
 
         // 替换消息列表
         session.setMessageList(new CopyOnWriteArrayList<>(replaceMsgList));
+        // 总结重组阶段钩子
+        agent.fireMessageStage(session, turn, HitlMessageStage.SUMMARY_RESOLVED, null);
         return true;
     }
 
@@ -363,7 +221,7 @@ public class HitlHistoryCompactor {
     /**
      * 移除头部指定数量的标准消息（包含其间的非标准消息），随后清理头部未配对 tool 消息
      */
-    protected void removeEffectHeadMessage(List<HitlMessage> effectList, int removeCount) {
+    public static void removeEffectHeadMessage(List<HitlMessage> effectList, int removeCount) {
         if (removeCount <= 0 || effectList.isEmpty()) {
             return;
         }

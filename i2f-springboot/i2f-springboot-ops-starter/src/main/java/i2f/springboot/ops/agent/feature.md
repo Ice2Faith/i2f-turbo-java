@@ -118,11 +118,11 @@
 
 ### B-04 系统提示注入扩展点（Truth / Memories / LoopEngineering / AgentsMarkdown / SessionRecord）【P0】
 
-- **现状/缺口**：基座已提供 `HitlPromptInjector` 扩展点（Session 级 `promptInjector`，由
-  `HitlContextInjector.inject` 最先回调 `injectPrompt`，返回 `List<String>` 逆序前置注入为 `SystemMessage` 并发射
-  `ECHO_SYSTEM_INJECT`，不写入 Session 历史；位于内置技能/工具/RAG 提示词之后、更靠近对话消息以命中 KV Cache）；
-  基座不提供 ops 所需的多类提示词条件与事件细分，ops 需按条件注入多类系统提示并回显对应细分事件，
-  条件为“最后一条标准消息为 user/system，或 30% 概率随机”。
+- **现状/缺口**：基座已提供 `HitlPromptInjector` 扩展点（Session 级 `promptInjector`，经插件管线
+  `PromptInjectorPluginAdapter` 适配为 `DYNAMIC_TURN` 槽位的 `PromptContributor`，返回 `List<String>` 按序前置注入为
+  `SystemMessage` 并正序逐段发射 `ECHO_SYSTEM_INJECT`，不写入 Session 历史；位于内置技能/工具/RAG 提示词之后、
+  更靠近对话消息以命中 KV Cache）；基座不提供 ops 所需的多类提示词条件与事件细分，ops 需按条件注入多类系统提示并回显
+  对应细分事件，条件为“最后一条标准消息为 user/system，或 30% 概率随机”。
 - **影响的 ops 能力**：Truth（`enableTruth` + `truthContent`，加 `# 关键事实\n\n` 前缀）、
   `TruthStoreTools.convertSystemPrompt`、`LoopEngineeringTools.convertSystemPrompt`、
   `AgentsPrompt.getAgentsMarkdown`、`SessionRecordTools.getSystemPrompt`。
@@ -140,20 +140,22 @@
         4. Truth 关键事实内容（`enableTruth` 且 `truthContent` 非空，不受 `needInject` 控制，自动补
            `# 关键事实\n\n` 前缀）→ `echo_truth_content`；
         5. SessionRecord 指南（`enableTools` 且 `sessionRecordsMap` 非空，不受 `needInject` 控制）→ `echo_system_inject`；
-    - 基座 `HitlContextInjector.injectPrompt` 统一发射 `ECHO_SYSTEM_INJECT`，但按逆序（从尾部到头部）发射；
-      `inject(session)` 因此按相同的逆序发射顺序把 `AiMessageVo` 放入 `Queue<AiMessageVo>` 并写入
+  - 基座插件管线 `HitlPluginCoordinator.applyPromptContributors` 按提示词在模型请求头部的顺序（正序）逐段发射
+    `ECHO_SYSTEM_INJECT`；`inject(session)` 按相同的正序发射顺序把 `AiMessageVo` 放入 `Queue<AiMessageVo>` 并写入
       `session.extension("agent.promptMessages", queue)`；
     - `AgentEventBridge.handleSystemInject` 收到 `ECHO_SYSTEM_INJECT` 时优先 `pollPromptMessage(text)`：
       队首 `AiMessageVo` 的 `SystemMessage.getText()` 与当前回显文本一致才消费并按其 `type`（细分事件类型）直接发送，
       否则按普通 `SystemMessage` 构造 `AiMessageVo` 发送；文本比对避免技能推荐/主动 RAG 等其他来源的
       `echo_system_inject` 误消费提示词载体；
-    - 技能清单/动态工具提示由基座 `HitlContextInjector` 注入并发射 `ECHO_SKILL` / `ECHO_DYNAMIC_TOOL`，
-      桥接层用 `AgentMessageConverter.buildSystemEventVo` 统一构造 `AiMessageVo` 透传；基座在
-      `enableLruTools=true` 时无条件注入动态工具提示且技能注入要求 `enableTools=true`，事件协议一致。
+  - 技能清单/技能推荐/主动 RAG/动态工具提示由基座内置 `PromptContributor`（`SkillListPromptContributor` /
+    `SkillRecommendPromptContributor` / `PositiveRagPromptContributor` / `DynamicToolPromptContributor`）按槽位注入并
+    发射 `ECHO_SKILL` / `ECHO_SYSTEM_INJECT` / `ECHO_DYNAMIC_TOOL`；桥接层用
+    `AgentMessageConverter.buildSystemEventVo` 统一构造 `AiMessageVo` 透传；动态工具提示要求
+    `enableTools && enableLruTools`，技能注入要求 `enableSkills && enableTools`，事件协议一致。
 - **基座原生改造建议**：
     - `HitlPromptInjector`
       支持按项返回细分事件类型与插入位置（如 `PromptItem{eventType, content, position, conditionKey}`），
-      由 `HitlContextInjector.injectPrompt` 统一写入模型请求并按项发射事件（不写 Session 历史）；
+      由基座提示词管线统一写入模型请求并按项发射事件（不写 Session 历史）；
     - 支持按 key 去重与条件回调；内建 Truth/Memory/LoopEngineering/AgentsMarkdown 默认注入器。
 
 ### B-05 意图识别工具推荐（LLM Intent）【P1】

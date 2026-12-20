@@ -1,6 +1,8 @@
 package i2f.ai.std.agent.hitl.runtime.impl;
 
 import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.hitl.plugin.HitlAgentPlugin;
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
 import i2f.ai.std.model.AiModel;
@@ -14,6 +16,7 @@ import i2f.serialize.str.json.impl.Json2Serializer;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -94,5 +97,14 @@ public class ContextHitlRuntimeContext implements HitlRuntimeContext {
         }
         // 容器中未注册时回退进程级共享单例
         return RagEmbeddingCache.sharedEmbeddingCache();
+    }
+
+    @Override
+    public HitlPluginRegistry plugins() {
+        if (context == null) {
+            return HitlPluginRegistry.EMPTY;
+        }
+        List<HitlAgentPlugin> beans = context.getBeans(HitlAgentPlugin.class);
+        return HitlPluginRegistry.of(beans);
     }
 }

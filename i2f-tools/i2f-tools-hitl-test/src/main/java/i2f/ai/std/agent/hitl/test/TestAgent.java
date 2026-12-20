@@ -29,9 +29,9 @@ import i2f.form.dialog.DialogBoxes;
 import i2f.form.dialog.input.InputResult;
 import i2f.form.dialog.radio.RadioResult;
 import i2f.serialize.str.json.impl.Json2Serializer;
-import i2f.springboot.ops.openai.tool.impl.CommandTools;
-import i2f.springboot.ops.openai.tool.impl.DatetimeTools;
-import i2f.springboot.ops.openai.tool.impl.LocalFileTools;
+import i2f.springboot.ops.ai.tools.CommandTools;
+import i2f.springboot.ops.ai.tools.DatetimeTools;
+import i2f.springboot.ops.ai.tools.LocalFileTools;
 
 import java.util.*;
 

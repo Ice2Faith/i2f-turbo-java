@@ -13,6 +13,7 @@ import i2f.ai.std.model.stream.data.ToolCallRequestChunk;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * 模型推理调用协作组件
@@ -47,19 +48,35 @@ public class HitlModelInvoker {
      */
     public AssistantMessage invoke(HitlAgentSession session, AiRequest modelReq) {
         AiModel model = agent.resolveRuntime(session).model();
+        return invoke(session, model, modelReq, null);
+    }
+
+    /**
+     * 使用指定模型执行单轮推理并返回完整结果
+     *
+     * @param session       会话数据面，用于发射打字机增量事件
+     * @param model         本次调用使用的模型（可由插件 resolveModel 改写）
+     * @param modelReq      模型请求
+     * @param chunkListener 流式分片监听器（分片合并前逐个回调），可为 null
+     * @return 完整助手消息；流式模式下由全部分片合并得到
+     * @throws IllegalStateException model 为 null 时抛出
+     */
+    public AssistantMessage invoke(HitlAgentSession session, AiModel model, AiRequest modelReq,
+                                   Consumer<AssistantMessageChunk> chunkListener) {
         if (model == null) {
             throw new IllegalStateException("model is null, please set model!");
         }
         if (!(model instanceof StreamAiModel)) {
             return model.generate(modelReq);
         }
-        return streamInvoke(session, (StreamAiModel) model, modelReq);
+        return streamInvoke(session, (StreamAiModel) model, modelReq, chunkListener);
     }
 
     /**
      * 流式推理：监听分片，增量内容实时发射 echo_assistant_delta 打字机事件，结束后合并为完整消息
      */
-    protected AssistantMessage streamInvoke(HitlAgentSession session, StreamAiModel streamModel, AiRequest modelReq) {
+    protected AssistantMessage streamInvoke(HitlAgentSession session, StreamAiModel streamModel,
+                                            AiRequest modelReq, Consumer<AssistantMessageChunk> chunkListener) {
         List<AssistantMessageChunk> chunks = new ArrayList<>();
         // 注意：这里直接调用 stream 而不是 StreamAiModel 默认的 generate，
         // 因为默认 generate 会内部消费分片，无法把中间增量实时暴露给上层 UI
@@ -73,6 +90,10 @@ public class HitlModelInvoker {
                 return;
             }
             chunks.add(chunk);
+            // 流式钩子：于分片合并前逐个回调
+            if (chunkListener != null) {
+                chunkListener.accept(chunk);
+            }
             if (hasDeltaContent(chunk)) {
                 // 打字机事件：每个携带增量内容的分片同步实时回显
                 HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_ASSISTANT_DELTA, chunk);

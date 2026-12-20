@@ -2,6 +2,11 @@ package i2f.ai.std.agent.hitl;
 
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.internal.*;
+import i2f.ai.std.agent.hitl.plugin.HitlAgentPlugin;
+import i2f.ai.std.agent.hitl.plugin.HitlPipeline;
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.hitl.plugin.HitlTurnContext;
+import i2f.ai.std.agent.hitl.plugin.message.HitlMessageStage;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
@@ -10,25 +15,16 @@ import i2f.ai.std.agent.hitl.tool.impl.AnyTagAllowHitlToolCallApprovalStrategy;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
-import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.tags.AiTags;
+import i2f.ai.std.tool.ToolBaseCallRequest;
 import i2f.ai.std.tool.ToolCallContextHolder;
-import i2f.ai.std.tool.ToolManager;
+import i2f.ai.std.tool.ToolManagerContract;
 import i2f.ai.std.tool.ToolRawDefinition;
-import i2f.ai.std.tool.definition.ToolDefinition;
-import i2f.ai.std.tool.schema.JsonSchema;
-import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
-import i2f.ai.std.tool.schema.method.JsonSchemaMethod;
-import i2f.ai.std.tool.schema.method.JsonSchemaParameter;
-import i2f.invokable.method.IMethod;
 import i2f.mutator.BaseMutator;
-import i2f.typeof.token.TypeToken;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.lang.reflect.Modifier;
-import java.lang.reflect.Type;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -64,6 +60,11 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      */
     protected HitlRuntimeContext runtimeContext = new DefaultHitlRuntimeContext();
 
+    /**
+     * Agent 级编程式插件注册表（合并优先级高于容器插件、低于 Session 级插件）
+     */
+    protected HitlPluginRegistry plugins = HitlPluginRegistry.EMPTY;
+
     public static ExecutorService createPool(int coreSize, int maxSize, int queueSize) {
         return new ThreadPoolExecutor(coreSize, maxSize,
                 60L,
@@ -71,6 +72,30 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 new ArrayBlockingQueue<>(queueSize),
                 Executors.defaultThreadFactory(),
                 new ThreadPoolExecutor.CallerRunsPolicy());
+    }
+
+    /**
+     * 编程式设置 Agent 级插件注册表（覆盖式，返回当前 Agent 便于链式）
+     */
+    public HitlAgent plugins(HitlPluginRegistry plugins) {
+        this.plugins = plugins == null ? HitlPluginRegistry.EMPTY : plugins;
+        return this;
+    }
+
+    /**
+     * 编程式设置 Agent 级插件（覆盖式，返回当前 Agent 便于链式）
+     */
+    public HitlAgent plugins(HitlAgentPlugin... plugins) {
+        return plugins(HitlPluginRegistry.of(plugins));
+    }
+
+    /**
+     * 编程式追加 Agent 级插件（按 name 合并，同名后者覆盖前者，返回当前 Agent 便于链式）
+     */
+    public HitlAgent addPlugin(HitlAgentPlugin... plugins) {
+        HitlPluginRegistry current = this.plugins == null ? HitlPluginRegistry.EMPTY : this.plugins;
+        this.plugins = HitlPluginRegistry.merge(current, HitlPluginRegistry.of(plugins));
+        return this;
     }
 
     /**
@@ -187,6 +212,13 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             s.setRunning(true);
             return true;
         });
+        if (!incoming.isEmpty()) {
+            // 入队后触发 APPEND_ENQUEUED 阶段钩子（观察 / 规范化）
+            HitlTurnContext turn = createTurnContext(session);
+            for (HitlMessage item : incoming) {
+                fireMessageStage(session, turn, HitlMessageStage.APPEND_ENQUEUED, item);
+            }
+        }
         if (!needDrive) {
             return session;
         }
@@ -336,6 +368,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      */
     protected HitlAgentSession drive(HitlAgentSession session) {
         try {
+            // 每次驱动前重建插件管线快照，保证容器插件与运行时上下文变化生效
+            session.setPluginPipelineDirty(true);
             ensureRuntime(session);
             updateRunStatus(session, HitlAgentSession.RunStatus.running);
             while (true) {
@@ -430,9 +464,10 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 updateRunStatus(session, HitlAgentSession.RunStatus.limited);
                 return;
             }
-            // 增加推理次数并执行单轮推理
+            // 增加推理次数并执行单轮推理（每轮创建一次插件上下文，单轮内管线快照不变）
             session.setCurrentInferCount(session.getCurrentInferCount() + 1);
-            inferRound(session);
+            HitlTurnContext turn = createTurnContext(session);
+            inferRound(session, turn);
 
             // 推理期间触发中断时立即退出，不继续后续审批/总结/完成判定
             if (isInterrupted(session)) {
@@ -452,10 +487,10 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 updateRunStatus(session, HitlAgentSession.RunStatus.finish);
                 return;
             }
-            AiMessage msg = last.toAiMessage();
+            AiMessage msg = toAiMessage(session, last);
 
             // 拦截上下文总结的结果，然后进行结果通知
-            if (historyCompactor.resolvedSummaryResult(session)) {
+            if (historyCompactor.resolvedSummaryResult(session, turn)) {
                 if (ctx.isEnableAutoContinueSummary()) {
                     // 自动化场景：总结完成且历史已重组，不进入 summary_done 暂停，直接继续下一轮推理；
                     // 中断、审批与限额检查仍在后续轮次顶部/审批门正常生效
@@ -469,25 +504,14 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
                 return;
             }
 
-            // 上下文压缩与截断，命中时本轮结束后继续循环
-            boolean hasCompressed = historyCompactor.truncateOrCompressMessageList(session);
+            // 上下文压缩与截断：策略产出决策，引擎统一应用与归档
+            boolean hasCompressed = applyHistoryCompress(session, turn);
 
             // 处理工具调用授权
             if (msg instanceof AssistantMessage) {
-                AssistantMessage assistantMsg = (AssistantMessage) msg;
-                List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
-                if (toolCalls != null && !toolCalls.isEmpty()) {
-                    boolean needApproval = onToolCallsApproval(toolCalls, session);
-                    if (needApproval) {
-                        session.setRunStatus(HitlAgentSession.RunStatus.approval);
-                        Map<String, Object> data = new LinkedHashMap<>();
-                        data.put("toolCalls", new ArrayList<>(toolCalls));
-                        data.put("approvals", new ArrayList<>(session.getToolCallApprovalList()));
-                        HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_APPROVAL_REQUIRED, data);
-                        HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
-                                HitlAgentSession.RunStatus.approval);
-                        return;
-                    }
+                msg = applyToolCallApprovalGate(session, turn, last);
+                if (HitlAgentSession.RunStatus.approval.equals(session.getRunStatus())) {
+                    return;
                 }
             }
 
@@ -518,6 +542,47 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     }
 
     /**
+     * 工具调用审批门：触发 TOOL_REQUESTS_PARSED 阶段钩子（允许改写调用列表），
+     * 按管线审批策略判定是否进入 approval 暂停态并发射审批事件
+     *
+     * @return 重新读取后的助手消息（阶段钩子可能改写调用列表）
+     */
+    protected AiMessage applyToolCallApprovalGate(HitlAgentSession session, HitlTurnContext turn, HitlMessage last) {
+        AiMessage msg = toAiMessage(session, last);
+        if (!(msg instanceof AssistantMessage)) {
+            return msg;
+        }
+        AssistantMessage assistantMsg = (AssistantMessage) msg;
+        List<ToolCallRequest> toolCalls = assistantMsg.getToolCallRequestList();
+        if (toolCalls == null || toolCalls.isEmpty()) {
+            return msg;
+        }
+        fireMessageStage(session, turn, HitlMessageStage.TOOL_REQUESTS_PARSED, last);
+        // 阶段钩子可能改写调用列表，重新读取
+        AiMessage reread = toAiMessage(session, last);
+        if (reread instanceof AssistantMessage) {
+            msg = reread;
+            assistantMsg = (AssistantMessage) reread;
+            toolCalls = assistantMsg.getToolCallRequestList();
+        }
+        if (toolCalls == null || toolCalls.isEmpty()) {
+            return msg;
+        }
+        boolean needApproval = onToolCallsApproval(toolCalls, session, turn);
+        if (!needApproval) {
+            return msg;
+        }
+        session.setRunStatus(HitlAgentSession.RunStatus.approval);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("toolCalls", new ArrayList<>(toolCalls));
+        data.put("approvals", new ArrayList<>(session.getToolCallApprovalList()));
+        HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_APPROVAL_REQUIRED, data);
+        HitlEventEmitter.emit(session, HitlAgentEventType.ACTION_RUN_STATUS,
+                HitlAgentSession.RunStatus.approval);
+        return msg;
+    }
+
+    /**
      * 判断是否触发中断：线程中断标志或控制面中断开关为 true
      */
     protected boolean isInterrupted(HitlAgentSession session) {
@@ -529,49 +594,67 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     }
 
     /**
-     * 单轮推理流水线（不承担审批门与循环；对外统一经 append / resume 驱动）
-     * <p>
-     * 顺序：轮首安全边界投递插话 → 上下文注入（技能/工具/RAG）→ 执行历史末条工具调用 → 回收 →
-     * 工具执行后安全边界投递插话 → system 合并 → 工具快照 → 模型推理 → 发射事件 → 清空单轮审批表/预执行表。
+     * 单轮推理流水线（兼容入口，不承担审批门与循环；对外统一经 append / resume 驱动）
      */
     protected void inferRound(HitlAgentSession session) {
+        inferRound(session, createTurnContext(session));
+    }
+
+    /**
+     * 单轮推理流水线（不承担审批门与循环；对外统一经 append / resume 驱动）
+     * <p>
+     * 顺序：轮首安全边界投递插话 → 消息转换（阶段钩子 + 编解码器）→ 提示词/工具阶段插件装配 →
+     * 执行历史末条工具调用 → 回收 → 工具执行后安全边界投递插话 → system 合并 → 工具快照 →
+     * 模型推理（含模型钩子与环绕链）→ 发射事件 → 阶段钩子 → 清空单轮审批表/预执行表。
+     */
+    protected void inferRound(HitlAgentSession session, HitlTurnContext turn) {
         HitlAgentContext ctx = session.getContext();
         ensureRuntime(session);
+        if (turn == null) {
+            turn = createTurnContext(session);
+        }
+        turn.setSession(session);
+        turn.setAgentContext(ctx);
+        turn.setRuntime(resolveRuntime(session));
+        turn.setPipeline(ensurePluginPipeline(session));
 
         AiRequest modelReq = new AiRequest();
         modelReq.setMessageList(new CopyOnWriteArrayList<>());
         modelReq.setToolList(new CopyOnWriteArrayList<>());
+        turn.setModelReq(modelReq);
 
         // 注入工具调用线程上下文
         prefillToolCallContextHolder(session, modelReq);
 
         // 轮首安全边界：投递待处理消息（早于技能/工具/RAG 推荐与消息转换）
         HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "准备上下文...");
-        drainPendingMessages(session, null);
+        drainPendingMessages(session, null, turn);
 
         // 消息转换（跳过无法转换的项）
         for (HitlMessage item : session.getMessageList()) {
             if (item == null) {
                 continue;
             }
-            AiMessage msg = item.toAiMessage();
+            fireMessageStage(session, turn, HitlMessageStage.HISTORY_READY, item);
+            AiMessage msg = toAiMessage(session, item);
             if (msg == null) {
                 continue;
             }
             modelReq.getMessageList().add(msg);
         }
 
-        // 技能 / 工具 / 主动 RAG 上下文注入
-        new HitlContextInjector(this).inject(session, modelReq);
+        // 提示词与工具阶段插件装配（技能 / 工具 / 主动 RAG / 自定义提示词）
+        applyPromptContributors(session, turn);
+        applyToolStage(session, turn);
 
         // 执行历史末条 assistant(tool_calls) 对应的工具调用
-        new HitlToolCallExecutor(this).execute(session, modelReq);
+        new HitlToolCallExecutor(this).execute(session, modelReq, turn);
 
         // 回收工具调用相关上下文（发射 echo_recycle_map）
         new HitlHistoryCompactor(this).recycleToolMessage(session, modelReq);
 
         // 工具执行后安全边界：投递待处理消息（回收之后、system 合并/模型调用之前）
-        drainPendingMessages(session, modelReq);
+        drainPendingMessages(session, modelReq, turn);
 
         // system 消息合并置顶
         HitlHistoryCompactor.mergeTopSystemMessage(modelReq.getMessageList(), ctx);
@@ -585,21 +668,17 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             modelReq.getToolList().add(structureResultTool);
         }
 
-        // 可选回显模型请求载荷
-        if (ctx.isEnableEchoRequestPayload()) {
-            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_REQUEST_PAYLOAD, modelReq);
-        }
-
-        HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "模型推理中...");
-        // 模型为 StreamAiModel 时内部走流式并实时发射打字机增量事件，否则走阻塞生成
-        AssistantMessage resp = new HitlModelInvoker(this).invoke(session, modelReq);
+        // 模型推理（模型路由 / beforeModel / 回显请求载荷与进度 / around 链 / 流式分片观察 / afterModel）
+        AssistantMessage resp = invokeModelWithPlugins(session, turn, modelReq);
         if (resp == null) {
             throw new IllegalStateException("model generate result is null!");
         }
 
         // 转换结果并写入历史
-        modelReq.getMessageList().add(resp);
-        HitlMessage hitlAssistant = HitlMessage.fromAiMessage(resp);
+        AiRequest usedReq = turn.getModelReq() == null ? modelReq : turn.getModelReq();
+        usedReq.getMessageList().add(resp);
+        HitlMessage hitlAssistant = fromAiMessage(session, resp);
+        fireMessageStage(session, turn, HitlMessageStage.ASSISTANT_RECEIVED, hitlAssistant);
         session.getMessageList().add(hitlAssistant);
         HitlEventEmitter.emit(session, HitlAgentEventType.ASSISTANT, hitlAssistant);
         List<ToolCallRequest> toolCalls = resp.getToolCallRequestList();
@@ -612,6 +691,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             }
         }
         HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_PROGRESS, "推理完成");
+
+        // 单轮末尾阶段钩子
+        fireMessageStage(session, turn, HitlMessageStage.TURN_FINISHED, null);
 
         // 单轮状态重置：审批表与预执行表只活一轮（清空内容，保留容器实例）
         if (session.getToolCallApprovalList() != null) {
@@ -626,149 +708,63 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     // 待投递队列与安全边界
 
     /**
-     * 判断历史是否处于插话安全边界：
-     * 最后一条标准消息不能是带 tool_calls 的 assistant（保证 assistant(tool_calls) 后紧跟同序 tool 消息）
+     * 判断历史是否处于插话安全边界：最后一条标准消息不能是带 tool_calls 的 assistant
      */
     protected boolean isInterjectSafeBoundary(List<HitlMessage> messageList) {
-        HitlMessage lastStd = HitlContextInjector.findLastStdMessage(messageList);
-        if (lastStd == null) {
-            return true;
-        }
-        if (!HitlMessage.Type.assistant.equals(lastStd.getType())) {
-            return true;
-        }
-        AiMessage aiMsg = lastStd.toAiMessage();
-        if (aiMsg instanceof AssistantMessage) {
-            List<ToolCallRequest> calls = ((AssistantMessage) aiMsg).getToolCallRequestList();
-            return calls == null || calls.isEmpty();
-        }
-        return true;
+        return HitlSessionSupport.isInterjectSafeBoundary(messageList);
     }
 
     /**
      * 判断当前是否处于总结独占轮：总结轮期间不投递插话
      */
     protected boolean isSummaryExclusive(HitlAgentSession session) {
-        if (HitlRequest.Action.summary.equals(session.getActiveAction())) {
-            return true;
-        }
-        List<HitlMessage> messageList = session.getMessageList();
-        if (messageList == null) {
-            return false;
-        }
-        for (HitlMessage item : messageList) {
-            if (item != null && HitlMessage.Type.summary.equals(item.getType())) {
-                return true;
-            }
-        }
-        return false;
+        return HitlSessionSupport.isSummaryExclusive(session);
+    }
+
+    /**
+     * 在安全边界按 FIFO 一次性投递全部待处理消息（兼容入口）
+     */
+    protected void drainPendingMessages(HitlAgentSession session, AiRequest modelReq) {
+        drainPendingMessages(session, modelReq, null);
     }
 
     /**
      * 在安全边界按 FIFO 一次性投递全部待处理消息
-     * <p>
-     * 每条消息先发射 echo_interject 回显，再写入 session.messageList 与当前模型请求消息列表；
-     * 若该消息关联了 action，则写入 session.activeAction。
      */
-    protected void drainPendingMessages(HitlAgentSession session, AiRequest modelReq) {
-        List<HitlMessage> pending = session.getPendingMessageList();
-        if (pending == null || pending.isEmpty()) {
-            return;
-        }
-        if (isSummaryExclusive(session)) {
-            return;
-        }
-        if (!isInterjectSafeBoundary(session.getMessageList())) {
-            return;
-        }
-
-        List<HitlMessage> deliverList = session.computeResult(s -> {
-            List<HitlMessage> list = s.getPendingMessageList();
-            if (list == null || list.isEmpty()) {
-                return null;
-            }
-            List<HitlMessage> ret = new ArrayList<>(list);
-            list.clear();
-            return ret;
-        });
-        if (deliverList == null || deliverList.isEmpty()) {
-            return;
-        }
-
-        Map<HitlMessage, String> actionMap = session.pendingMessageActionMap();
-        for (HitlMessage msg : deliverList) {
-            if (msg == null) {
-                continue;
-            }
-            // 先回显后写入历史
-            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_INTERJECT, msg);
-            session.getMessageList().add(msg);
-            if (modelReq != null && modelReq.getMessageList() != null) {
-                AiMessage aiMsg = msg.toAiMessage();
-                if (aiMsg != null) {
-                    modelReq.getMessageList().add(aiMsg);
-                }
-            }
-            String action = session.computeResult(s -> actionMap.remove(msg));
-            if (action != null && !action.isEmpty()) {
-                session.setActiveAction(action);
-            }
-        }
+    protected void drainPendingMessages(HitlAgentSession session, AiRequest modelReq, HitlTurnContext turn) {
+        HitlSessionSupport.drainPendingMessages(this, session, modelReq, turn);
     }
 
     // ///////////////////////////////////////////////
     // 审批与结构化输出
 
-    private static final HitlToolCallApprovalStrategy DEFAULT_APPROVAL_STRATEGY =
+    /**
+     * 默认审批策略：带 auto tag 的工具自动放行，其余需要审批
+     */
+    public static final HitlToolCallApprovalStrategy DEFAULT_TOOL_CALL_APPROVAL_STRATEGY =
             new AnyTagAllowHitlToolCallApprovalStrategy(Collections.singletonList(AiTags.AUTO_VALUE));
 
     protected HitlToolCallApprovalStrategy getToolCallApprovalStrategy(HitlAgentContext ctx) {
         HitlToolCallApprovalStrategy approvalStrategy = ctx.getToolCallApprovalStrategy();
         if (approvalStrategy == null) {
-            approvalStrategy = DEFAULT_APPROVAL_STRATEGY;
+            approvalStrategy = DEFAULT_TOOL_CALL_APPROVAL_STRATEGY;
         }
         return approvalStrategy;
     }
 
     /**
-     * 工具调用审批判定：预置全量审批表（需审批 reject=true，无需审批 reject=false），返回本轮是否暂停等待审批
+     * 工具调用审批判定（兼容入口）
      */
     protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentSession session) {
-        HitlAgentContext ctx = session.getContext();
-        session.setToolCallApprovalList(new ArrayList<>());
+        return onToolCallsApproval(toolCalls, session, createTurnContext(session));
+    }
 
-        HitlToolCallApprovalStrategy approvalStrategy = getToolCallApprovalStrategy(ctx);
-
-        Map<String, ToolDefinition> tools = new HashMap<>();
-        ToolManager toolManager = resolveRuntime(session).toolManager();
-        if (toolManager != null) {
-            List<ToolDefinition> list = toolManager.listTools();
-            if (list != null) {
-                for (ToolDefinition def : list) {
-                    if (def != null) {
-                        tools.put(def.getName(), def);
-                    }
-                }
-            }
-        }
-
-        boolean requireApproval = false;
-        for (ToolCallRequest toolCall : toolCalls) {
-            if (toolCall == null) {
-                continue;
-            }
-            ToolDefinition def = tools.get(toolCall.getName());
-            boolean needApproval = approvalStrategy.needApproval(toolCall, def, ctx);
-            if (needApproval) {
-                requireApproval = true;
-            }
-            HitlToolCallApproval approval = new HitlToolCallApproval();
-            approval.setId(toolCall.getId());
-            approval.setReject(needApproval); // 需要审批，默认就拒绝
-            approval.setRejectReason(null);
-            session.getToolCallApprovalList().add(approval);
-        }
-        return requireApproval;
+    /**
+     * 工具调用审批判定：按插件管线中启用的 ApprovalPolicy 依次询问（任意 true 即需审批），
+     * 预置全量审批表（需审批 reject=true，无需审批 reject=false），返回本轮是否暂停等待审批
+     */
+    protected boolean onToolCallsApproval(List<ToolCallRequest> toolCalls, HitlAgentSession session, HitlTurnContext turn) {
+        return new HitlPluginInvoker(this).onToolCallsApproval(toolCalls, session, turn);
     }
 
     /**
@@ -777,40 +773,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @return true 表示已注入指令，需要继续循环让模型调用结果工具
      */
     protected boolean handleStructureResult(HitlAgentSession session) {
-        HitlAgentContext ctx = session.getContext();
-        if (!ctx.isEnableStructureResult()) {
-            return false;
-        }
-        if (session.getStructureResult() != null) {
-            return false;
-        }
-        Class<?> resultType = ctx.getStructureResultType();
-        if (resultType == null) {
-            return false;
-        }
-        ToolRawDefinition resultTool = session.getStructureResultTool();
-        if (resultTool != null) {
-            // 判断类型是否正确，不正确则需要重建工具
-            IMethod bindMethod = resultTool.getBindMethod();
-            Class<?>[] parameterTypes = bindMethod == null ? null : bindMethod.getParameterTypes();
-            if (parameterTypes == null || parameterTypes.length < 1 || !resultType.equals(parameterTypes[0])) {
-                resultTool = null;
-            }
-        }
-        if (resultTool == null) {
-            resultTool = makeStructureResultTool(null, null, resultType, args -> {
-                HitlStructureResult res = new HitlStructureResult();
-                res.setData(args[0]);
-                res.setSuccess(args[1] == null ? false : (Boolean) args[1]);
-                res.setMessage((String) args[2]);
-                session.setStructureResult(res);
-            });
-        }
-        session.setStructureResultTool(resultTool);
-
-        String content = "please call tool `" + resultTool.getName() + "` to store final result.";
-        session.getMessageList().add(HitlMessage.fromAiMessage(new UserMessage(content)));
-        return true;
+        return HitlStructureResultSupport.handleStructureResult(this, session);
     }
 
     /**
@@ -823,93 +786,147 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * @return 工具原始定义（名称为 {@code 前缀_uuid}，标签包含 {@link AiTags#AUTO_VALUE}）
      */
     public static ToolRawDefinition makeStructureResultTool(String _name, String _description, Class<?> resultType, Consumer<Object[]> resultConsumer) {
-        String name = ((_name == null || _name.isEmpty()) ? "result_store" : _name) + "_" + UUID.randomUUID().toString().replace("-", "").toLowerCase();
-        String description = (_description == null || _description.isEmpty()) ? "store result" : _description;
-        JsonSchemaMethod method = new JsonSchemaMethod().toMutator()
-                .apply(e -> {
-                    e.setName(name);
-                    e.setDescription(description + "\n Note: Save the result even if retrieval fails.");
-                    e.addParameter(new JsonSchemaParameter().toMutator()
-                            .apply(t -> {
-                                t.setName("data");
-                                t.setDescription("result object if success is true");
-                                t.setRequired(false);
-                                t.setType(resultType);
-                            })
-                            .done());
-                    e.addParameter(new JsonSchemaParameter().toMutator()
-                            .apply(t -> {
-                                t.setName("success");
-                                t.setDescription("got result state");
-                                t.setRequired(true);
-                                t.setType(Boolean.class);
-                            })
-                            .done());
-                    e.addParameter(new JsonSchemaParameter().toMutator()
-                            .apply(t -> {
-                                t.setName("message");
-                                t.setDescription("got result error message if when success is false");
-                                t.setRequired(false);
-                                t.setType(String.class);
-                            })
-                            .done());
-                }).done();
-        List<String> parameterNames = new ArrayList<>();
-        FunctionJsonSchema schema = JsonSchema.getFunctionJsonSchema(null, method, parameterNames);
+        return HitlStructureResultSupport.makeStructureResultTool(_name, _description, resultType, resultConsumer);
+    }
 
-        ToolRawDefinition def = new ToolRawDefinition();
-        def.setJsonSchema(schema);
-        def.setName(schema.getName());
-        def.setDescription(schema.getDescription());
-        def.setParameterNames(parameterNames);
-        def.setTags(new HashSet<>(Collections.singletonList(AiTags.AUTO_VALUE)));
+    // ///////////////////////////////////////////////
+    // 插件管线与协作方法
 
-        IMethod bindMethod = new IMethod() {
+    /**
+     * 构建会话生效的插件管线快照，合并优先级从低到高：
+     * 内置默认插件 → 旧 API 适配器 → 容器插件 → Agent 级插件 → Session 级插件；同名后者覆盖前者
+     */
+    public HitlPipeline buildPipeline(HitlAgentSession session) {
+        return new HitlPluginCoordinator(this).buildPipeline(session);
+    }
 
-            @Override
-            public Object invoke(Object ivkObj, Object... args) throws Throwable {
-                resultConsumer.accept(args);
-                return "result has stored.";
-            }
+    /**
+     * 解析会话当前生效的插件管线（缓存失效或缺失时重建）
+     */
+    public HitlPipeline resolvePipeline(HitlAgentSession session) {
+        ensureRuntime(session);
+        return ensurePluginPipeline(session);
+    }
 
-            @Override
-            public String getName() {
-                return method.getName();
-            }
+    /**
+     * 获取会话缓存的插件管线快照，脏标记为 true 或缺失时双检重建
+     */
+    protected HitlPipeline ensurePluginPipeline(HitlAgentSession session) {
+        return new HitlPluginCoordinator(this).ensurePipeline(session);
+    }
 
-            @Override
-            public Class<?> getDeclaringClass() {
-                return IMethod.class;
-            }
+    /**
+     * 创建本轮推理插件上下文（每轮创建一次，单轮内管线快照不变）
+     */
+    public HitlTurnContext createTurnContext(HitlAgentSession session) {
+        ensureRuntime(session);
+        return new HitlPluginCoordinator(this).createTurnContext(session);
+    }
 
-            @Override
-            public int getModifiers() {
-                return Modifier.PUBLIC | Modifier.STATIC;
-            }
+    /**
+     * 上下文注入委托入口：按插件管线装配提示词前缀与工具列表（兼容旧 HitlContextInjector 调用）
+     */
+    public void injectContext(HitlAgentSession session, AiRequest modelReq) {
+        ensureRuntime(session);
+        HitlPluginCoordinator coordinator = new HitlPluginCoordinator(this);
+        HitlTurnContext turn = coordinator.createTurnContext(session);
+        turn.setModelReq(modelReq);
+        coordinator.applyPromptContributors(session, turn);
+        coordinator.applyToolStage(session, turn);
+    }
 
-            @Override
-            public Class<?> getReturnType() {
-                return String.class;
-            }
+    /**
+     * 提示词阶段：收集全部启用的 PromptContributor 片段，按 (slot.ordinal(), order) 稳定排序后
+     * 统一重建系统消息前缀，并按片段声明的回显事件类型逐个发射
+     */
+    protected void applyPromptContributors(HitlAgentSession session, HitlTurnContext turn) {
+        new HitlPluginCoordinator(this).applyPromptContributors(session, turn);
+    }
 
-            @Override
-            public Class<?>[] getParameterTypes() {
-                List<JsonSchemaParameter> parameters = method.getParameters();
-                Class<?>[] ret = new Class[parameters.size()];
-                for (int i = 0; i < parameters.size(); i++) {
-                    JsonSchemaParameter parameter = parameters.get(i);
-                    Type type = parameter.getType();
-                    ret[i] = TypeToken.rawType(type);
-                }
-                return ret;
-            }
-        };
+    /**
+     * 工具阶段：ToolManager.listTools + ToolContributor → ToolFilter 链 → 引擎保护名单保底 →
+     * 发射 DEFINITION_TOOL / ECHO_LRU_TOOLS 并填充本轮模型请求工具列表
+     */
+    protected void applyToolStage(HitlAgentSession session, HitlTurnContext turn) {
+        new HitlPluginCoordinator(this).applyToolStage(session, turn);
+    }
 
-        def.setBindTarget(null);
-        def.setBindClass(bindMethod.getDeclaringClass());
-        def.setBindMethod(bindMethod);
+    /**
+     * 模型调用阶段：resolveModel 路由 → beforeModel 改写 → 回显请求载荷与进度 →
+     * ModelCallAround 链（终点为内置调用，流式分片回调 onChunk）→ afterModel 归约
+     */
+    protected AssistantMessage invokeModelWithPlugins(HitlAgentSession session, HitlTurnContext turn, AiRequest modelReq) {
+        return new HitlPluginInvoker(this).invokeModelWithPlugins(session, turn, modelReq);
+    }
 
-        return def;
+    /**
+     * 工具调用环绕入口：按管线中的 ToolCallAround 链包裹 ToolManager.callTool
+     */
+    public Object invokeToolCallAround(HitlAgentSession session, HitlTurnContext turn,
+                                       ToolBaseCallRequest request, ToolManagerContract manager) throws Throwable {
+        return new HitlPluginInvoker(this).invokeToolCallAround(session, turn, request, manager);
+    }
+
+    /**
+     * 将 HitlMessage 转换为 AiMessage：优先使用管线中该消息类型注册的 MessageCodec，未命中走内置转换
+     */
+    public AiMessage toAiMessage(HitlAgentSession session, HitlMessage msg) {
+        return new HitlPluginCoordinator(this).toAiMessage(session, msg);
+    }
+
+    /**
+     * 将 AiMessage 转换为 HitlMessage：优先询问管线中的 MessageCodec（返回非 null 即采用），未命中走内置转换
+     */
+    public HitlMessage fromAiMessage(HitlAgentSession session, AiMessage aiMsg) {
+        return new HitlPluginCoordinator(this).fromAiMessage(session, aiMsg);
+    }
+
+    /**
+     * 深拷贝消息（用于历史归档）：优先使用该消息类型注册的 MessageCodec，未命中走内置拷贝
+     */
+    public HitlMessage copyMessage(HitlAgentSession session, HitlMessage msg) {
+        return new HitlPluginCoordinator(this).copyMessage(session, msg);
+    }
+
+    /**
+     * 触发消息生命周期阶段钩子（观察类：异常隔离并通过 echo_error 上报）
+     */
+    public void fireMessageStage(HitlAgentSession session, HitlTurnContext turn, HitlMessageStage stage, HitlMessage msg) {
+        new HitlPluginCoordinator(this).fireMessageStage(session, turn, stage, msg);
+    }
+
+    /**
+     * 历史压缩与截断（兼容入口）
+     */
+    public boolean applyHistoryCompress(HitlAgentSession session) {
+        return applyHistoryCompress(session, createTurnContext(session));
+    }
+
+    /**
+     * 历史压缩与截断：按管线中的 HistoryCompressPolicy 依次询问，采用第一个 triggered 的决策，
+     * 由引擎统一执行配对修复、归档、替换与阶段钩子
+     */
+    protected boolean applyHistoryCompress(HitlAgentSession session, HitlTurnContext turn) {
+        ensureRuntime(session);
+        return new HitlPluginCoordinator(this).applyHistoryCompress(session, turn);
+    }
+
+    /**
+     * 归档被丢弃的历史消息：将原列表中未保留在新列表中的消息（按对象身份判定）深拷贝追加到 session.historyList，
+     * 保证 historyList + messageList 组成完整会话历史，且后续仍保留在 messageList 中的消息不会重复归档；
+     * 控制面 enableKeepHistoryList=false 时不归档
+     *
+     * @param session    会话
+     * @param beforeList 归档前的消息列表
+     * @param afterList  归档后的消息列表（其中的消息不归档）
+     * @param turn       本轮推理上下文，可为 null
+     * @return 本次归档的消息副本列表
+     */
+    public List<HitlMessage> archiveDiscardedHistory(HitlAgentSession session,
+                                                     List<HitlMessage> beforeList,
+                                                     List<HitlMessage> afterList,
+                                                     HitlTurnContext turn) {
+        return new HitlPluginCoordinator(this).archiveDiscardedHistory(session, beforeList, afterList, turn);
     }
 
     // ///////////////////////////////////////////////
@@ -944,77 +961,14 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * 懒初始化会话运行时容器，保证驱动期间容器类型与空值安全
      */
     protected void ensureRuntime(HitlAgentSession session) {
-        if (session == null) {
-            throw new IllegalArgumentException("session must not be null!");
-        }
-        if (session.getContext() == null) {
-            session.setContext(new HitlAgentContext());
-        }
-        if (!(session.getMessageList() instanceof CopyOnWriteArrayList)) {
-            List<HitlMessage> messages = new ArrayList<>();
-            if (session.getMessageList() != null) {
-                for (HitlMessage item : session.getMessageList()) {
-                    if (item != null) {
-                        messages.add(item);
-                    }
-                }
-            }
-            session.setMessageList(new CopyOnWriteArrayList<>(messages));
-        }
-        if (session.getContext().isEnableKeepHistoryList()) {
-            if (!(session.getHistoryList() instanceof CopyOnWriteArrayList)) {
-                List<HitlMessage> history = session.getHistoryList();
-                session.setHistoryList(new CopyOnWriteArrayList<>(history == null ? new ArrayList<>() : history));
-            }
-        } else if (session.getHistoryList() != null) {
-            // 关闭保留历史归档时释放已有归档，后续截断/总结不再写入
-            session.setHistoryList(null);
-        }
-        if (!(session.getToolList() instanceof CopyOnWriteArrayList)) {
-            List<ToolDefinition> tools = session.getToolList();
-            session.setToolList(new CopyOnWriteArrayList<>(tools == null ? new ArrayList<>() : tools));
-        }
-        if (!(session.getPendingMessageList() instanceof CopyOnWriteArrayList)) {
-            List<HitlMessage> pending = session.getPendingMessageList();
-            session.setPendingMessageList(new CopyOnWriteArrayList<>(pending == null ? new ArrayList<>() : pending));
-        }
-        if (session.getLruToolNames() == null) {
-            session.setLruToolNames(new ArrayList<>());
-        }
-        if (session.getToolCallCountMap() == null) {
-            session.setToolCallCountMap(new ConcurrentHashMap<>());
-        }
-        if (session.getToolFailureCountMap() == null) {
-            session.setToolFailureCountMap(new ConcurrentHashMap<>());
-        }
-        normalizeRecycleMap(session);
-        // 触发会话互斥锁懒创建，确保后续加锁使用稳定实例
-        session.compute(s -> {
-        });
-        session.eventConsumers();
-        session.pendingMessageActionMap();
+        HitlSessionSupport.ensureRuntime(this, session);
     }
 
     /**
      * 归一化回收映射：保证为 ConcurrentHashMap 且不含 null key/value
      */
     protected void normalizeRecycleMap(HitlAgentSession session) {
-        Map<String, String> map = session.getRecycleMap();
-        if (map == null) {
-            session.setRecycleMap(new ConcurrentHashMap<>());
-            return;
-        }
-        if (map instanceof ConcurrentHashMap) {
-            return;
-        }
-        Map<String, String> normalized = new ConcurrentHashMap<>();
-        for (Map.Entry<String, String> entry : map.entrySet()) {
-            if (entry.getKey() == null || entry.getValue() == null) {
-                continue;
-            }
-            normalized.put(entry.getKey(), entry.getValue());
-        }
-        session.setRecycleMap(normalized);
+        HitlSessionSupport.normalizeRecycleMap(session);
     }
 
 }

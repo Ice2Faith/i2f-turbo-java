@@ -5,9 +5,10 @@ import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
 import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.hitl.plugin.HitlTurnContext;
+import i2f.ai.std.agent.hitl.plugin.message.HitlMessageStage;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
 import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.model.AiRequest;
@@ -46,10 +47,23 @@ public class HitlToolCallExecutor {
     }
 
     /**
-     * 执行工具调用并将结果回填至 session 与 modelReq
+     * 执行工具调用并将结果回填至 session 与 modelReq（兼容入口）
      */
     public void execute(HitlAgentSession session, AiRequest modelReq) {
+        execute(session, modelReq, null);
+    }
+
+    /**
+     * 执行工具调用并将结果回填至 session 与 modelReq（携带本轮插件上下文）
+     */
+    public void execute(HitlAgentSession session, AiRequest modelReq, HitlTurnContext turn) {
         HitlAgentContext ctx = session.getContext();
+        if (turn == null) {
+            turn = agent.createTurnContext(session);
+        }
+        if (turn.getModelReq() == null && modelReq != null) {
+            turn.setModelReq(modelReq);
+        }
 
         // 从尾部向前扫描：收集已执行的 tool 消息，定位最近一条 assistant 消息
         Map<String, ToolMessage> passedToolCallIdMap = new ConcurrentHashMap<>();
@@ -98,7 +112,7 @@ public class HitlToolCallExecutor {
                 continue;
             }
             Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
-            Runnable toolTask = buildToolTask(session, callRequest, passedToolCallIdMap, contextMap, latch);
+            Runnable toolTask = buildToolTask(session, callRequest, passedToolCallIdMap, contextMap, latch, turn);
             if (ctx.isEnableParallelToolCalls()) {
                 runtime.toolPool().submit(toolTask);
             } else {
@@ -138,7 +152,7 @@ public class HitlToolCallExecutor {
         }
 
         // 回填结果并发射事件
-        appendToolMessages(session, modelReq, callList, passedToolCallIdMap, prePassedCallIds);
+        appendToolMessages(session, modelReq, callList, passedToolCallIdMap, prePassedCallIds, turn);
     }
 
     /**
@@ -184,7 +198,8 @@ public class HitlToolCallExecutor {
                                      ToolCallRequest callRequest,
                                      Map<String, ToolMessage> passedToolCallIdMap,
                                      Map<String, Object> contextMap,
-                                     CountDownLatch latch) {
+                                     CountDownLatch latch,
+                                     HitlTurnContext turn) {
         final String callId = callRequest.getId();
         return () -> {
             try {
@@ -197,7 +212,7 @@ public class HitlToolCallExecutor {
                 }
 
                 // 工具调用结果
-                Object callRet = executeCall(session, callRequest);
+                Object callRet = executeCall(session, turn, callRequest);
 
                 // 转换结果为字符串
                 if (callRet instanceof CharSequence) {
@@ -222,9 +237,16 @@ public class HitlToolCallExecutor {
     }
 
     /**
-     * 执行单次工具调用（审批判定、预执行结果、结构化临时工具、内部工具代理、限额与失败熔断）
+     * 执行单次工具调用（兼容入口）
      */
     protected Object executeCall(HitlAgentSession session, ToolCallRequest callRequest) {
+        return executeCall(session, agent.createTurnContext(session), callRequest);
+    }
+
+    /**
+     * 执行单次工具调用（审批判定、预执行结果、结构化临时工具、内部工具代理、限额与失败熔断）
+     */
+    protected Object executeCall(HitlAgentSession session, HitlTurnContext turn, ToolCallRequest callRequest) {
         HitlAgentContext ctx = session.getContext();
         boolean structureCall = isStructureResultCall(session, callRequest);
 
@@ -280,13 +302,8 @@ public class HitlToolCallExecutor {
                 if (!toolManager.support(callRequest)) {
                     throw new IllegalArgumentException("cannot found tool definition: " + callRequest.getName());
                 }
-                // 控制面工具拦截器直接拦截 ToolManager.callTool（本地工具与 MCP 工具统一走此入口）
-                HitlToolCallInterceptor interceptor = ctx.getToolCallInterceptor();
-                if (interceptor != null) {
-                    callRet = interceptor.callTool(callRequest, toolManager);
-                } else {
-                    callRet = toolManager.callTool(callRequest);
-                }
+                // 工具调用环绕链接管 ToolManager.callTool（旧拦截器适配器位于链最内层）
+                callRet = agent.invokeToolCallAround(session, turn, callRequest, toolManager);
             }
         } catch (Throwable e) {
             if (!structureCall) {
@@ -403,7 +420,8 @@ public class HitlToolCallExecutor {
                                       AiRequest modelReq,
                                       List<ToolCallRequest> callList,
                                       Map<String, ToolMessage> passedToolCallIdMap,
-                                      Set<String> prePassedCallIds) {
+                                      Set<String> prePassedCallIds,
+                                      HitlTurnContext turn) {
         HitlAgentContext ctx = session.getContext();
         if (ctx.isEnableAlignToolCallResultOrder()) {
             // 对齐模式：移除可能存在的预先进入的工具结果，再按 tool_calls 请求顺序回填
@@ -416,7 +434,7 @@ public class HitlToolCallExecutor {
                 if (toolMsg == null) {
                     continue;
                 }
-                appendToolResult(session, modelReq, toolMsg, prePassedCallIds.contains(call.getId()));
+                appendToolResult(session, modelReq, toolMsg, prePassedCallIds.contains(call.getId()), turn);
             }
         } else {
             // 不对齐模式：直接将本轮新产生的工具结果追加
@@ -428,7 +446,7 @@ public class HitlToolCallExecutor {
                 if (prePassedCallIds.contains(toolMsg.getId())) {
                     continue;
                 }
-                appendToolResult(session, modelReq, toolMsg, false);
+                appendToolResult(session, modelReq, toolMsg, false, turn);
             }
         }
     }
@@ -469,10 +487,13 @@ public class HitlToolCallExecutor {
         session.setMessageList(new CopyOnWriteArrayList<>(filteredHistory));
     }
 
-    protected void appendToolResult(HitlAgentSession session, AiRequest modelReq, ToolMessage toolMsg, boolean prePassed) {
+    protected void appendToolResult(HitlAgentSession session, AiRequest modelReq,
+                                    ToolMessage toolMsg, boolean prePassed, HitlTurnContext turn) {
         modelReq.getMessageList().add(toolMsg);
-        HitlMessage hitlToolMsg = HitlMessage.fromAiMessage(toolMsg);
+        HitlMessage hitlToolMsg = agent.fromAiMessage(session, toolMsg);
         session.getMessageList().add(hitlToolMsg);
+        // 工具结果回填阶段钩子（无论是否为预执行结果均触发）
+        agent.fireMessageStage(session, turn, HitlMessageStage.TOOL_RESULT_APPENDED, hitlToolMsg);
         if (!prePassed) {
             // 按最终写入顺序发射工具回填事件
             HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_TOOL, hitlToolMsg);

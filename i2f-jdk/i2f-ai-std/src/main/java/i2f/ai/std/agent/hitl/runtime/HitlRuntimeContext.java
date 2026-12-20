@@ -1,5 +1,6 @@
 package i2f.ai.std.agent.hitl.runtime;
 
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
 import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.rag.RagWorker;
@@ -63,4 +64,11 @@ public interface HitlRuntimeContext {
      * 语义推荐 embedding 缓存
      */
     RagEmbeddingCache embeddingCache();
+
+    /**
+     * 插件注册表：默认返回空注册表（由 Agent / Session 编程式追加）
+     */
+    default HitlPluginRegistry plugins() {
+        return HitlPluginRegistry.EMPTY;
+    }
 }
