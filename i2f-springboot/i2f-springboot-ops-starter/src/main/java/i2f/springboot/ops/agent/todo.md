@@ -92,16 +92,22 @@
 
 ## 3. 待扩展能力与基座演进
 
-以下为基座侧可选演进项（对应 [feature.md](./feature.md) B 系列），当前由适配层补齐：
+以下为基座侧可选演进项（对应 [feature.md](./feature.md) B 系列），当前由适配层补齐；基座已落地插件机制
+（`HitlAgentPlugin`，详见基座 `hitl/docs/plugin.md`），部分扩展点已有插件形态，ops 适配层仍通过旧 API 接入并由基座
+`HitlLegacyAdapterPlugins` 适配，行为不变：
 
 - [ ] `ECHO_USAGE` 事件（含仅含 usage 的尾分片处理）
 - [ ] 多模态图片加载/压缩编码 SPI
-- [ ] 系统提示注入增强（基于 `HitlPromptInjector` 的细分事件/条件/去重 SPI）
-- [ ] 工具推荐策略 SPI（embedding + LLM 意图识别）与推荐事件
-- [ ] 工具结果后处理钩子（附件/异步任务/特殊结果）
+- [ ] 系统提示注入增强：基座已提供 `PromptContributor` 槽位与事件类型，ops 细分事件承载的条件/去重 SPI 仍待扩展
+- [ ] 工具推荐策略：基座已有 `ToolFilter` 插件扩展点，内置仅 `LruToolFilter`（embedding 推荐）；LLM 意图识别与推荐事件待扩展
+- [ ] 工具结果后处理：基座已有 `ToolCallAround` 与控制面拦截器适配（ops 经 `AgentToolResultInterceptor` 实现）；内置附件/异步任务识别待扩展
 - [ ] 事件类型扩展与自定义事件发射公开化
 - [ ] 协作式取消/中断能力（session cancel token、关闭底层连接）
-- [ ] 会话持久化存储接入与不可序列化字段处理
-- [ ] 动态审批策略/标签透传
-- [ ] 工具过滤（按绑定类/标签）扩展点、固定工具配置扩展点
+- [ ] 
+  会话持久化存储接入与不可序列化字段处理（插件接线字段 `promptInjector`/`plugins`/`pluginPipeline`/`pluginPipelineDirty`
+  为 transient）
+- [ ] 动态审批策略/标签透传：基座已有 `ApprovalPolicy` 插件链，旧策略经 `ApprovalStrategyPluginAdapter` 接入；前端标签透传与
+  definition 摘要待扩展
+- [ ] 工具过滤/固定工具：基座已有 `ToolFilter` 插件扩展点与 `protectedToolNames` 保护名单，内置仅 LRU 与四类固定工具
 - [ ] 总结轮：自定义提示词/语言参数、needContinue 语义、摘要类型标记
+- [ ] ops 适配层迁移至插件化新 API（以 `PromptContributor`/`ToolFilter`/`ApprovalPolicy` 替代旧 API 适配器，行为保持一致）

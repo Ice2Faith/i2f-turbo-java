@@ -2,7 +2,7 @@
 
 > 所在模块：`i2f-jdk/i2f-ai-std`，包路径：`i2f.ai.std.agent.hitl`
 > 关联文档：[plan.md](./plan.md)（需求与设计）、[quickstart.md](./quickstart.md)（快速上手）、[plugin.md](./plugin.md)
-> （声明式服务插件）、[todo.md](./todo.md)（待办清单）
+> （插件机制 / 插件化改造方案）、[todo.md](./todo.md)（待办清单）
 > 依赖边界：仅使用 JDK 与 `i2f-jdk` 模块内既有能力，不依赖 `i2f-springboot-ops-starter`，不引入三方依赖。
 
 ---
@@ -23,7 +23,8 @@
    `HitlAgentSession`（单会话数据面）；模型、工具管理器、RAG、技能、序列化器等运行期依赖由 `HitlRuntimeContext` 提供。
 3. **可观测**：统一事件对象 `HitlAgentEvent` + 简单 `Consumer` 列表，事件与状态变更严格同步有序。
 4. **可持久化**：除运行时接线字段（`runtimeContext` / `running` / `mutex` / `eventConsumers` / `promptInjector` /
-   `pendingMessageActionMap` / `cache`）外，会话状态均为 POJO / List / Map，可直接 JSON
+   `pendingMessageActionMap` / `cache` / `plugins` / `pluginPipeline` / `pluginPipelineDirty`）外，会话状态均为 POJO /
+   List / Map，可直接 JSON
    序列化快照；提供 `HitlAgentSessionStore` 接口与默认文件系统实现
    `DefaultHitlAgentSessionStore`。
 
@@ -34,14 +35,28 @@
 ```
 HitlAgent（无状态引擎 / 对外门面）
   ├─ runtimeContext：运行期依赖上下文（默认 DefaultHitlRuntimeContext，Session 级可覆盖）
-  │    └─ 依赖：model / toolManager / ragWorker / skillsTools / jsonSerializer / toolPool / embeddingCache
+  │    └─ 依赖：model / toolManager / ragWorker / skillsTools / jsonSerializer / toolPool / embeddingCache / plugins
+  ├─ plugins：Agent 级插件注册表（HitlPluginRegistry，默认 EMPTY）
   ├─ 对外 API：createSession / append / appendMessage / resume / resolveApproval / complete / resolveRuntime
-  └─ 内部：单飞驱动循环 drive → runGenerateLoop → inferRound + 协作组件编排
+  │           + 插件编程式入口与管线方法：plugins / addPlugin / buildPipeline / resolvePipeline / createTurnContext /
+  │             injectContext / invokeToolCallAround / toAiMessage / fromAiMessage / copyMessage / fireMessageStage /
+  │             applyHistoryCompress / archiveDiscardedHistory
+  └─ 内部：单飞驱动循环 drive → runGenerateLoop → inferRound；插件管线编排委托 internal 支撑类
+            HitlPluginCoordinator（管线/提示词/工具/编解码/阶段/压缩）、HitlPluginInvoker（模型/工具链/审批）、
+            HitlSessionSupport（会话初始化/安全边界投递）、HitlStructureResultSupport（结构化结果）
+
+plugin/（插件机制，完整包结构见 §2.1 表后说明与 plugin.md）
+  ├─ 核心骨架：HitlAgentPlugin / HitlPluginRegistry / HitlPipeline / HitlTurnContext / HitlPluginSupport
+  ├─ 能力接口：prompt（PromptContributor / PromptSection / PromptSlot）、message（MessageLifecycleHook / MessageCodec）、
+  │           compress（HistoryCompressPolicy / CompressDecision / SummaryGenerator）、
+  │           model（ModelCallHook / ModelCallAround / ModelCallChain）、
+  │           tool（ToolFilter / ToolContributor / ToolCallAround / ToolCallChain）、approval（ApprovalPolicy）
+  └─ 内置实现与适配器：HitlBuiltinPlugins / HitlLegacyAdapterPlugins、plugin.*.impl/*
 
 HitlRuntimeContext（运行期依赖上下文）
   ├─ DefaultHitlRuntimeContext：字段式默认实现
-  ├─ ContextHitlRuntimeContext：基于 IContext 容器按类型解析依赖
-  └─ DelegatingHitlRuntimeContext：委托包装器（非空覆盖，否则委托父上下文）
+  ├─ ContextHitlRuntimeContext：基于 IContext 容器按类型解析依赖（含 HitlAgentPlugin Bean 收集）
+  └─ DelegatingHitlRuntimeContext：委托包装器（非空覆盖，否则委托父上下文，含 withPlugins）
 
 HitlAgentContext（控制面，会话创建时注入）
   └─ 配置、开关、策略、限额阈值、custom
@@ -52,38 +67,61 @@ HitlAgentSession（单会话数据面）
   │          structureResultTool / structureResult、toolCallCountMap / toolFailureCountMap
   ├─ 待投递队列：pendingMessageList + pendingMessageActionMap
   ├─ 运行控制：running + mutex（transient）、promptInjector（transient，会话级额外系统提示注入器）、activeAction、eventSeq
+  ├─ 插件接线：plugins（transient 会话级插件注册表）/ pluginPipeline（transient 管线快照）/
+  │            pluginPipelineDirty（transient volatile 脏标记）
   ├─ 扩展：extensions、cache（transient）
   └─ 事件接线：eventConsumers（transient）
 ```
 
 ### 2.1 包结构与职责
 
-| 文件                                          | 职责                                                                                                                                                                                                                                                                                                                                                                                           |
-|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `HitlAgent`                                 | 对外门面、运行期上下文解析 `resolveRuntime`、会话创建、统一追加/恢复/审批/一次性调用、单飞驱动循环 `drive`、ReAct 循环 `runGenerateLoop`、单轮流水线 `inferRound`、待投递队列与安全边界、结构化结果工具构造、运行时容器懒初始化                                                                                                                                                                                                                                             |
-| `HitlAgentContext`                          | 控制面配置（开关 / 策略 / 限额 / 阈值 / custom）                                                                                                                                                                                                                                                                                                                                                            |
-| `HitlAgentSession`                          | 单 Session 数据面（历史、运行态、队列、事件消费者与单飞锁），提供 `last()` / `structureResult()` / `pendingMessages()` / `historyMessages()` / `historyList()` / `onEvent` / `offEvent` / `fireEvent`；`createSession` 时生成 `sessionId`；`promptInjector`（transient，会话级额外系统提示注入器，`setPromptInjector` / 链式 `promptInjector(...)`）                                                                                            |
-| `HitlPromptInjector`                        | 会话级额外系统提示词注入器（`@FunctionalInterface`）：`List<String> inject(HitlAgentSession session)`，每轮推理构建请求时由 `HitlContextInjector` 回调，返回内容前置为 `SystemMessage` 并发射 `echo_system_inject`，不写入会话历史                                                                                                                                                                                                           |
-| `service/*`                                 | 声明式 AI 服务代理层：`HitlServices`（接口代理为声明式 AI 服务）、`HitlServiceDynamicProxyHandler`（解析 `i2f.ai.std.service.annotations.*` 注解并装配会话参数）、`HitlServiceEventConsumer`（声明式服务事件消费者）、`HitlServiceException`（声明式服务异常，可获取 session / proxyHandler / toolManager）、`HitlServiceSessionMutator`（会话创建后、驱动前改写会话数据面）、`HitlServiceToolManager`（请求级工具管理：合并 `@AiTools` 本地工具与基座 ToolManager、按 tags 过滤、`@AiSkills` 重定向/隐藏） |
-| `HitlRequest`                               | 输入请求（消息列表 + 轮次语义 `action`，含 `Action.summary` 常量）                                                                                                                                                                                                                                                                                                                                             |
-| `HitlMessage`                               | 会话消息载体（`user` / `assistant` / `system` / `tool` 标准类型 + `summary` 扩展类型），负责与 `AiMessage` 互转                                                                                                                                                                                                                                                                                                    |
-| `HitlStructureResult`                       | 结构化输出结果（`data` / `success` / `message`）                                                                                                                                                                                                                                                                                                                                                      |
-| `runtime/HitlRuntimeContext`                | 运行期依赖上下文接口：`model()` / `toolManager()` / `ragWorker()` / `skillsTools()` / `jsonSerializer()` / `toolPool()` / `embeddingCache()`，全部为无参获取方法                                                                                                                                                                                                                                                  |
-| `runtime/impl/DefaultHitlRuntimeContext`    | 字段式默认实现：默认 `Json2Serializer`、`HitlAgent.SHARED_TOOL_POOL`，`embeddingCache` 为 null 时回退 `RagEmbeddingCache.sharedEmbeddingCache()`                                                                                                                                                                                                                                                             |
-| `runtime/impl/DelegatingHitlRuntimeContext` | 委托包装器：持有父上下文与 7 个可空覆盖字段，字段非空使用本类值，否则委托父上下文；提供链式 `withXxx` 方法                                                                                                                                                                                                                                                                                                                                 |
-| `runtime/impl/ContextHitlRuntimeContext`    | 基于 `IContext` 按类型解析依赖：`getBean(类型)` 获取 model / toolManager / ragWorker / skillsTools / IJsonSerializer / RagEmbeddingCache；jsonSerializer 未注册回退 `Json2Serializer`，embeddingCache 未注册回退共享单例，toolPool 默认共享线程池                                                                                                                                                                                  |
-| `event/HitlAgentEvent`                      | 统一事件对象（`type` / `data` / `seq` / `timestamp`）                                                                                                                                                                                                                                                                                                                                                |
-| `event/HitlAgentEventType`                  | 事件类型常量表（`echo_*` 回显类、`action_*` 控制类，事件值为小写下划线命名）                                                                                                                                                                                                                                                                                                                                             |
-| `internal/HitlEventEmitter`                 | 事件构造与发射入口，统一调用 `session.fireEvent`                                                                                                                                                                                                                                                                                                                                                           |
-| `internal/HitlToolCallExecutor`             | 工具调用执行：幂等跳过、审批、预执行、结构化临时工具、并行/超时、顺序对齐、单工具限额/熔断、工具事件                                                                                                                                                                                                                                                                                                                                          |
-| `internal/HitlContextInjector`              | 外部系统提示词（`session.promptInjector`）、技能推荐与清单、工具过滤/LRU 裁剪、主动 RAG 注入及系统消息事件                                                                                                                                                                                                                                                                                                                       |
-| `internal/HitlHistoryCompactor`             | 历史截断/总结压缩、总结结果重组、`ref://` 回收、头部未配对 tool 裁剪、置顶 system 合并                                                                                                                                                                                                                                                                                                                                      |
-| `internal/HitlModelInvoker`                 | 单轮模型推理调用：普通 `AiModel` 走 `generate`；`StreamAiModel` 走流式回调并逐分片发射 `echo_assistant_delta` 打字机事件，结束后合并为完整 `AssistantMessage`                                                                                                                                                                                                                                                                      |
-| `store/HitlAgentSessionStore`               | 会话持久化存储抽象：`store(HitlAgentSession)` / `load(String sessionId)`（JSON 序列化 / 反序列化）                                                                                                                                                                                                                                                                                                              |
-| `store/DefaultHitlAgentSessionStore`        | 默认文件系统会话存储：`StdConst.RUNTIME_PERSIST_DIR/agent-sessions/{sessionId}/data.json`（UTF-8 JSON，sessionId 白名单校验防路径穿越）                                                                                                                                                                                                                                                                              |
-| `tool/*`                                    | 审批模型：`HitlToolCallApproval`、`HitlToolPreCalledResult`、策略接口及 `AnyTagAllow…` / `FullAccess…` 实现                                                                                                                                                                                                                                                                                                |
-| `tools/*`                                   | 内置工具：`RecycleTools`（`ref://` 回收内容读取）、`DynamicToolLoaderTools`（动态工具发现/加载）、`RagEmbeddingCache`（推荐 embedding 缓存，`sharedEmbeddingCache()` 提供进程级共享单例）                                                                                                                                                                                                                                             |
-| `docs/*`                                    | 模块文档：`framework.md`（框架设计）、`plan.md`（需求与设计）、`quickstart.md`（快速上手）、`plugin.md`（声明式服务插件）、`todo.md`（待办清单）                                                                                                                                                                                                                                                                                        |
+| 文件                                          | 职责                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+|---------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `HitlAgent`                                 | 对外门面、运行期上下文解析 `resolveRuntime`、会话创建、统一追加/恢复/审批/一次性调用、单飞驱动循环 `drive`、ReAct 循环 `runGenerateLoop`、单轮流水线 `inferRound`、待投递队列与安全边界、插件编程式入口与管线编排入口、结构化结果工具构造、运行时容器懒初始化                                                                                                                                                                                                                                                                                                                                                                         |
+| `HitlAgentContext`                          | 控制面配置（开关 / 策略 / 限额 / 阈值 / custom）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `HitlAgentSession`                          | 单 Session 数据面（历史、运行态、队列、事件消费者与单飞锁），提供 `last()` / `structureResult()` / `pendingMessages()` / `historyMessages()` / `historyList()` / `onEvent` / `offEvent` / `fireEvent`；`createSession` 时生成 `sessionId`；插件接线：`plugins`（transient `HitlPluginRegistry`，默认 `EMPTY`，`setPlugins` 置脏；提供 `pluginRegistry()` / `plugins(...)` / `addPlugin(...)`）、`pluginPipeline`（transient `HitlPipeline` 快照）、`pluginPipelineDirty`（transient volatile，默认 `true`）；`promptInjector`（transient，会话级额外系统提示注入器，`setPromptInjector` / 链式 `promptInjector(...)`） |
+| `HitlPromptInjector`                        | 会话级额外系统提示词注入器（`@FunctionalInterface`）：`List<String> inject(HitlAgentSession session)`，由 `PromptInjectorPluginAdapter` 适配为 `PromptContributor`（`DYNAMIC_TURN` 槽位、`order=Integer.MAX_VALUE`）；每轮推理构建请求时回调，非空白项按返回顺序注入为 `SystemMessage` 并发射 `echo_system_inject`，不写入会话历史                                                                                                                                                                                                                                                                    |
+| `service/*`                                 | 声明式 AI 服务代理层：`HitlServices`（接口代理为声明式 AI 服务）、`HitlServiceDynamicProxyHandler`（解析 `i2f.ai.std.service.annotations.*` 注解并装配会话参数）、`HitlServiceEventConsumer`（声明式服务事件消费者）、`HitlServiceException`（声明式服务异常，可获取 session / proxyHandler / toolManager）、`HitlServiceSessionMutator`（会话创建后、驱动前改写会话数据面）、`HitlServiceToolManager`（请求级工具管理：合并 `@AiTools` 本地工具与基座 ToolManager、按 tags 过滤、`@AiSkills` 重定向/隐藏）                                                                                                                                            |
+| `HitlRequest`                               | 输入请求（消息列表 + 轮次语义 `action`，含 `Action.summary` 常量）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `HitlMessage`                               | 会话消息载体（`user` / `assistant` / `system` / `tool` 标准类型 + `summary` 扩展类型），负责与 `AiMessage` 互转                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `HitlStructureResult`                       | 结构化输出结果（`data` / `success` / `message`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `runtime/HitlRuntimeContext`                | 运行期依赖上下文接口：`model()` / `toolManager()` / `ragWorker()` / `skillsTools()` / `jsonSerializer()` / `toolPool()` / `embeddingCache()` / `plugins()`，全部为无参获取方法；`plugins()` 默认返回 `HitlPluginRegistry.EMPTY`                                                                                                                                                                                                                                                                                                                                   |
+| `runtime/impl/DefaultHitlRuntimeContext`    | 字段式默认实现：默认 `Json2Serializer`、`HitlAgent.SHARED_TOOL_POOL`，`embeddingCache` 为 null 时回退 `RagEmbeddingCache.sharedEmbeddingCache()`；`plugins` 字段默认 `HitlPluginRegistry.EMPTY`（getter null 安全）                                                                                                                                                                                                                                                                                                                                              |
+| `runtime/impl/DelegatingHitlRuntimeContext` | 委托包装器：持有父上下文与 7 个可空覆盖字段 + `plugins` 覆盖注册表，字段非空使用本类值，否则委托父上下文；提供链式 `withXxx` 与 `withPlugins(...)` 方法；`plugins()` 在子注册表非 null 时返回 `merge(parent.plugins(), 子)`，否则委托父上下文                                                                                                                                                                                                                                                                                                                                                                   |
+| `runtime/impl/ContextHitlRuntimeContext`    | 基于 `IContext` 按类型解析依赖：`getBean(类型)` 获取 model / toolManager / ragWorker / skillsTools / IJsonSerializer / RagEmbeddingCache；jsonSerializer 未注册回退 `Json2Serializer`，embeddingCache 未注册回退共享单例，toolPool 默认共享线程池；`plugins()` 从 `getBeans(HitlAgentPlugin.class)` 收集插件（context 为 null 返回 `EMPTY`）                                                                                                                                                                                                                                             |
+| `event/HitlAgentEvent`                      | 统一事件对象（`type` / `data` / `seq` / `timestamp`）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `event/HitlAgentEventType`                  | 事件类型常量表（`echo_*` 回显类、`action_*` 控制类，事件值为小写下划线命名）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `internal/HitlEventEmitter`                 | 事件构造与发射入口，统一调用 `session.fireEvent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `internal/HitlToolCallExecutor`             | 工具调用执行：幂等跳过、审批、预执行、结构化临时工具、并行/超时、顺序对齐、单工具限额/熔断、工具事件；实际执行经 `agent.invokeToolCallAround(...)` 的 ToolCallAround 链，结果回填经 codec `fromAiMessage` 并触发 `TOOL_RESULT_APPENDED` 阶段钩子                                                                                                                                                                                                                                                                                                                                                              |
+| `internal/HitlContextInjector`              | 兼容门面：`inject(session, modelReq)` 委托 `agent.injectContext(session, modelReq)`（提示词槽位 + 工具阶段）；保留静态 `isFixedTool`（框架固定工具后缀识别）、`endsWithAny`、`findLastStdMessage`、`findLastUserText`；提示词/RAG/技能/工具注入逻辑已迁移到内置 PromptContributor 与 LruToolFilter                                                                                                                                                                                                                                                                                               |
+| `internal/HitlHistoryCompactor`             | 历史压缩兼容入口（`truncateOrCompressMessageList` 委托 `agent.applyHistoryCompress`）、总结结果重组 `resolvedSummaryResult`、`ref://` 回收 `recycleToolMessage`、头部未配对 tool 裁剪 `trimHeadUnpairedToolCalls`、`removeEffectHeadMessage`、置顶 system 合并 `mergeTopSystemMessage`；截断/总结决策由 `HistoryCompressPolicy` 插件产出                                                                                                                                                                                                                                                |
+| `internal/HitlModelInvoker`                 | 单轮模型推理调用：普通 `AiModel` 走 `generate`；`StreamAiModel` 走流式回调，每个有效分片先触发 `ModelCallHook.onChunk`，含增量内容时发射 `echo_assistant_delta` 打字机事件，结束后合并为完整 `AssistantMessage`；提供指定 `model` 与 `chunkListener` 的重载                                                                                                                                                                                                                                                                                                                                         |
+| `store/HitlAgentSessionStore`               | 会话持久化存储抽象：`store(HitlAgentSession)` / `load(String sessionId)`（JSON 序列化 / 反序列化）                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `store/DefaultHitlAgentSessionStore`        | 默认文件系统会话存储：`StdConst.RUNTIME_PERSIST_DIR/agent-sessions/{sessionId}/data.json`（UTF-8 JSON，sessionId 白名单校验防路径穿越）                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `tool/*`                                    | 审批模型：`HitlToolCallApproval`、`HitlToolPreCalledResult`、策略接口及 `AnyTagAllow…` / `FullAccess…` 实现                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `tools/*`                                   | 内置工具：`RecycleTools`（`ref://` 回收内容读取）、`DynamicToolLoaderTools`（动态工具发现/加载）、`RagEmbeddingCache`（推荐 embedding 缓存，`sharedEmbeddingCache()` 提供进程级共享单例）                                                                                                                                                                                                                                                                                                                                                                                        |
+| `docs/*`                                    | 模块文档：`framework.md`（框架设计）、`plan.md`（需求与设计）、`quickstart.md`（快速上手）、`plugin.md`（插件机制 / 插件化改造方案）、`todo.md`（待办清单）                                                                                                                                                                                                                                                                                                                                                                                                                            |
+
+插件机制相关包（`plugin/*` 与 `internal` 插件支撑类，详见 [plugin.md](./plugin.md)）：
+
+| 包 / 类                                        | 职责                                                                                                                                                                                                                                                                                                                                    |
+|----------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `plugin/HitlAgentPlugin`                     | 插件标识接口：默认 `name()`（类全名）、`order()`=0、`enabled(session)`=true、`failOpen()`=false                                                                                                                                                                                                                                                        |
+| `plugin/HitlPluginRegistry`                  | 不可变插件注册表：构造过滤 null 并按 `order` 稳定排序；`of(...)`、`merge(...)`（低→高，同名按 `name()` 后者覆盖并移至尾部）、`plugins()`、`pluginsOf(Class)`、`pluginOfName`、`contains`、`enabled`                                                                                                                                                                              |
+| `plugin/HitlPipeline`                        | 不可变管线快照：持有 registry 与 11 类能力列表（promptContributors / messageLifecycleHooks / messageCodecs / historyCompressPolicies / summaryGenerators / modelCallHooks / modelCallArounds / toolFilters / toolContributors / toolCallArounds / approvalPolicies）及 `messageCodec(type)` 映射（重复 type 后者覆盖）；`enabledSummaryGenerator(session)` 取首个启用生成器 |
+| `plugin/HitlTurnContext`                     | 每轮推理上下文：`session` / `agentContext` / `runtime` / `modelReq` / `turnIndex` / `extensions` / `pipeline`                                                                                                                                                                                                                                 |
+| `plugin/HitlPluginSupport`                   | 异常分级与启用判定：`handleOrThrow`（`failOpen=true` 降级为忽略，否则包装抛错）、`isolateError`（发射 `echo_error`）、`isEnabled`、`toRuntime`                                                                                                                                                                                                                       |
+| `plugin/prompt/*`、`plugin/prompt/impl/*`     | 提示词槽位接口 `PromptContributor` / `PromptSection` / `PromptSlot`，内置 `DynamicToolPromptContributor`、`SkillListPromptContributor`、`SkillRecommendPromptContributor`、`PositiveRagPromptContributor` 与旧 API 适配器 `PromptInjectorPluginAdapter`                                                                                                 |
+| `plugin/message/*`                           | `HitlMessageStage` 阶段枚举、`MessageLifecycleHook`（纯 void 观察类）、`MessageCodec`（扩展消息类型编解码与归档拷贝）                                                                                                                                                                                                                                             |
+| `plugin/compress/*`、`plugin/compress/impl/*` | `HistoryCompressPolicy`、`CompressDecision`、`SummaryGenerator` 与内置 `DefaultHistoryCompressPolicy`                                                                                                                                                                                                                                      |
+| `plugin/model/*`                             | `ModelCallHook`、`ModelCallAround`、`ModelCallChain`                                                                                                                                                                                                                                                                                    |
+| `plugin/tool/*`、`plugin/tool/impl/*`         | `ToolFilter`、`ToolContributor`、`ToolCallAround`、`ToolCallChain`，内置 `LruToolFilter` 与旧拦截器适配器 `ToolCallInterceptorPluginAdapter`                                                                                                                                                                                                        |
+| `plugin/approval/*`、`plugin/approval/impl/*` | `ApprovalPolicy` 与旧策略适配器 `ApprovalStrategyPluginAdapter`                                                                                                                                                                                                                                                                              |
+| `plugin/impl/*`                              | `HitlBuiltinPlugins`（内置默认插件注册表）与 `HitlLegacyAdapterPlugins`（旧 API 适配器注册表）                                                                                                                                                                                                                                                             |
+| `internal/HitlPluginCoordinator`             | 管线构建与缓存（脏标记双检重建）、提示词槽位装配、工具阶段（来源/保护名单/过滤链/事件）、消息编解码、消息阶段分发、压缩决策应用与历史归档                                                                                                                                                                                                                                                                |
+| `internal/HitlPluginInvoker`                 | 模型调用钩子与 ModelCallAround 链、ToolCallAround 链、工具审批策略链（`onToolCallsApproval` / `needToolCallApproval`）                                                                                                                                                                                                                                    |
+| `internal/HitlSessionSupport`                | 会话运行时初始化 `ensureRuntime`、安全边界投递 `drainPendingMessages`、`isInterjectSafeBoundary`、`isSummaryExclusive`、`normalizeRecycleMap`                                                                                                                                                                                                           |
+| `internal/HitlStructureResultSupport`        | 结构化结果引导指令与临时结果工具构造、结果存储与完成判定                                                                                                                                                                                                                                                                                                          |
 
 ---
 
@@ -113,6 +151,46 @@ public HitlAgentSession resolveApproval(HitlAgentSession session, List<HitlToolC
 
 // 一次性阻塞调用：createSession + append；无有效消息时只初始化会话
 public HitlAgentSession complete(HitlRequest request, HitlAgentContext ctx)
+
+// 自动继续总结的便捷入口：等价于开启 enableAutoContinueSummary 后创建会话并驱动
+public HitlAgentSession completeAutoContinue(HitlRequest request)
+
+public HitlAgentSession completeAutoContinue(HitlRequest request, HitlAgentContext ctx)
+
+// 插件编程式入口（覆盖式设置 / 合并追加）
+public HitlAgent plugins(HitlPluginRegistry plugins)
+
+public HitlAgent plugins(HitlAgentPlugin... plugins)
+
+public HitlAgent addPlugin(HitlAgentPlugin... plugins)
+
+// 插件管线与单轮上下文
+public HitlPipeline buildPipeline(HitlAgentSession session)      // 按当前来源重建管线（不写缓存）
+
+public HitlPipeline resolvePipeline(HitlAgentSession session)    // 取缓存，脏或为空时双检重建
+
+public HitlTurnContext createTurnContext(HitlAgentSession session)
+
+public void injectContext(HitlAgentSession session, AiRequest modelReq) // 提示词槽位注入 + 工具阶段
+
+// 消息编解码、阶段钩子、历史压缩与归档
+public AiMessage toAiMessage(HitlAgentSession session, HitlMessage msg)     // codec 优先，回退内置
+
+public HitlMessage fromAiMessage(HitlAgentSession session, AiMessage aiMsg)
+
+public HitlMessage copyMessage(HitlAgentSession session, HitlMessage msg)
+
+public void fireMessageStage(HitlAgentSession session, HitlTurnContext turn, HitlMessageStage stage, HitlMessage msg)
+
+public boolean applyHistoryCompress(HitlAgentSession session)
+
+protected boolean applyHistoryCompress(HitlAgentSession session, HitlTurnContext turn)
+
+public List<HitlMessage> archiveDiscardedHistory(HitlAgentSession session, List<HitlMessage> beforeList,
+                                                 List<HitlMessage> afterList, HitlTurnContext turn)
+
+public Object invokeToolCallAround(HitlAgentSession session, HitlTurnContext turn,
+                                   ToolBaseCallRequest request, ToolManagerContract manager)
 ```
 
 运行期上下文解析规则：
@@ -143,15 +221,21 @@ append(session, req):
 
 drive(session):
   try:
+    session.setPluginPipelineDirty(true)             // 驱动前强制重建插件管线
+    ensureRuntime(session)
     updateRunStatus(running)
     while (true):
       runGenerateLoop(session)
       synchronized(mutex):
         暂停态（approval / summary_done）：保留 activeAction，running=false，返回
-        终止态（limited / interrupted / error）：清空 activeAction，running=false，返回
+        终止态（limited / interrupted / error 或其他未知状态）：清空 activeAction，running=false，返回
         finish：清空 activeAction；队列非空则继续循环，否则 running=false 返回
   catch (Throwable e):
-    synchronized(mutex): errorMessage / activeAction=null / runStatus=error / running=false
+    if isInterrupted(session):                       // 中断优先：不写 errorMessage、不发 echo_error
+      synchronized(mutex): activeAction=null / runStatus=interrupted / running=false
+      emit action_run_status(interrupted)
+      return
+    synchronized(mutex): errorMessage = 异常类名 + ": " + 消息 / activeAction=null / runStatus=error / running=false
     emit echo_error、action_run_status(error)
   finally:
     synchronized(mutex): running = false
@@ -173,19 +257,26 @@ drive(session):
 每一轮按顺序检查：
 
 1. 当前线程被中断或控制面 `ctx.interrupt=true` → 发 `action_run_status(interrupted)` 后退出；
-2. 推理次数达到 `maxInferCount` 或工具调用次数达到 `maxToolCallCount` → `limited` 退出；
-3. 递增推理次数，执行单轮流水线 `inferRound(session)`；
+2. 推理次数达到 `maxInferCount` 或工具调用次数达到 `maxToolCallCount`（`>=0` 且已达上限）→ `limited` 退出；
+3. 递增 `currentInferCount`，创建本轮上下文 `turn = createTurnContext(session)`
+   ，执行单轮流水线 `inferRound(session, turn)`；
 4. 再次检查中断（线程中断或控制面开关）→ `interrupted` 退出；
 5. 再次检查工具调用次数上限 → `limited`；
-6. 无历史消息 → `finish`；
-7. `resolvedSummaryResult(session)` 命中 → 发射 `action_summary_done`；默认（`enableAutoContinueSummary=false`）置
-   `summary_done` 并发射 `action_run_status` 后退出（等待外部 `resume`）；开启时保持 `running` 直接 `continue`
-   以重组后的历史继续下一轮，中断、审批与限额检查仍在后续轮次生效；
-8. `truncateOrCompressMessageList(session)` 命中 → 内部 `continue`（不对外暴露瞬时状态）；
-9. 末条消息为带 `tool_calls` 的 assistant → `onToolCallsApproval` 判定：需要审批则预置审批表，置 `approval`
-   ，发射 `action_approval_required` + `action_run_status` 后退出；
-10. 若本轮发生过压缩/截断且无需审批 → `continue`；
-11. 末条为无 `tool_calls` 的 assistant：
+6. 无历史消息 → `finish` 退出；
+7. 取末条消息 `msg = toAiMessage(session, last)`；
+8. `resolvedSummaryResult(session, turn)` 命中（已重组历史、归档丢弃消息并触发 `SUMMARY_RESOLVED`）：发射
+   `action_summary_done`（data = 总结 assistant 消息）；默认（`enableAutoContinueSummary=false`）置 `summary_done` 并发射
+   `action_run_status(summary_done)` 后退出（等待外部 `resume`）；开启时保持 `running` 直接 `continue` 以重组后的历史继续下一轮，
+   中断、审批与限额检查仍在后续轮次生效；
+9. `applyHistoryCompress(session, turn)` 执行压缩策略并应用决策（返回 `hasCompressed`；在审批门之前执行）；
+10. 若 `msg` 为 `AssistantMessage` → `applyToolCallApprovalGate`：
+    - 无 `tool_calls` 直接返回；
+    - 触发 `TOOL_REQUESTS_PARSED` 阶段钩子并重新读取被改写后的 assistant 消息的 `tool_calls`，再为空则返回；
+    - `onToolCallsApproval` 按 `ApprovalPolicy` 链判定：需要审批则预置审批表，置 `approval`
+      ，发射 `action_approval_required`
+        + `action_run_status(approval)` 后退出；
+11. 若本轮发生过压缩/截断（`hasCompressed=true`）且未在审批门退出 → `continue`（不对外暴露瞬时状态）；
+12. 末条为无 `tool_calls` 的 assistant：
     - `handleStructureResult` 命中 → 注入结果存储指令/临时工具，内部 `continue`；
     - 否则置 `finish` 退出。
 
@@ -199,12 +290,13 @@ drive(session):
   的 assistant 则不投递（保证 `assistant(tool_calls)` 后紧跟同序 `tool` 消息）；其余情况安全。
 - **总结轮独占 `isSummaryExclusive`**：`activeAction == summary` 或历史中存在 `summary` 类型消息时不投递。
 - **投递过程 `drainPendingMessages`**：在锁内一次性取出队列全部消息并清空；逐条处理：**先发射 `echo_interject`**
-  （先回显），再写入 `session.messageList` 与当前目标消息列表（`modelReq.getMessageList()`，为 null 时仅写历史，且跳过
-  `toAiMessage()` 为 null 的项）；若该消息关联了 action，则写入 `session.activeAction`。
+  （先回显），再触发 `MessageLifecycleHook` 的 `INTERJECT_DELIVERED` 阶段钩子，再写入 `session.messageList` 与当前目标消息列表
+  （`modelReq.getMessageList()`，为 null 时仅写历史；转换使用 `agent.toAiMessage(session, msg)`（codec 优先），转换结果为 null
+  的项不加入目标列表）；若该消息关联了 action，则写入 `session.activeAction`。
 
 消费时机（每轮 `inferRound` 内两处）：
 
-1. **轮首**：在消息转换、技能/工具/RAG 推荐之前消费，保证追加内容能参与本轮推荐与上下文构建；
+1. **轮首**：在消息转换、提示词槽位装配与工具阶段之前消费，保证追加内容能参与本轮推荐与上下文构建；
 2. **工具执行之后**：在 `recycleToolMessage` 之后、`mergeTopSystemMessage` 与模型调用之前消费（此时 assistant/tool
    已成对完整）。
 
@@ -212,61 +304,97 @@ drive(session):
 
 ## 5. 单轮流水线 `inferRound`
 
-顺序如下（★ 为事件发射点）：
+顺序如下（★ 为事件发射点；提示词与工具阶段由插件管线驱动）：
 
-0. 通过 `agent.resolveRuntime(session)` 获取本轮生效的运行期依赖上下文；
-1. `ensureRuntime(session)`，初始化 `modelReq`（消息与工具列表为 `CopyOnWriteArrayList`）；
-2. 预填 `ToolCallContextHolder`：`request` / `ctx` / `modelReq` / `session`；
-3. ★ `echo_progress("准备上下文...")` → 轮首安全边界投递队列（★ `echo_interject`）；
-4. `HitlMessage → AiMessage` 转换（跳过 null 及 `toAiMessage()` 为 null 的项）；
-5. 上下文注入 `HitlContextInjector.inject`（均用 `add(0, ...)` 前置，执行顺序为 `injectPrompt → injectPositiveRag →
-   injectSkills → injectTools`，先执行的排在更靠近对话消息的末尾以命中 KV Cache）：
-    - 外部系统提示词（`injectPrompt`：`session.promptInjector` 为 null 时跳过，回调返回 `List<String>`，忽略 null/空白项，
-      逆序遍历插入保证返回列表顺序与最终 system 顺序一致，★ `echo_system_inject`）；
-    - 主动 RAG（`injectPositiveRag`：最后一条标准消息为 user 时检索，前置 `SystemMessage` 注入，★ `echo_system_inject`）；
-    - 技能推荐与技能清单（`injectSkills`：★ `echo_system_inject`、`echo_skill`）；
-    - 工具收集（`toolManager.listTools()`）、LRU 过滤、暴露工具逐个发射（★ `definition_tool`）、动态工具提示（★
-      `echo_dynamic_tool`）、暴露工具名（★ `echo_lru_tools`）；
-6. 工具调用执行 `HitlToolCallExecutor.execute`（开头 ★ `echo_progress("工具调用中...")`，`ToolManager.callTool`
-   可经控制面拦截器拦截，结果回填 ★ `echo_tool`、`tool`）；
+0. `ensureRuntime(session)`；补全 `turn`
+   的 `session` / `agentContext` / `runtime` / `pipeline`（`pipeline = resolvePipeline(session)`）；
+   创建 `AiRequest modelReq`（消息与工具列表为 `CopyOnWriteArrayList`）并 `turn.setModelReq(modelReq)`；
+1. 预填 `ToolCallContextHolder`：`request` / `ctx` / `modelReq` / `session`；
+2. ★ `echo_progress("准备上下文...")` → 轮首安全边界投递队列（★ `echo_interject`，见 §4）；
+3. `HitlMessage → AiMessage` 转换（跳过 null 及转换结果为 null 的项）：逐条先触发 `HISTORY_READY` 阶段钩子，再用
+   `agent.toAiMessage(session, msg)` 转换（`MessageCodec` 优先，未命中回退内置 `HitlMessage.toAiMessage()`）；
+4. 提示词槽位装配 `applyPromptContributors`：
+    - 遍历管线中启用的 `PromptContributor`，调用 `contribute(turn)` 收集 `PromptSection`（忽略 null / 空白内容；变换类异常按
+      `failOpen` 分级处理）；
+    - 按 `(PromptSlot.ordinal(), section.order, 注册顺序)`
+      稳定排序（槽位顺序：`STABLE_SYSTEM → TOOL_DYNAMIC → SKILL_LIST →
+      SKILL_RECOMMEND → RAG_POSITIVE → DYNAMIC_TURN`）；
+    - 逐段构造 `SystemMessage` 前缀并发射 `section.eventType`（默认 `echo_system_inject`
+      ；内置动态工具 `echo_dynamic_tool`、
+      技能清单 `echo_skill`），`data = HitlMessage.fromAiMessage(sysMsg)`；
+    - 前缀非空时重建 `modelReq.messageList = 前缀 + 原消息列表`（`CopyOnWriteArrayList`
+      ）；注入内容不写入 `session.messageList`；
+5. 工具阶段 `applyToolStage`（`enableTools=false` 时直接返回）：
+    - 工具来源：`runtime.toolManager().listTools()` + 管线中启用的 `ToolContributor.contributeTools(turn)`
+      （异常按 `failOpen` 处理）；
+    - 保护名单初值：来源工具中 `HitlContextInjector.isFixedTool(tool, ctx)` 命中的工具名（动态加载 / 技能 / RAG / 回收固定工具），
+      再叠加各启用 `ToolFilter.protectedToolNames(turn)`；
+    - `ToolFilter` 链按序归约（返回 null 表示保持当前列表）；
+    - 引擎兜底恢复被裁掉的受保护工具（按来源顺序补回尾部、去重）；
+    - 暴露工具逐个发射 ★ `definition_tool`（并加入 `modelReq.toolList`）；`enableLruTools=true` 时发射 ★ `echo_lru_tools`
+      （工具名列表）；
+6. 工具调用执行 `HitlToolCallExecutor.execute`（开头 ★ `echo_progress("工具调用中...")`
+   ；实际调用经 `agent.invokeToolCallAround`
+   的 `ToolCallAround` 链，旧 `HitlToolCallInterceptor` 由适配器位于链最内层；结果回填经 `agent.fromAiMessage`（codec 优先）、
+   触发 `TOOL_RESULT_APPENDED` 阶段钩子，非预执行项发射 ★ `echo_tool`、`tool`）；
 7. 历史回收 `HitlHistoryCompactor.recycleToolMessage`（★ `echo_recycle_map`）；
 8. 工具执行后安全边界投递队列（★ `echo_interject`）；
-9. `mergeTopSystemMessage` 合并置顶 system（`<system_scope>` 包裹）；
+9. `mergeTopSystemMessage` 合并置顶 system（`<system_scope>` 包裹；位于槽位装配之后）；
 10. 记录 `session.toolList` 快照（不含结构化临时工具），若存在 `structureResultTool` 则追加到 `modelReq.toolList`；
-11. `ctx.enableEchoRequestPayload` 时发射 ★ `echo_request_payload`；
-12. ★ `echo_progress("模型推理中...")` → `HitlModelInvoker.invoke`：
-    - `model` 实现 `StreamAiModel` 时走 `stream(modelReq, consumer)`，每个携带增量内容（text / thinking /
-      toolCallRequestList 至少一项非空）的分片发射 ★ `echo_assistant_delta`（data = `AssistantMessageChunk`，仅含
-      finishReason / usage 的空分片不发射），结束后用 `StreamChunkMergeHelper.merge` + `fromChunk`
-      合并为完整 `AssistantMessage`；
-    - 普通 `AiModel` 走 `model.generate(modelReq)`，不发射 `echo_assistant_delta`；
-13. assistant 消息写入 `modelReq` 与 `session.messageList`（★ `assistant`），携带 `tool_calls` 时逐个发射 ★ `request_tool`；
-14. ★ `echo_progress("推理完成")`；
+11. 模型调用 `invokeModelWithPlugins`：
+    - `resolveModel`：启用 `ModelCallHook` 按序提供模型（非 null 覆盖；最终 model 为 null 抛 `IllegalStateException`）；
+    - `beforeModel`：启用 `ModelCallHook` 按序改写请求（非 null 覆盖并回写 `turn.modelReq`）；
+    - `ctx.enableEchoRequestPayload` 时发射 ★ `echo_request_payload`（在 `beforeModel` 之后）；
+    - ★ `echo_progress("模型推理中...")`；
+    - 执行 `ModelCallAround` 链（索引 0 最外层；终点 `HitlModelInvoker.invoke(session, model, req, chunkListener)`）；
+      `StreamAiModel` 流式分片先逐个触发启用钩子的 `onChunk`（观察类异常隔离），分片携带增量内容（text / thinking /
+      toolCallRequestList 至少一项非空）时发射 ★ `echo_assistant_delta`，结束后 `StreamChunkMergeHelper.merge + fromChunk`
+      合并为完整 `AssistantMessage`；普通 `AiModel` 走 `generate`；
+    - `afterModel`：启用 `ModelCallHook` 按序后处理（非 null 覆盖）；结果仍为 null 抛
+      `IllegalStateException("model generate result is null!")`；
+12. assistant 消息写入 `modelReq`（`turn.modelReq` 优先），经 `agent.fromAiMessage`（codec 优先）转换；
+    触发 `ASSISTANT_RECEIVED` 阶段钩子后写入 `session.messageList`（★ `assistant`），携带 `tool_calls` 时逐个发射
+    ★ `request_tool`；
+13. ★ `echo_progress("推理完成")`；
+14. 触发 `TURN_FINISHED` 阶段钩子（msg=null）；
 15. 单轮重置：`clear()` 清空 `toolCallApprovalList` / `toolPreCalledResultList`
     （保留容器、计数、`recycleMap`、`lruToolNames`、`structureResult` 等）。
 
-说明：注入到 `modelReq` 的临时系统消息（外部系统提示词、主动 RAG、技能推荐、技能清单、动态工具提示）**不写入
-** `session.messageList`。
+说明：注入到 `modelReq` 的临时系统消息（提示词槽位片段）**不写入** `session.messageList`；`PromptSection` 的槽位顺序即最终
+system 消息顺序（稳定内容靠前以命中 KV Cache，动态内容靠近对话消息）。
 
 ---
 
 ## 6. 上下文注入规则
 
-- **外部系统提示词**：`session.promptInjector` 非空时每轮推理回调 `inject(session)`，返回 `List<String>` 非空则逐条以
-  `SystemMessage` 前置注入（逆序插入保证返回顺序与最终 system 顺序一致，忽略 null/空白项），发射 `echo_system_inject`；
-  `injectPrompt` 最先执行，因而位于注入区末尾、最靠近对话消息，适合随会话/请求动态变化的补充内容。
-- **技能**：需 `enableSkills && enableTools && runtime.skillsTools() != null`。推荐需 `enableSkillRecommend`
-  且 `runtime.ragWorker().getModel() != null` 且存在用户文本；推荐内容以 `SystemMessage` `add(0, ...)`
-  注入并发射 `echo_system_inject`；技能清单非空时同样前置注入并发射 `echo_skill`。
-- **工具**：需 `enableTools`。收集 `runtime.toolManager().listTools()` 后走 `filterTools`：
-    - `enableLruTools=false` 时直接全量暴露；
-    - 开启时：先取 `maxLruToolsCount` 的约 25%（至少 3 个）高频 LRU 工具（`lruToolNames`
-      头部），再追加语义推荐工具（需 `enableLruToolRecommend` 且 embedding 模型可用），最后补剩余 LRU 工具，`LinkedHashSet`
-      去重后单遍截断到 `maxLruToolsCount`；
-    - 框架固定工具按名称后缀识别并始终保留：动态加载工具（开启 LRU 时）、技能工具（开启技能时）、RAG 工具（开启 RAG
-      时）、回收工具（开启回收结果或参数时）。
-- **主动 RAG**：需 `enableRags && enablePositiveRag && runtime.ragWorker() != null`，且最后一条标准消息为 user
-  且文本非空；检索结果以 `SystemMessage` 前置注入并发射 `echo_system_inject`。
+提示词注入统一由 `PromptContributor` 插件按槽位声明，由 `HitlPluginCoordinator.applyPromptContributors` 统一装配系统消息
+前缀并发射事件；插件不直接操作 `modelReq.messageList` 头部。内置插件（名称 / order 见 [plugin.md](./plugin.md)）：
+
+| 内置插件（name / order）                                                             | 槽位                | 事件                   | 启用与输出                                                                                                                                                                            |
+|--------------------------------------------------------------------------------|-------------------|----------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DynamicToolPromptContributor`（`builtin:prompt:dynamic-tool-loader` / 100）     | `TOOL_DYNAMIC`    | `echo_dynamic_tool`  | `enableTools && enableLruTools`；`DynamicToolLoaderTools.SYSTEM_PROMPT` 非空白时输出片段                                                                                                  |
+| `SkillListPromptContributor`（`builtin:prompt:skill-list` / 200）                | `SKILL_LIST`      | `echo_skill`         | `enableSkills && enableTools && runtime.skillsTools() != null`；`SkillsHelper.convertSkillDefinitionsAsSystemPrompt` 非空时输出                                                        |
+| `SkillRecommendPromptContributor`（`builtin:prompt:skill-recommend` / 300）      | `SKILL_RECOMMEND` | `echo_system_inject` | `enableSkills && enableTools && enableSkillRecommend`，且 `skillsTools / ragWorker / model` 非空、技能非空、存在末条用户文本；按 embedding 相似度取前 `skillRecommendCount` 个技能，输出 `# 技能推荐` 列表（守卫通过即返回片段） |
+| `PositiveRagPromptContributor`（`builtin:prompt:positive-rag` / 400）            | `RAG_POSITIVE`    | `echo_system_inject` | `enableRags && enablePositiveRag`，且 `ragWorker` 与 `model` 非空、最后一条标准消息为带文本的 user；`RagTools.rag_search(text, positiveRagCount)` 有结果时输出 `search relative documents: ...`（JSON 序列化）  |
+| `PromptInjectorPluginAdapter`（`adapter:prompt-injector` / `Integer.MAX_VALUE`） | `DYNAMIC_TURN`    | `echo_system_inject` | `session.promptInjector() != null`；动态读取 `inject(session)` 返回列表，非空白项按返回顺序各输出一个片段（section order 从 0 递增）                                                                            |
+
+- **槽位顺序**：`STABLE_SYSTEM` → `TOOL_DYNAMIC` → `SKILL_LIST` → `SKILL_RECOMMEND` → `RAG_POSITIVE` → `DYNAMIC_TURN`；
+  同槽位按 `section.order` 升序、同序按插件注册顺序稳定保持。`STABLE_SYSTEM` 当前无内置贡献者，可由自定义插件提供稳定系统提示词。
+- **片段与事件**：`PromptSection` 由 `PromptSection.of(slot, content)`（order=0、事件 `echo_system_inject`）或
+  `of(slot, order, content, eventType)` 构造；内容空白或为 null 的片段被忽略；注入到 `modelReq` 的临时系统消息不写入
+  `session.messageList`。
+- **工具阶段**（`applyToolStage`）：工具来源为 `runtime.toolManager().listTools()` + 启用的 `ToolContributor`；内置
+  `LruToolFilter`（`builtin:tool:lru-filter` / 1000，`enableTools && enableLruTools`）实现 LRU 保留 / 语义推荐 / 淘汰：
+    - 先保留 `lruToolNames` 头部约 25%（至少 3 个）常用工具，再追加语义推荐工具（需 `enableLruToolRecommend` 且 embedding
+      模型可用），
+      再补剩余 `lruToolNames`，按 `LinkedHashSet` 去重后单遍截断到 `maxLruToolsCount`；
+    - 框架固定工具（`HitlContextInjector.isFixedTool`：动态加载工具、技能工具、RAG 工具、回收工具，按名称后缀识别）始终保留；
+      `ToolFilter` 链之外，引擎还会按来源顺序恢复被裁掉的受保护工具（包含各过滤器 `protectedToolNames` 声明的名称）；
+    - 暴露工具逐个发射 `definition_tool`，开启 LRU 时发射 `echo_lru_tools`。
+- **合并置顶**：`enableMergeTopSystemMessage=true` 时 `mergeTopSystemMessage` 在槽位装配与工具阶段之后执行，把所有
+  `SystemMessage` 用 `<system_scope>...</system_scope>` 包裹后合并置顶。
+- **兼容说明**：`ctx.toolCallApprovalStrategy`、`ctx.toolCallInterceptor`、`session.promptInjector` 旧 API 保留，分别由
+  `ApprovalStrategyPluginAdapter`、`ToolCallInterceptorPluginAdapter`、`PromptInjectorPluginAdapter` 适配为插件参与管线。
 
 ---
 
@@ -288,10 +416,11 @@ id，命中 assistant 停止）：
     - **审批判定**：审批表中同 id 项 `reject=true` → 返回拒绝占位文本（不计入失败熔断）；
     - **外部预执行结果**：`toolPreCalledResultList` 同 id 命中直接采用内容；
     - **结构化临时工具**：调用名匹配 `structureResultTool` 时通过 `ToolRawHelper` 直接执行；
-   - 其余走 `toolManager.support` / `callTool`，结果非 `CharSequence` 时通过 `runtime.jsonSerializer()` 序列化；
-   - **控制面拦截器**：`ctx.toolCallInterceptor` 非空时，`ToolManager.callTool`
-     调用点改为 `interceptor.callTool(request, manager)`，由拦截器决定委托 `manager.callTool(request)` 或短路返回；本地工具与
-     MCP 工具统一生效；
+   - 其余走 `toolManager.support` 校验，再经 `agent.invokeToolCallAround(session, turn, request, toolManager)` 调用：
+     执行 `ToolCallAround` 链（索引 0 最外层，终点 `manager.callTool(request)`）；旧 `ctx.toolCallInterceptor` 由
+     `ToolCallInterceptorPluginAdapter` 适配为链最内层（order=`Integer.MAX_VALUE`，仅 `ctx` 拦截器非 null 时启用并动态读取，
+     null 时走 `next.proceed(request)`）；本地工具与 MCP 工具统一生效；结果非 `CharSequence` 时通过
+     `runtime.jsonSerializer()` 序列化；
     - 执行异常（非审批拒绝、非结构化调用）累加 `toolFailureCountMap["name##arguments"]`
       并返回错误文本占位；任务内部兜底异常也会生成占位 `ToolMessage`，避免被误判为超时；
 4. **等待与超时**：按 `toolCallMaxWaitTimeoutSeconds` 等待 `CountDownLatch`
@@ -301,34 +430,47 @@ id，命中 assistant 停止）：
     - 对齐模式（`enableAlignToolCallResultOrder` 默认 `true`）：先移除之前预置的同 id tool 消息，再按 `tool_calls`
       请求顺序回填全部结果；
     - 非对齐模式：直接追加本轮新产生的结果；
-    - 新回填结果按最终写入顺序发射 `echo_tool` 与 `tool`（预置已执行项不重复发射）；
+   - 每条结果回填时经 `agent.fromAiMessage(session, toolMsg)`（codec 优先）转会话消息并写入历史，随后触发
+     `TOOL_RESULT_APPENDED` 阶段钩子（预执行结果也触发）；非预执行结果按最终写入顺序发射 `echo_tool` 与 `tool`；
     - 任何拒绝/超时/异常/限额占位都生成 `ToolMessage`，保证 `assistant(tool_calls)` 与 tool 消息始终成对。
 
 ---
 
-## 8. 历史压缩与回收（`HitlHistoryCompactor`）
+## 8. 历史压缩与回收
 
-- **截断/总结压缩 `truncateOrCompressMessageList`**：从尾部向前收集标准消息，达到 `maxHistoryCount`
-  时触发；先 `trimHeadUnpairedToolCalls` 移除头部连续的未配对 tool 标准消息（遇到非标准或非 tool 消息即停止，避免误删）。
-    - 总结模式（`enableSummaryHistory=true`）：`compressBySummary`
-      腾出位置、清空最后一条有效标准助手消息的工具调用列表并追加 `summary` 消息；后续由 `resolvedSummaryResult`
-      在模型产出总结助手消息后重组历史（保留首条 system、首条 user、末条 user，追加 `summary all.`、总结 assistant
-      消息与 `continue`），并默认触发 `summary_done` 暂停；`enableAutoContinueSummary=true` 时保持 `running` 自动继续。
-    - 截断模式：`truncateHistory` 保留首条 system、首条 user、末条 user（按原顺序插回头部）。
-- **历史归档 `historyList`**：受控制面 `enableKeepHistoryList`（默认 `true`
-  ）控制；开启时，历史截断/总结压缩替换 `session.messageList`
-  时，将其丢弃、不再保留的消息按对象身份判定后深拷贝追加到 `session.historyList`（`AiMessage.copy()`
-  由各消息实现类各自深拷贝、`ToolCallRequest.copy()` 拷贝工具调用，`HitlMessage.copy()`
-  委托内部 `AiMessage`，`rawMessage/rawRequest` transient 不复制），保证 `historyList + messageList`
-  为完整会话历史且尽量不重复；`resolvedSummaryResult` 重组时同样只归档丢弃消息。关闭时不再归档被丢弃消息，
-  `ensureRuntime` 会释放已有 `historyList` 并保持为 `null`，适用于自动化场景节省内存。
+- **压缩决策与应用**：`applyHistoryCompress(session, turn)` 依次询问启用的 `HistoryCompressPolicy`（异常按 `failOpen` 处理），
+  取首个 `triggered=true` 的 `CompressDecision`（字段：`triggered` / `messageList` 保留消息 / `summaryMessage` 摘要消息 /
+  `pauseAfter` 预留 / `reason` 诊断信息）。引擎统一应用：
+    1. `effectList = decision.messageList + decision.summaryMessage`（各自非 null 时按序拼接）；
+    2. `HitlHistoryCompactor.trimHeadUnpairedToolCalls(effectList)` 修复头部未配对 tool；
+    3. `archiveDiscardedHistory(session, beforeList, afterList, turn)` 归档被丢弃消息（按对象身份判定，经
+       `agent.copyMessage`（codec 优先）深拷贝追加到 `session.historyList`，逐条触发 `HISTORY_ARCHIVED` 阶段钩子）；
+    4. 替换 `session.messageList` 为新的 `CopyOnWriteArrayList`；触发 `HISTORY_COMPRESSED` 阶段钩子（msg=null）；
+    5. 命中返回 `true`，供 `runGenerateLoop` 在审批门之后 `continue`；未命中返回 `false`。
+- **内置默认策略 `DefaultHistoryCompressPolicy`**（`builtin:compress:default` / 1000，`enabled = enableTruncateHistory`）：
+  从历史尾部向头部收集标准消息（跳过下标 0），达到 `maxHistoryCount` 时触发（保留首条 system、首条 user、末条 user 的规则
+  在策略内部决定）：
+    - `enableSummaryHistory=true`（总结模式）：必要时腾出头部位置并清空末条标准 assistant 的工具调用列表，生成 `summary` 消息
+      （优先调用管线中首个启用的 `SummaryGenerator.generate(turn)`；无生成器或返回 null
+      时回退 `HitlMessage.fromSummary(true)`）；
+      后续由 `resolvedSummaryResult` 在模型产出总结助手消息后重组历史（保留首条 system、首条 user、末条 user，追加经
+      `agent.fromAiMessage` 转换的 `summary all.`、总结 assistant 消息与 `continue`），并归档丢弃消息、触发
+      `SUMMARY_RESOLVED` 阶段钩子；默认触发 `summary_done` 暂停，`enableAutoContinueSummary=true` 时保持 `running` 自动继续；
+    - 截断模式：保留首条 system、首条 user、末条 user 按原顺序插回。
+- **历史归档 `historyList`**：受控制面 `enableKeepHistoryList`（默认 `true`）控制；开启时，截断/总结压缩替换
+  `session.messageList` 以及 `resolvedSummaryResult` 重组时，将丢弃、不再保留的消息按对象身份判定后深拷贝追加到
+  `session.historyList`（`agent.copyMessage`，`MessageCodec` 优先，未命中回退 `HitlMessage.copy()`，内部 `AiMessage.copy()`
+  由各消息实现类各自深拷贝、`ToolCallRequest.copy()` 拷贝工具调用，`rawMessage/rawRequest` transient 不复制），保证
+  `historyList + messageList` 为完整会话历史且尽量不重复。关闭时不再归档被丢弃消息，`ensureRuntime` 会释放已有
+  `historyList` 并保持为 `null`，适用于自动化场景节省内存。
 - **引用回收 `recycleToolMessage`**：开启 `enableRecycleToolMessage` / `enableRecycleToolArgument` 时，对超出保留条数且长度超过阈值的
-  tool 结果与工具参数执行 `RecycleTools.recycleArguments`，生成 `ref://xxx` 占位并写入 `session.recycleMap`；
+  tool 结果与工具参数执行 `RecycleTools.recycleArguments`，生成 `ref://xxx` 占位并写入 `session.recycleMap`；仍由
+  `HitlHistoryCompactor.recycleToolMessage` 在 `inferRound` 中作为内置步骤执行（不属于压缩策略插件）；
   同时经 `RecycleTools.setRecycleMap(recycleMap)` 将同一映射写入 `ToolCallContextHolder`
   （键为 `RecycleTools.CONTEXT_KEY_RECYCLE_MAP`），回收工具 `ref_content` 通过 `RecycleTools.getRecycleMap()` 读取还原内容，
   工具线程上下文由 `ToolCallContextHolder.copyOf()` 传播。回收后映射非空或发生变化时发射 `echo_recycle_map`。
 - **置顶 system 合并 `mergeTopSystemMessage`**：`enableMergeTopSystemMessage=true` 时把 `modelReq` 中所有 `SystemMessage`
-  用 `<system_scope>...</system_scope>` 包裹后合并为单条置于列表头部。
+  用 `<system_scope>...</system_scope>` 包裹后合并为单条置于列表头部（位于提示词槽位装配与工具阶段之后）。
 
 ---
 
@@ -339,8 +481,15 @@ id，命中 assistant 停止）：
   `HitlEventEmitter.emit` 构造事件并填充 `timestamp`，`fireEvent` 在 `synchronized(this)` 内递增 `eventSeq`（从 1 开始），
   `timestamp <= 0` 时再兜底填充，随后**同步、同线程、按注册顺序**
   依次调用消费者；单个消费者抛出的异常被捕获隔离，不影响其他消费者与推理流程。
-- **发射顺序**
-  ：与状态和消息写入顺序严格一致。工具并行执行期间不在工作线程发射事件，统一在结果回填阶段按最终消息写入顺序发射 `echo_tool` / `tool`。
+- **发射顺序**：与状态和消息写入顺序严格一致。提示词阶段先于工具阶段：`echo_progress(准备上下文...)`
+  →（可选）`echo_interject`
+  → 按槽位正序 `echo_dynamic_tool` / `echo_skill` / `echo_system_inject` → `definition_tool × N` → `echo_lru_tools`
+  →（若有工具执行）`echo_progress(工具调用中...)` → `echo_tool` / `tool` →（模型阶段）`echo_request_payload` →
+  `echo_progress(模型推理中...)` → `echo_assistant_delta` → `assistant` → `request_tool × N` → `echo_progress(推理完成)`。
+  工具并行执行期间不在工作线程发射事件，统一在结果回填阶段按最终消息写入顺序发射 `echo_tool` / `tool`。
+- **阶段钩子异常上报**：`MessageLifecycleHook` 观察类异常被隔离，发射 `echo_error`，data 为
+  `plugin [name] error on action: 异常类: 消息`（`onMessage` 的 action 为 `onMessage:阶段名`）；变换/决策类默认 fail-fast，
+  进入 `error` 状态（`failOpen=true` 时降级忽略）。
 - **事件清单**（完整 data 载荷说明见 `HitlAgentEventType` 与 [plan.md](./plan.md) §4.3）：
 
 | 类别    | 事件                                                                                                                                                                                                           |
@@ -349,6 +498,8 @@ id，命中 assistant 停止）：
 | 消息与工具 | `definition_tool`、`request_tool`、`assistant`、`echo_tool`、`tool`                                                                                                                                              |
 | 状态控制  | `action_run_status`、`action_approval_required`、`action_summary_done`                                                                                                                                         |
 
+- 提示词类回显事件（`echo_dynamic_tool` / `echo_skill` / `echo_system_inject`）由提示词槽位装配阶段统一发射，data 为
+  `HitlMessage.fromAiMessage(SystemMessage)`；`echo_error` 同时用于驱动/推理异常与插件异常上报。
 - 事件不写入历史、不进入快照字段；上层适配层可基于这些事件翻译为 SSE 等前端协议。
 - **打字机分步消费**：`echo_assistant_delta` 仅携带增量内容，上层可用 `step` / `currStep` 状态机区分思考与正文
   （初始均 `start`，分片含 `thinking` → `currStep=think`，含 `text` → `currStep=content`；`currStep != step` 时输出
@@ -371,16 +522,21 @@ id，命中 assistant 停止）：
 | `interrupted`  | 线程中断或控制面中断开关退出 | 新输入重新 `append`（调用前自动重置开关）                                                             |
 | `error`        | 驱动/推理异常        | 读取 `errorMessage`，新输入重新 `append`                                                      |
 
-- **审批暂停**：`onToolCallsApproval` 依据策略（默认 `AnyTagAllowHitlToolCallApprovalStrategy(auto)`
-  ；未配置时使用）为本轮所有调用预置审批表：需审批项 `reject=true`，无需审批项 `reject=false`；会话在 `approval`
-  暂停并发射 `action_approval_required`（`toolCalls` + `approvals`）。外部只需回填拒绝项；`resolveApproval`
-  仅复制 `id / reject / rejectReason`，空列表/`null` 视为全部批准。
+- **审批暂停**：`onToolCallsApproval` 先清空审批表，再依次询问管线中启用的 `ApprovalPolicy`（任意策略返回 `true` 即需审批，
+  只能收紧不能放宽；策略异常按 `failOpen` 处理）。管线无策略时回退 `ctx.toolCallApprovalStrategy`，仍为空则使用默认
+  `AnyTagAllowHitlToolCallApprovalStrategy(auto)`（带 `auto` tag 自动放行，其余需审批，`def == null` 或无 tag 时
+  fail-closed）；
+  旧策略由 `ApprovalStrategyPluginAdapter`（order 0、始终启用）动态读取。本轮所有调用预置审批表：需审批项 `reject=true`，
+  无需审批项 `reject=false`；会话在 `approval` 暂停并发射 `action_approval_required`（`toolCalls` + `approvals`）。
+  外部只需回填拒绝项；`resolveApproval` 仅复制 `id / reject / rejectReason`，空列表/`null` 视为全部批准。
 - **结构化输出**：`enableStructureResult=true` 且 `structureResultType` 非空时，无工具调用的 assistant
   会被注入 `please call tool "...result_store_<uuid>"...`
   指令与临时结果工具并内部续跑；模型调用该工具后写入 `session.structureResult`，最终从 `session.structureResult()`
   获取 `data / success / message`。
-- **异常**：驱动外层捕获 `Throwable`，写入 `errorMessage`（异常类 + 消息），置 `error`，发射 `echo_error`
-  与 `action_run_status(error)`；状态迁移与 `running` 复位在同一锁内完成，避免错误窗口的丢失唤醒。
+- **异常**：驱动外层捕获 `Throwable`，先判断是否处于中断（线程中断或控制面开关）：是则清空 `activeAction`、置
+  `interrupted`、发射 `action_run_status(interrupted)`（不写 `errorMessage`、不发 `echo_error`）；否则写入
+  `errorMessage`（异常类全名 + `": "` + 消息），置 `error`，发射 `echo_error` 与 `action_run_status(error)`；状态迁移与
+  `running` 复位在同一锁内完成，避免错误窗口的丢失唤醒。
 - **控制面中断**：`HitlAgentContext.interrupt` 为 `volatile` 开关，外部线程置为 `true`
   后，驱动在下一次检查点（循环顶部或 `inferRound` 之后）以 `interrupted` 退出并发射 `action_run_status(interrupted)`
   ；每次驱动接口调用前自动重置为 `false`。
@@ -395,26 +551,27 @@ id，命中 assistant 停止）：
 
 全部为无参获取方法：
 
-| 方法                 | 返回类型                | 说明                                                                                                                             |
-|--------------------|---------------------|--------------------------------------------------------------------------------------------------------------------------------|
-| `model()`          | `AiModel`           | 必需，执行 `generate(AiRequest)` 返回 `AssistantMessage`；实现 `StreamAiModel` 时走流式并发射 `echo_assistant_delta`；返回 null 会触发异常进入 `error` 状态 |
-| `toolManager()`    | `ToolManager`       | 工具清单与执行；支持 `AbstractMcpToolGatewayManager` 或自定义实现（如 `ContextAppToolManager`）                                                   |
-| `ragWorker()`      | `RagWorker`         | 推荐与主动 RAG 的 embedding 能力；未配置时技能/工具推荐自动跳过，不抛异常                                                                                  |
-| `skillsTools()`    | `SkillsTools`       | 技能清单提供者；未配置时跳过技能注入                                                                                                             |
-| `jsonSerializer()` | `IJsonSerializer`   | 用于工具参数/结果与结构化结果的序列化                                                                                                            |
-| `toolPool()`       | `ExecutorService`   | 工具并行执行线程池                                                                                                                      |
-| `embeddingCache()` | `RagEmbeddingCache` | 语义推荐 embedding 缓存                                                                                                              |
+| 方法                 | 返回类型                 | 说明                                                                                                                             |
+|--------------------|----------------------|--------------------------------------------------------------------------------------------------------------------------------|
+| `model()`          | `AiModel`            | 必需，执行 `generate(AiRequest)` 返回 `AssistantMessage`；实现 `StreamAiModel` 时走流式并发射 `echo_assistant_delta`；返回 null 会触发异常进入 `error` 状态 |
+| `toolManager()`    | `ToolManager`        | 工具清单与执行；支持 `AbstractMcpToolGatewayManager` 或自定义实现（如 `ContextAppToolManager`）                                                   |
+| `ragWorker()`      | `RagWorker`          | 推荐与主动 RAG 的 embedding 能力；未配置时技能/工具推荐自动跳过，不抛异常                                                                                  |
+| `skillsTools()`    | `SkillsTools`        | 技能清单提供者；未配置时跳过技能注入                                                                                                             |
+| `jsonSerializer()` | `IJsonSerializer`    | 用于工具参数/结果与结构化结果的序列化                                                                                                            |
+| `toolPool()`       | `ExecutorService`    | 工具并行执行线程池                                                                                                                      |
+| `embeddingCache()` | `RagEmbeddingCache`  | 语义推荐 embedding 缓存                                                                                                              |
+| `plugins()`        | `HitlPluginRegistry` | 插件注册表来源；默认 `HitlPluginRegistry.EMPTY`，不配置插件时返回空注册表                                                                             |
 
 解析优先级：`session.getRuntimeContext()` 非空时使用 Session 的，否则使用 `agent.getRuntimeContext()`；后者为 null 时懒创建
 `DefaultHitlRuntimeContext`。
 
 ### 11.2 实现类
 
-| 实现类                            | 解析与默认值行为                                                                                                                                                                                                                                                                                                               |
-|--------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `DefaultHitlRuntimeContext`    | 字段式持有 7 项依赖；`jsonSerializer` 默认 `new Json2Serializer()`；`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`；`embeddingCache` 为 null 时 `embeddingCache()` 回退 `RagEmbeddingCache.sharedEmbeddingCache()`                                                                                                                          |
-| `ContextHitlRuntimeContext`    | 持有 `IContext`（默认 `new ListableNamingContext()`）与 `toolPool`（默认 `SHARED_TOOL_POOL`）；model / toolManager / ragWorker / skillsTools / IJsonSerializer / RagEmbeddingCache 均通过 `context.getBean(类型)` 解析；jsonSerializer 未注册时回退固定实例 `new Json2Serializer()`；embeddingCache 未注册时回退 `RagEmbeddingCache.sharedEmbeddingCache()` |
-| `DelegatingHitlRuntimeContext` | 构造要求非空 parent；7 个可空覆盖字段，字段非空时返回本类值，否则委托 parent；`withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache` 返回自身支持链式调用                                                                                                                         |
+| 实现类                            | 解析与默认值行为                                                                                                                                                                                                                                                                                                                                                                                                            |
+|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DefaultHitlRuntimeContext`    | 字段式持有 7 项依赖；`jsonSerializer` 默认 `new Json2Serializer()`；`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`；`embeddingCache` 为 null 时 `embeddingCache()` 回退 `RagEmbeddingCache.sharedEmbeddingCache()`；`plugins` 字段默认 `HitlPluginRegistry.EMPTY`（getter null 安全）                                                                                                                                                             |
+| `ContextHitlRuntimeContext`    | 持有 `IContext`（默认 `new ListableNamingContext()`）与 `toolPool`（默认 `SHARED_TOOL_POOL`）；model / toolManager / ragWorker / skillsTools / IJsonSerializer / RagEmbeddingCache 均通过 `context.getBean(类型)` 解析；jsonSerializer 未注册时回退固定实例 `new Json2Serializer()`；embeddingCache 未注册时回退 `RagEmbeddingCache.sharedEmbeddingCache()`；`plugins()` 从 `context.getBeans(HitlAgentPlugin.class)` 收集插件（context 为 null 返回 `EMPTY`）      |
+| `DelegatingHitlRuntimeContext` | 构造要求非空 parent；7 个可空覆盖字段 + `plugins` 覆盖注册表，字段非空时返回本类值，否则委托 parent；`withPlugins(HitlPluginRegistry)` 直接设置（null 恢复委托父），`withPlugins(HitlAgentPlugin...)` 以 `HitlPluginRegistry.of(plugins)` 覆盖子注册表；`plugins()` 子注册表非 null 时返回 `merge(parent.plugins(), 子)`，否则委托 parent；`withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache` 返回自身支持链式调用 |
 
 共享资源：
 
@@ -435,12 +592,17 @@ id，命中 assistant 停止）：
 
 ### 11.4 其他扩展点
 
-| 扩展点                                         | 说明                                                                                                                                                                      |
-|---------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `HitlAgentContext.toolCallApprovalStrategy` | 自定义审批策略，实现 `needApproval(call, def, ctx)`；`def == null` 或工具无 tag 时默认策略 fail-closed 需审批                                                                                  |
-| `HitlAgentContext.toolCallInterceptor`      | 自定义工具调用拦截器（`HitlToolCallInterceptor`）：直接拦截 `ToolManager.callTool`，统一覆盖本地工具与 MCP 工具；为 null 时直接调用 manager，可委托 `manager.callTool` 或短路返回结果                                  |
-| `HitlAgentSession.promptInjector`           | 会话级额外系统提示词注入器（`HitlPromptInjector`）：每轮构建模型请求时回调 `inject(session)` 返回 `List<String>`，前置注入为 `SystemMessage` 并发射 `echo_system_inject`，不写入会话历史，位于内置技能/工具/RAG 提示词之后（更靠近对话消息） |
-| 内置工具                                        | `RecycleTools`、`DynamicToolLoaderTools` 需由使用方注册进 `ToolManager`，基座不主动装载                                                                                                  |
+| 扩展点                                         | 说明                                                                                                                                                                                                                                                                   |
+|---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `HitlAgentContext.toolCallApprovalStrategy` | 自定义审批策略，实现 `needApproval(call, def, ctx)`；`def == null` 或工具无 tag 时默认策略 fail-closed 需审批；旧 API，现由 `ApprovalStrategyPluginAdapter` 转为 `ApprovalPolicy` 参与审批链                                                                                                            |
+| `HitlAgentContext.toolCallInterceptor`      | 自定义工具调用拦截器（`HitlToolCallInterceptor`）：直接拦截 `ToolManager.callTool`，统一覆盖本地工具与 MCP 工具；为 null 时直接调用 manager，可委托 `manager.callTool` 或短路返回结果；旧 API，现由 `ToolCallInterceptorPluginAdapter` 转为 `ToolCallAround` 最内层                                                           |
+| `HitlAgentSession.promptInjector`           | 会话级额外系统提示词注入器（`HitlPromptInjector`）：每轮构建模型请求时回调 `inject(session)` 返回 `List<String>`，注入为 `SystemMessage` 并发射 `echo_system_inject`，不写入会话历史；旧 API，现由 `PromptInjectorPluginAdapter` 转为 `PromptContributor`（`DYNAMIC_TURN` 槽位、order `Integer.MAX_VALUE`，位于提示词区末尾、最靠近对话消息） |
+| 内置工具                                        | `RecycleTools`、`DynamicToolLoaderTools` 需由使用方注册进 `ToolManager`，基座不主动装载                                                                                                                                                                                               |
+
+插件机制（详见 [plugin.md](./plugin.md)）：实现 `HitlAgentPlugin` 及能力接口后，可通过容器 Bean（`ContextHitlRuntimeContext`
+收集 `HitlAgentPlugin`）、`agent.plugins(...)` / `addPlugin(...)`、`session.plugins(...)` / `addPlugin(...)`
+装配；合并优先级（低 → 高）为内置默认插件 → 旧 API 适配器 → 容器 `runtime.plugins()` → Agent → Session，同名 `name()`
+后者覆盖前者；解析结果 `HitlPipeline` 为不可变快照，`drive` 开头与 `setPlugins` 时置脏重建。
 
 工具执行线程可通过 `ToolCallContextHolder` 获取当前上下文：`HitlAgent.HOLDER_KEY_REQUEST`（请求视图）、`HOLDER_KEY_CTX`
 （控制面）、`HOLDER_KEY_MODEL_REQ`（模型请求）、`HOLDER_KEY_SESSION`（会话数据面，例如读取会话运行态或写入自定义运行态；
@@ -469,10 +631,12 @@ id，命中 assistant 停止）：
       `enableKeepHistoryList=true` 时也补齐 `historyList`，关闭时释放为 `null`）、
       `ConcurrentHashMap`（`recycleMap`，过滤 null
       key/value、计数表）并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`；
+  - 插件管线不随快照保留，恢复后在首次 `ensureRuntime` / `drive` 时按当前容器 / Agent / Session 插件配置双检重建；
     - 事件消费者需要外部重新 `onEvent` 注册。
 - **不随快照恢复的内容**：
     - transient 运行时接线：`runtimeContext`、`pendingMessageActionMap`（未投递消息与 action 的关联）、`running`、`mutex`、
-      `eventConsumers`、`promptInjector`、`cache`；
+      `eventConsumers`、`promptInjector`、`cache`、`plugins`（会话级插件注册表）、`pluginPipeline`（管线快照）、
+      `pluginPipelineDirty`（脏标记）；恢复后按当前配置重新装配插件并重建管线（`drive` 开头会置脏重建）；
     - `ToolRawDefinition` 的 transient 绑定：`bindMethod` / `bindClass` / `bindTarget`
       （结构化临时工具在需要时按 `structureResultType` 自动重建）；
   - 控制面接口 / Class 类型字段（`toolCallApprovalStrategy`、`toolCallInterceptor`、`structureResultType`、`custom` 等）无法由
@@ -486,14 +650,23 @@ id，命中 assistant 停止）：
 
 1. `assistant(tool_calls)` 后必须紧跟同序 tool 消息；`enableAlignToolCallResultOrder` 默认 `true`。
 2. 插话只在安全边界插入；总结独占轮（存在 `summary` 消息或 `activeAction=summary`）不投递插话。
-3. 待投递消息先发射 `echo_interject`，再写入历史。
+3. 待投递消息先发射 `echo_interject`，触发 `INTERJECT_DELIVERED` 阶段钩子后再写入历史。
 4. 同一 Session 任意时刻只有一个驱动循环（`running` + `mutex` 单飞）。
 5. 暂停态（`approval` / `summary_done`）下带消息的 `append` 只入队，不自动续跑。
 6. 审批表 / 预执行表只活一轮；审批暂停出口预置全量条目。
-7. 系统消息注入使用 `add(0, ...)`，稳定内容靠前以命中 KV Cache；外部提示词等动态内容最先执行、位于注入区末尾（最靠近对话消息）。
+7. 系统消息注入统一经 `PromptContributor` 槽位装配（`STABLE_SYSTEM → TOOL_DYNAMIC → SKILL_LIST → SKILL_RECOMMEND →
+   RAG_POSITIVE → DYNAMIC_TURN`），按 `(slot.ordinal(), section.order, 注册顺序)` 稳定排序，稳定内容靠前以命中 KV Cache，
+   动态内容（如外部提示词）靠近对话消息；插件禁止直接操作 `modelReq.messageList` 头部，注入片段不写入历史。
 8. 历史末尾已执行的 `tool_call_id` 幂等跳过，不重复执行。
 9. 任何工具异常 / 超时 / 限额 / 拒绝都生成 `ToolMessage` 占位，不破坏 assistant/tool 配对。
 10. 运行期依赖统一经 `resolveRuntime(session)` 获取：Session 级上下文优先于 Agent 级上下文。
 11. 控制面中断开关为 `volatile`，外部置 `true` 触发 `interrupted` 退出并发射 `action_run_status(interrupted)`
     ；每次接口调用前自动重置为 `false`。
-12. 工具调用统一经 `ToolManager.callTool`；设置 `ctx.toolCallInterceptor` 时由拦截器包裹该调用，异常生成错误占位并计入同参数失败熔断。
+12. 工具调用统一经 `ToolCallAround` 链调用（终点 `ToolManager.callTool`）；旧 `ctx.toolCallInterceptor`
+    由适配器位于链最内层，异常生成错误占位并计入同参数失败熔断。
+13. 插件安全门只能收紧：审批策略任意返回 `true` 即需审批（无策略回退旧策略/默认）；中断、限额、配对修复与压缩归档应用由引擎统一执行，
+    插件只产出决策/变换。
+14. 插件异常分级：观察类（`MessageLifecycleHook`、`onChunk`、`enabled` 判定）异常隔离并发 `echo_error`；变换/决策类默认
+    fail-fast 进入 `error`，`failOpen=true` 时降级忽略；`MessageCodec` 异常按 `failOpen` 处理并可回退内置转换。
+15. 插件来源按“内置默认 → 旧 API 适配器 → 容器 → Agent → Session”合并，同名 `name()` 后者覆盖前者；解析后的 `HitlPipeline`
+    为不可变快照且 transient，驱动前（`drive` 开头）与 `setPlugins` 时置脏重建。

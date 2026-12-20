@@ -107,11 +107,11 @@ context.addBean("dynamicToolLoaderTools", new DynamicToolLoaderTools(toolManager
 
 ### 2.1 运行期上下文实现与解析规则
 
-| 实现类                            | 说明                                                                                                                                                                                                                                                                                          |
-|--------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `DefaultHitlRuntimeContext`    | 字段式实现：`setModel` / `setToolManager` / `setRagWorker` / `setSkillsTools` / `setJsonSerializer` / `setToolPool` / `setEmbeddingCache`；`jsonSerializer` 默认 `Json2Serializer`，`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`，`embeddingCache` 为 null 时回退 `RagEmbeddingCache.sharedEmbeddingCache()` |
-| `ContextHitlRuntimeContext`    | 按类型从 `IContext` 解析依赖；`jsonSerializer` 未注册回退 `Json2Serializer`，`embeddingCache` 未注册回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`toolPool` 默认共享线程池                                                                                                                                          |
-| `DelegatingHitlRuntimeContext` | 委托包装器：以父上下文为基础，仅覆盖非空字段；提供链式 `withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache`                                                                                                                            |
+| 实现类                            | 说明                                                                                                                                                                                                                                                                                                                                                 |
+|--------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DefaultHitlRuntimeContext`    | 字段式实现：`setModel` / `setToolManager` / `setRagWorker` / `setSkillsTools` / `setJsonSerializer` / `setToolPool` / `setEmbeddingCache` / `setPlugins`；`jsonSerializer` 默认 `Json2Serializer`，`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`，`embeddingCache` 为 null 时回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`plugins` 默认 `HitlPluginRegistry.EMPTY` |
+| `ContextHitlRuntimeContext`    | 按类型从 `IContext` 解析依赖（`plugins()` 收集容器中全部 `HitlAgentPlugin` Bean，`context` 为 null 时返回空注册表）；`jsonSerializer` 未注册回退 `Json2Serializer`，`embeddingCache` 未注册回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`toolPool` 默认共享线程池                                                                                                                            |
+| `DelegatingHitlRuntimeContext` | 委托包装器：以父上下文为基础，仅覆盖非空字段；提供链式 `withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache` / `withPlugins`；`plugins()` 返回父注册表与子注册表按 `HitlPluginRegistry.merge` 合并后的视图（子注册表为 null 时直接委托父）                                                                                     |
 
 解析规则：`agent.resolveRuntime(session)` 优先返回 `session.getRuntimeContext()`，为空则返回 `agent.getRuntimeContext()`（为
 null 时懒创建 `DefaultHitlRuntimeContext`）。
@@ -134,6 +134,68 @@ Spring Boot 场景由 `i2f-springboot-ai-starter` 的 `AiAgentAutoConfiguration`
   `ContextHitlRuntimeContext(new SpringContext(applicationContext))`；
 - `i2f.springboot.ai.agent.hitl.enable`（默认 `true`）：容器中无其他 `HitlAgent` 时注册 `HitlAgent` 并挂载可选的
   `HitlRuntimeContext` Bean。
+
+### 2.2 插件扩展（可选）
+
+HitlAgent
+的提示词注入、消息阶段钩子与编解码、历史压缩策略、模型调用钩子与环绕、工具过滤与调用环绕、工具审批策略等均通过 `HitlAgentPlugin`
+扩展（完整机制见 [plugin.md](./plugin.md)）。插件可在四个位置注册，合并优先级由低到高依次为：
+
+1. 内置插件（`HitlBuiltinPlugins`）与旧 API 适配器（`HitlLegacyAdapterPlugins`）；
+2. 容器级：`HitlRuntimeContext.plugins()`，`ContextHitlRuntimeContext` 自动收集容器中全部 `HitlAgentPlugin` Bean（Spring
+   Boot 场景只需把插件声明为 Spring Bean）；
+3. Agent 级：`agent.plugins(...)`（覆盖）/ `agent.addPlugin(...)`（追加），对本 Agent 的所有会话生效；
+4. Session 级：`session.plugins(...)` / `session.addPlugin(...)`，仅对本会话生效，优先级最高。
+
+合并规则：按 `plugin.name()` 合并（`name()` 默认类名），同名后者覆盖前者；同一能力的插件按 `order()` 稳定排序（默认 `0`
+，环绕链中越小越靠外层）；`enabled(session)` 默认 `true`，返回 `false` 时本轮跳过。
+
+```java
+import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.hitl.plugin.HitlTurnContext;
+import i2f.ai.std.agent.hitl.plugin.approval.ApprovalPolicy;
+import i2f.ai.std.agent.hitl.plugin.prompt.PromptContributor;
+import i2f.ai.std.agent.hitl.plugin.prompt.PromptSection;
+import i2f.ai.std.agent.hitl.plugin.prompt.PromptSlot;
+import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.tool.definition.ToolDefinition;
+
+import java.util.Collections;
+import java.util.List;
+
+// 示例 1：自定义提示词贡献者，声明 DYNAMIC_TURN 槽位（槽位顺序见 plugin.md §5）
+PromptContributor customPrompt = new PromptContributor() {
+    @Override
+    public String name() {
+        return "custom:prompt";
+    }
+
+    @Override
+    public List<PromptSection> contribute(HitlTurnContext ctx) {
+        return Collections.singletonList(PromptSection.of(PromptSlot.DYNAMIC_TURN, "请始终使用中文回答。"));
+    }
+};
+agent.addPlugin(customPrompt);                 // Agent 级追加（对本 Agent 的所有会话生效）
+// 或：session.addPlugin(customPrompt);       // Session 级，仅本会话生效（优先级最高）
+// 或：runtime.setPlugins(HitlPluginRegistry.of(customPrompt)); // 容器级（DefaultHitlRuntimeContext）
+
+// 示例 2：审批策略插件（任意策略返回 true 即需要审批，只能收紧不能放宽）
+ApprovalPolicy denyShell = new ApprovalPolicy() {
+    @Override
+    public String name() {
+        return "custom:approval:shell";
+    }
+
+    @Override
+    public boolean needApproval(HitlTurnContext ctx, ToolCallRequest call, ToolDefinition def) {
+        return call != null && "shell".equals(call.getName());
+    }
+};
+agent.addPlugin(denyShell);
+```
+
+旧 API（`HitlPromptInjector`、`toolCallInterceptor`、`toolCallApprovalStrategy`
+）仍然可用，基座通过 `HitlLegacyAdapterPlugins` 三个适配器接入插件管线，行为与改造前一致（详见 plugin.md §11）。
 
 ---
 
@@ -173,7 +235,13 @@ if (last != null && last.toAiMessage() != null) {
 - `createSession` 会生成会话标识 `session.getSessionId()`（32 位小写无连字符 UUID），可用于持久化存储与恢复（见 §12）。
 - `append` 是阻塞的：空闲时由调用线程完成整个驱动过程，返回时 `runStatus` 为 `finish`、暂停状态或终止状态。
 
-事件里常用的有：`echo_progress`、`echo_interject`、`definition_tool`、`echo_dynamic_tool`、`echo_lru_tools`、`echo_assistant_delta`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
+事件里常用的有：`echo_progress`
+（“准备上下文...”/“模型推理中...”/“推理完成”）、`echo_interject`、`echo_dynamic_tool`、`echo_skill`、`echo_system_inject`、`definition_tool`、`echo_lru_tools`、`echo_recycle_map`、`echo_request_payload`
+（需开启 `enableEchoRequestPayload`）、`echo_assistant_delta`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
+
+提示词装配事件按槽位正序发射（`echo_dynamic_tool` → `echo_skill` → `echo_system_inject`
+），且先于工具阶段的 `definition_tool` / `echo_lru_tools`；旧 API `promptInjector`
+注入的片段由 `PromptInjectorPluginAdapter` 在 `DYNAMIC_TURN` 槽位按片段顺序发射 `echo_system_inject`。
 
 > 打字机效果：当本轮生效的 `model` 实现 `StreamAiModel` 时，模型推理过程中会逐分片发射 `echo_assistant_delta`
 > （data = `AssistantMessageChunk`，携带本次增量的 `text` / `thinking` / `toolCallRequestList`），上层 UI
@@ -254,6 +322,10 @@ agent.appendMessage(session, HitlMessage.fromAiMessage(new UserMessage("顺便�
 默认审批策略为 `AnyTagAllowHitlToolCallApprovalStrategy(auto)`：带 `auto` tag 的工具自动放行，其余需要审批；`def == null`
 或工具无 tag 时默认拒绝（fail-closed）。
 
+审批判定优先走插件管线中的 `ApprovalPolicy` 链：多个策略依次询问，任意策略返回 `true` 即需要审批（只能收紧、不能放宽），
+策略抛出的异常按 `failOpen()` 处理；管线中没有启用的策略时，回退控制面 `toolCallApprovalStrategy`，仍为空则回退默认策略。
+旧 API 的 `toolCallApprovalStrategy` 由 `ApprovalStrategyPluginAdapter`（order 0）适配进链中，行为与改造前一致。
+
 当本轮存在需要审批的调用时，`append` 返回时 `runStatus=approval`，审批表已预置全量条目（需审批 `reject=true`
 ，无需审批 `reject=false`），同时发射 `action_approval_required`（`toolCalls` + `approvals`
 ）。外部只需回填拒绝项并调用 `resolveApproval`：
@@ -314,6 +386,8 @@ ctx.setToolCallInterceptor(new HitlToolCallInterceptor() {
 });
 ```
 
+- 基座通过 `ToolCallInterceptorPluginAdapter` 将控制面拦截器接入 `ToolCallAround` 链（order `Integer.MAX_VALUE`
+  ，位于链最内层、最接近 `manager.callTool`），前置审批判定与执行前的参数校验不可绕过；
 - 拦截器为 `null` 时直接调用 `manager.callTool(request)`，行为与未配置一致；
 - 如需访问会话数据面，可在拦截器内通过 `ToolCallContextHolder.get(HitlAgent.HOLDER_KEY_SESSION)` 获取；
 - 拦截器抛出的异常由执行器捕获，生成 `call tool error! ...` 占位结果，并计入同工具同参数失败熔断；
@@ -324,7 +398,8 @@ ctx.setToolCallInterceptor(new HitlToolCallInterceptor() {
 ## 6. 会话总结暂停与恢复
 
 开启 `enableTruncateHistory`（默认 `true`）且 `enableSummaryHistory`（默认 `true`）时，历史达到 `maxHistoryCount`（默认
-30）后会插入 `summary` 消息触发总结。模型产出总结后历史已被压缩重组，默认会话在 `summary_done`
+30）后会插入 `summary` 消息触发总结（压缩决策由内置插件 `DefaultHistoryCompressPolicy`
+产出，引擎统一应用与归档，详见 [plugin.md](./plugin.md) §7）。模型产出总结后历史已被压缩重组，默认会话在 `summary_done`
 暂停并发射 `action_summary_done`
 。截断/压缩总结及总结重组时被丢弃的消息会深拷贝追加到 `session.historyList`
 （可经 `session.historyMessages()` / `session.getHistoryList()` 读取），保证 `historyList + messageList` 为完整会话历史；
@@ -477,7 +552,7 @@ HitlAgentSession autoSession2 = agent.completeAutoContinue(
 session.onEvent(event -> {
     String type = event.getType();
     if (HitlAgentEventType.ECHO_ERROR.equals(type)) {
-        // 驱动/推理异常，data 为异常类 + 消息
+        // 驱动/推理异常：data 为 "异常类全名: 消息"；插件隔离异常为 "plugin [name] error on action: 异常类全名: 消息"
         System.err.println(event.getData());
     } else if (HitlAgentEventType.ACTION_RUN_STATUS.equals(type)) {
         // runStatus 变更，data 为新状态值
@@ -570,9 +645,10 @@ if (restored != null) {
   `ConcurrentHashMap` 容器并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`（事件消费者需重新 `onEvent`
   注册）。
 - 不随快照保留：`runtimeContext` / `running` / `mutex` / `eventConsumers` / `pendingMessageActionMap` / `cache`、
-  `ToolRawDefinition` 的绑定字段，
+  `promptInjector` / `plugins` / `pluginPipeline` / `pluginPipelineDirty`、`ToolRawDefinition` 的绑定字段，
   以及控制面中的接口/Class 字段（`toolCallApprovalStrategy`、`toolCallInterceptor`、`structureResultType`、`custom` 等），
-  恢复后如需这些能力请由使用方重新注入配置；`toolList` 快照为接口列表，恢复后可为空，下一轮推理会重新填充。
+  恢复后如需这些能力请由使用方重新注入配置（会话级 `promptInjector` / `plugins` 同样需重新设置，容器与 Agent 级插件不受影响）；
+  `toolList` 快照为接口列表，恢复后可为空，下一轮推理会重新填充。
 - 自定义存储：实现 `HitlAgentSessionStore` 的 `store(HitlAgentSession)` 与 `load(String sessionId)`
   即可按自己的方案（数据库 / Redis / 对象存储等）接入持久化与恢复。
 
@@ -632,3 +708,9 @@ think / content 分割行（`============` 换行 `currStep ...`）。更多说�
 9. **`runStatus=error`**：读取 `session.getErrorMessage()`，常见原因包括模型返回 null、模型或 `toolManager` 未配置但模型调用了工具等。
 10. **控制面中断开关被重置**：`ctx.setInterrupt(true)` 仅在当前驱动序列生效；每次接口调用前（含 `append` / `resume` /
     `resolveApproval` / `createSession`）会自动重置为 `false`，这是预期行为。
+11. **插件异常导致 `runStatus=error`**：插件默认 `failOpen()=false`，变换/决策类插件抛出的异常会中止驱动，`errorMessage` 形如
+    `java.lang.IllegalStateException: plugin [<name>] failed on <action>: ...`；观察类钩子（消息阶段钩子、`onChunk`
+    ）异常会被隔离并以
+    `echo_error` 上报（`plugin [<name>] error on action: 异常类全名: 消息`），不会中断驱动。需要忽略插件自身异常时覆盖
+    `failOpen()` 返回 `true`；插件只对特定会话/场景生效时检查其 `enabled(session)` 返回值。详见 [plugin.md](./plugin.md)
+    §3.5。

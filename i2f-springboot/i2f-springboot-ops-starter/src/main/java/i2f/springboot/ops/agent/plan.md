@@ -128,15 +128,22 @@ resources/assets/ops/agent/
 - **无跨请求服务端状态**：历史消息、`sessionRecordsMap`、`recycleMap`、`lruToolNames`、`truthContent`、`memoryBucket`、
   `toolPreCalledResultList`、`toolApprovalList` 等全部由前端随请求携带。
 - **运行期上下文分层**：基座 `HitlRuntimeContext` 统一提供
-  `model()/toolManager()/ragWorker()/skillsTools()/jsonSerializer()/toolPool()/embeddingCache()`（全部无参获取方法）。
+  `model()/toolManager()/ragWorker()/skillsTools()/jsonSerializer()/toolPool()/embeddingCache()/plugins()`（全部无参获取方法；
+  `plugins()` 默认 `HitlPluginRegistry.EMPTY`）。
     - Agent 自身上下文：直接复用容器中注册的 `HitlAgent` Bean（`AiAgentAutoConfiguration` 注册，已挂载
       `ContextHitlRuntimeContext` Bean）；Bean 缺失时抛 `IllegalStateException`，提示开启
-      `i2f.springboot.ai.agent.hitl.enable=true`，不提供本地兜底实例。
+      `i2f.springboot.ai.agent.hitl.enable=true`，不提供本地兜底实例；`ContextHitlRuntimeContext.plugins()` 收集容器中
+      全部 `HitlAgentPlugin` Bean（`context` 为 null 返回空注册表）。
     - 会话级覆盖：创建 Session 后以 `new DelegatingHitlRuntimeContext(agent.getRuntimeContext())` 包装，
       依次 `withToolManager(toolWrapper)`、`withModel(AgentModelFactory.create(req))`、`withRagWorker(ragWorker)`、
-      `withSkillsTools(skillsTools)`，并 `session.setRuntimeContext(...)`。
+      `withSkillsTools(skillsTools)`，并 `session.setRuntimeContext(...)`；不覆盖 `plugins`（继承容器与 Agent 级插件；
+      `DelegatingHitlRuntimeContext.withPlugins(...)` 可按需追加请求级插件，Session 级 `session.addPlugin(...)` 亦可，
+      均为 transient 随请求丢弃；ops 当前未注册任何插件）。
     - 解析规则：`HitlAgent.resolveRuntime(session)` 为 Session 指定优先，否则 Agent 自身；基座内部推理与工具执行统一通过
       `resolveRuntime(session)` 获取依赖。
+    - 插件管线合并：`resolvePipeline(session)` 合并内置插件、旧 API 适配器与各层注册表（优先级低 → 高：内置
+      `HitlBuiltinPlugins` → 旧 API 适配器 `HitlLegacyAdapterPlugins` → 容器 `runtime.plugins()` → Agent 级 → Session 级；
+      同名按 `name()` 后者覆盖前者并移尾），管线快照按 `session.pluginPipeline` 脏标记双检重建。
 - **委托覆盖规则**：`DelegatingHitlRuntimeContext` 不设 override 标志字段，每个无参 getter 均为「本类字段非空用本类的，
   否则委托 parent」；链式 `withXxx` 不支持显式覆盖为 `null`。
 - **共享重资源，避免泄漏**：
@@ -246,8 +253,15 @@ resources/assets/ops/agent/
     - 工具定义 tags 非空且全部包含于自动审批标签集合：免审批；
     - 其余（含工具定义不存在、tags 为空）：需要审批。
 
-> 基座 `HitlToolCallExecutor` 在工具执行末尾才清空 `toolCallApprovalList` / `toolPreCalledResultList` 容器内容，
-> 因此创建 Session 后、`resume` 前预置的审批/预执行数据在 `executeCall` 时始终有效。
+> 基座单轮 `inferRound` 末尾清空 `toolCallApprovalList` / `toolPreCalledResultList` 容器内容（保留容器实例），因此
+> 创建 Session 后、`resume` 前预置的审批/预执行数据在 `executeCall` 时始终有效；审批门前触发 `TOOL_REQUESTS_PARSED`
+> 钩子并重读 `tool_calls`，随后 `HitlPluginInvoker.onToolCallsApproval` 先以新列表重置审批表，按
+> `toolManager.listTools()` 建立工具定义映射后为本轮每个 toolCall 预置 `reject=needApproval`
+> （默认需审批）。审批判定优先走 `ApprovalPolicy` 插件链
+> （任意策略 `needApproval(...)` 为 true 即需审批，只能收紧；异常按 `failOpen` 处理），无启用策略时回退
+> `ctx.toolCallApprovalStrategy` 再回退默认策略；ops
+> 的 `AgentApprovalStrategy` / `FullAccessHitlToolCallApprovalStrategy`
+> 由 `ApprovalStrategyPluginAdapter`（order 0）适配入链。
 
 ### 3.5 总结轮（summary-history）
 
@@ -321,6 +335,12 @@ resources/assets/ops/agent/
 - 适配层在驱动线程内直接通过 `SseSecureWriter` 发送的事件（不经过 `session.fireEvent`）：
   `echo_truth_content`、`echo_truth_prompt`、`echo_loop_engineering`、`echo_session_records_map`、`echo_truth_sync`、
   `echo_attach_files`、`echo_async_tasks`，以及 `echo_usage`（由桥接层按需发送）。
+- 提示词事件按槽位正序发射（`ECHO_DYNAMIC_TOOL` → `ECHO_SKILL` → `ECHO_SYSTEM_INJECT`），且提示词阶段
+  `applyPromptContributors` 先于工具阶段 `applyToolStage`（`DEFINITION_TOOL` / `ECHO_LRU_TOOLS`）；`AgentPromptInjector`
+  经 `PromptInjectorPluginAdapter` 位于 `DYNAMIC_TURN` 槽位（最后装配、最靠近对话消息），`ECHO_SYSTEM_INJECT` 正序到达，
+  桥接层按预构建队列顺序消费。
+- 插件异常（`ECHO_ERROR` data）可能为 `plugin [<name>] error on action: 异常类全名: 消息`，桥接层统一转为错误信封；
+  变换/决策类插件异常默认 fail-fast（`plugin [<name>] failed on <action>: ...`，`failOpen()=true` 时忽略）。
 
 ---
 
@@ -390,7 +410,8 @@ resources/assets/ops/agent/
 
 ### 5.4 工具过滤与固定工具
 
-`AgentToolManagerWrapper implements ToolManager`：
+`AgentToolManagerWrapper implements ToolManager`（作为会话运行期上下文的 `toolManager()`，其 `listTools()` 是基座
+`applyToolStage` 的工具来源）：
 
 - `listTools()`：合并本地工具与委托 `ToolManager` 工具（本地优先，委托工具 `putIfAbsent`），并按 `bindClass` 过滤：
     - `MemoryTools`：`enableMemories`；
@@ -413,7 +434,19 @@ resources/assets/ops/agent/
     - 回收开关开启时：`RecycleTools`；
     - `enableLoopEngineering` 时：`LoopEngineeringTools`。
 - 固定工具绕过方式：固定工具名前置写入 `session.lruToolNames`（去重），并把 `ctx.maxLruToolsCount` 设为
-  `前端 lruToolMaxSize（默认 20）+ 固定工具数`。
+  `前端 lruToolMaxSize（默认 20）+ 固定工具数`；其中 `SessionRecordTools`/`TmpFileTools`/`TruthStoreTools`/
+  `MemoryTools`/`LoopEngineeringTools` 不在基座 `isFixedTool` 内置四类中，必须依赖前置 `lruToolNames` 与名额补偿避免被裁剪。
+
+基座插件工具阶段（`HitlPluginCoordinator.applyToolStage`，`ctx.enableTools=true` 时执行）：
+
+1. 收集来源：`runtime.toolManager().listTools()`（即 `AgentToolManagerWrapper` 已过滤列表）+ 全部 `ToolContributor` 贡献
+   的工具；
+2. 计算保护名单：`HitlContextInjector.isFixedTool` 命中的基座四类工具 + 各 `ToolFilter.protectedToolNames`；
+3. 按注册顺序归约 `ToolFilter` 链：内置 `LruToolFilter`（`builtin:tool:lru-filter`，order 1000）保留
+   `max(3, maxLruToolsCount*0.25)` 个头部 LRU 名 → 追加 embedding 推荐工具（`enableLruToolRecommend`）→ 追加其余
+   `lruToolNames` → 截断至 `maxLruToolsCount` → 遍历来源追加 `isFixedTool` 命中工具 → 回写 `session.lruToolNames`；
+4. 恢复被 filter 裁掉的保护名单工具并追加至尾部；
+5. 逐个工具发射 `DEFINITION_TOOL` 并写入 `modelReq.toolList`，`enableLruTools` 时发射 `ECHO_LRU_TOOLS`。
 
 ---
 
@@ -448,6 +481,12 @@ ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`、`enable
 消息，关闭 `historyList` 归档以节省内存）；其余配置使用基座 `HitlAgentContext` 默认值
 （`enableParallelToolCalls=true`、`enableAlignToolCallResultOrder=true`、`enablePositiveRag=false`、`enableTruncateHistory=true`、
 `enableStructureResult=false`、`maxInferCount=300`、`maxToolCallCount=300`、推荐个数 5 等）；模型、工具包装器、RAG、技能通过会话运行期上下文注入。
+
+旧扩展点与插件管线：控制面 `toolCallApprovalStrategy`、`toolCallInterceptor` 与会话级 `promptInjector` 均由
+`HitlLegacyAdapterPlugins` 的适配器接入插件管线（`ApprovalStrategyPluginAdapter` order 0、
+`ToolCallInterceptorPluginAdapter` 与 `PromptInjectorPluginAdapter` order `Integer.MAX_VALUE`）；ops 不注册自定义插件。
+注意：容器中若存在 `HitlAgentPlugin` Bean，会被 `ContextHitlRuntimeContext.plugins()` 自动收集并对所有 ops 请求生效；
+请求级插件应使用 Session 级 `session.addPlugin(...)` 或会话级 `withPlugins(...)`。
 
 ---
 
@@ -487,8 +526,9 @@ ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`、`enable
     - 消息双向转换（user/assistant/tool/system/附件/图片压缩，`AiMessageVo` ↔ `HitlMessage`）；
     - `AssistantMessageChunk` 透传与 `assistant_done` 定稿（text/thinking/toolCallRequestList/usage）；
   - 工具定义 → `AiToolDefinitionDto`；审批项直接使用基座 `HitlToolCallApproval`；
-      - 事件映射表覆盖（每个事件类型，含提示词载体队列消费）；
-      - sessionId 校验、审批策略、ActiveRun 注册/注销/重复注册拒绝/取消。
+      - 事件映射表覆盖（每个事件类型，含提示词载体队列消费与槽位正序事件顺序）；
+      - sessionId 校验、审批策略（含经 `ApprovalStrategyPluginAdapter` 的插件管线判定）、ActiveRun 注册/注销/重复注册拒绝/取消；
+      - 旧 API 适配回归（`HitlPromptInjector` / `toolCallInterceptor` / `toolCallApprovalStrategy` 经基座适配器行为一致）。
 - 人工/集成验收项（见 `todo.md` 验收清单）：加密开关、模型列表、工具标签、临时文件上传/下载/预览、普通对话流式、
   工具调用自动执行/审批暂停/拒绝回传、多轮工具循环展示顺序、LRU/回收映射/载荷回显、插话、总结、异步任务、webjs 表单、
   TTS、取消/断连后状态、多会话并发隔离。
@@ -499,6 +539,11 @@ ops 差异覆盖：`maxHistoryCount=50`、`enableSummaryHistory=false`、`enable
 
 - **运行期上下文隔离**：共享 `HitlAgent` Bean 或默认 `HitlRuntimeContext` Bean 为单例，请求级依赖只能通过 Session 级
   `DelegatingHitlRuntimeContext` 覆盖，不得写入共享 Bean；`DelegatingHitlRuntimeContext` 不支持显式覆盖为 null。
+- **插件注册作用域**：插件按 内置 → 旧 API 适配器 → 容器 `runtime.plugins()`（`ContextHitlRuntimeContext` 收集
+  `HitlAgentPlugin` Bean）→ Agent 级 → Session 级 合并，同名后者覆盖并移尾；`agent.plugins(...)`/`addPlugin(...)` 写入
+  共享 `HitlAgent` Bean 后对所有请求生效，请求级插件必须使用 Session 级（transient，随请求丢弃）。插件变换/决策类异常
+  默认 fail-fast 并进 error 路径发射 `ECHO_ERROR`，需忽略时覆写 `failOpen()` 返回 `true`；观察类钩子异常被隔离并发射
+  `plugin [<name>] error on action: ...`。
 - **线程池生命周期**：工具线程池复用基座 `HitlAgent.SHARED_TOOL_POOL`（不随请求关闭）；`AgentChatService` 自有的
   `driverPool` 在 Spring 销毁时关闭；新增共享线程池需统一生命周期管理。
 - **工具对 `ToolCallContextHolder` 的隐性依赖**：驱动前注入、finally 清理，避免线程复用污染或 NPE。
