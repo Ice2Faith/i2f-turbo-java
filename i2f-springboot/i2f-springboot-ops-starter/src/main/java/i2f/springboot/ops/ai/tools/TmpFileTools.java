@@ -255,6 +255,13 @@ public class TmpFileTools {
         return metadata;
     }
 
+    /**
+     * 将一个本地文件，转换为一个临时文件的链接，使得可以允许以临时文件的方式连接访问到真实的本地文件
+     *
+     * @param file
+     * @return
+     * @throws IOException
+     */
     public UploadTmpFileMetadata linkFile(File file) throws IOException {
         String linkFullPath = FileToolUtils.normalizeFile(file).getAbsolutePath();
         String link = "link://" + linkFullPath;
