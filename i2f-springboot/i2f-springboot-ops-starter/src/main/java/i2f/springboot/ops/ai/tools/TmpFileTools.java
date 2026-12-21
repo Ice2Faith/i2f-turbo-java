@@ -21,11 +21,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
-import java.io.File;
-import java.io.FileNotFoundException;
-import java.io.IOException;
-import java.io.InputStream;
+import java.io.*;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
@@ -115,6 +113,7 @@ public class TmpFileTools {
     public static final DateTimeFormatter FILE_FORMATTER = DateTimeFormatter.ofPattern("HHmmss");
     public static final DateTimeFormatter CREATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     public static final String PROTOCOL = "upload";
+    public static final String LINK_FILE_NAME = "link.lnk";
 
     protected IJsonSerializer jsonSerializer = new Json2Serializer();
     protected RagFileReader fileReader = new ListableRagFileReader(
@@ -256,6 +255,16 @@ public class TmpFileTools {
         return metadata;
     }
 
+    public UploadTmpFileMetadata linkFile(File file) throws IOException {
+        String linkFullPath = FileToolUtils.normalizeFile(file).getAbsolutePath();
+        String link = "link://" + linkFullPath;
+        UploadTmpFileMetadata metadata = saveFile(new ByteArrayInputStream(link.getBytes(StandardCharsets.UTF_8)), file.getName());
+        File saveFile = getFileByUrl(metadata.getFileUrl());
+        File lnkFile = new File(saveFile.getParentFile(), LINK_FILE_NAME);
+        StreamUtil.writeString(linkFullPath, lnkFile);
+        return metadata;
+    }
+
     public File parseAsTextFile(File file) throws IOException {
         if (!file.exists()) {
             throw new FileNotFoundException("file not exists.");
@@ -295,7 +304,20 @@ public class TmpFileTools {
         if (PROTOCOL.equals(protocol)) {
             fileUrl = urlSigner.verifyUrl(fileUrl);
             String realPath = fileUrl.substring(idx + 3);
-            return getFile(realPath);
+            File saveFile = getFile(realPath);
+            try {
+                File lnkFile = new File(saveFile.getParentFile(), LINK_FILE_NAME);
+                if (lnkFile.exists() && lnkFile.isFile()) {
+                    String linkFullPath = StreamUtil.readString(lnkFile);
+                    File realFile = new File(linkFullPath.trim());
+                    if (realFile.exists()) {
+                        return realFile;
+                    }
+                }
+            } catch (IOException e) {
+                // ignore
+            }
+            return saveFile;
         }
         throw new IllegalArgumentException("un-support protocol: " + protocol + "://");
     }
