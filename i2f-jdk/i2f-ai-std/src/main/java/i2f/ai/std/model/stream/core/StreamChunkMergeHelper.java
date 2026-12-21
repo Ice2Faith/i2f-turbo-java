@@ -84,7 +84,9 @@ public class StreamChunkMergeHelper {
             }
         }
         ret.setToolCallRequestList(null);
-        ret.setUsage(new AiUsage());
+        if (ret.getUsage() == null) {
+            ret.setUsage(new AiUsage());
+        }
 
         if (next != null) {
             ret.setText(merge(ret.getText(), next.getText()));
@@ -103,6 +105,7 @@ public class StreamChunkMergeHelper {
                     int index = chunk.getIndex();
                     ToolCallRequestChunk call = callMap.computeIfAbsent(index, k -> new ToolCallRequestChunk());
 
+                    call.setIndex(index);
                     call.setId(merge(call.getId(), chunk.getId()));
                     call.setName(merge(call.getName(), chunk.getName()));
                     call.setArguments(merge(call.getArguments(), chunk.getArguments()));
