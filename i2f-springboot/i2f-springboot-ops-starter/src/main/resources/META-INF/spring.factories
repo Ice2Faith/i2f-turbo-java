@@ -55,6 +55,7 @@ org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
     i2f.springboot.ops.ai.tools.LunarTools,\
     i2f.springboot.ops.ai.tools.a2a.AgentTools,\
     i2f.springboot.ops.ai.tools.SshTools,\
+    i2f.springboot.ops.ai.tools.ShowFileTools,\
     i2f.springboot.ops.ai.tools.OpsMcpServerAdditionalToolProvider,\
     i2f.springboot.ops.ai.tools.OpsMcpServerApiToolProvider,\
     i2f.springboot.ops.openai.controller.OpenAiOpsController,\
