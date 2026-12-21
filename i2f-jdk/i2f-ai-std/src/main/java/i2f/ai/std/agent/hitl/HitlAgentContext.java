@@ -6,6 +6,8 @@ import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.lang.reflect.Type;
+
 /**
  * HitlAgent 控制面（配置 / 开关 / 策略 / 限额阈值）
  * <p>
@@ -119,7 +121,7 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     protected boolean enableStructureResult = false;
 
     // 结构化输出的类型，用于提取 JsonSchema 生成临时工具
-    protected Class<?> structureResultType;
+    protected Type structureResultType;
 
     // ////////////////////////////////////////////
     // 用户自定义变量

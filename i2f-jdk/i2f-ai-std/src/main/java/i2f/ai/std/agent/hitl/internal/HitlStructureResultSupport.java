@@ -49,7 +49,7 @@ public class HitlStructureResultSupport {
         if (session.getStructureResult() != null) {
             return false;
         }
-        Class<?> resultType = ctx.getStructureResultType();
+        Type resultType = ctx.getStructureResultType();
         if (resultType == null) {
             return false;
         }
@@ -58,7 +58,8 @@ public class HitlStructureResultSupport {
             // 判断类型是否正确，不正确则需要重建工具
             IMethod bindMethod = resultTool.getBindMethod();
             Class<?>[] parameterTypes = bindMethod == null ? null : bindMethod.getParameterTypes();
-            if (parameterTypes == null || parameterTypes.length < 1 || !resultType.equals(parameterTypes[0])) {
+            Class<Object> rawReturnType = TypeToken.rawType(resultType);
+            if (parameterTypes == null || parameterTypes.length < 1 || !rawReturnType.equals(parameterTypes[0])) {
                 resultTool = null;
             }
         }
@@ -88,7 +89,7 @@ public class HitlStructureResultSupport {
      * @param resultConsumer 调用回调，入参依次为工具参数 {@code data / success / message}
      * @return 工具原始定义（名称为 {@code 前缀_uuid}，标签包含 {@link AiTags#AUTO_VALUE}）
      */
-    public static ToolRawDefinition makeStructureResultTool(String _name, String _description, Class<?> resultType, Consumer<Object[]> resultConsumer) {
+    public static ToolRawDefinition makeStructureResultTool(String _name, String _description, Type resultType, Consumer<Object[]> resultConsumer) {
         if (resultType == null) {
             throw new IllegalArgumentException("resultType must not be null!");
         }
