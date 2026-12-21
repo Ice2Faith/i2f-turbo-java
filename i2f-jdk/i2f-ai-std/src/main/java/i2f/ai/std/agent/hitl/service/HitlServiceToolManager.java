@@ -1,8 +1,6 @@
 package i2f.ai.std.agent.hitl.service;
 
 import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.rag.RagTools;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tags.AiTags;
@@ -11,6 +9,8 @@ import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tools.core.DynamicToolLoaderTools;
+import i2f.ai.std.tools.core.RecycleTools;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
 

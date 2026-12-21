@@ -1,12 +1,12 @@
 package i2f.springboot.ai.tools;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.mcp.gateway.impl.ContextMcpToolGatewayManager;
 import i2f.ai.std.mcp.impl.ContextAppMcpToolProvider;
 import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
+import i2f.ai.std.tools.core.DynamicToolLoaderTools;
+import i2f.ai.std.tools.core.RecycleTools;
 import i2f.extension.jackson.serializer.JacksonJsonSerializer;
 import i2f.spring.core.SpringContext;
 import lombok.Data;

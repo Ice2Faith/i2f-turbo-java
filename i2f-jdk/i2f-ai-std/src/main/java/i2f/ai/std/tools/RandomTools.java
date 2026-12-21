@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -7,8 +7,6 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
 
 import java.security.SecureRandom;
 
@@ -19,8 +17,6 @@ import java.security.SecureRandom;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = "random", description = "提供随机数相关的能力"))
-@ConditionalOnExpression("${ai.tools.random.enable:true}")
-@Component
 @Tools(tags = {
         AiTags.RANDOM_VALUE
 })

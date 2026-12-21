@@ -7,6 +7,7 @@ import i2f.ai.std.tool.*;
 import i2f.ai.std.tool.annotations.Tool;
 import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.impl.ListableAppToolManager;
+import i2f.ai.std.tools.LocalFileTools;
 import i2f.extension.jackson.serializer.JacksonJsonSerializer;
 import i2f.lru.LruMap;
 import i2f.net.NetworkUtil;

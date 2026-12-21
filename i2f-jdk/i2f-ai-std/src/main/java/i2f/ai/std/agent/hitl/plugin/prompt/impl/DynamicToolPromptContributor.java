@@ -7,7 +7,7 @@ import i2f.ai.std.agent.hitl.plugin.HitlTurnContext;
 import i2f.ai.std.agent.hitl.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.hitl.plugin.prompt.PromptSection;
 import i2f.ai.std.agent.hitl.plugin.prompt.PromptSlot;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
+import i2f.ai.std.tools.core.DynamicToolLoaderTools;
 
 import java.util.Collections;
 import java.util.List;

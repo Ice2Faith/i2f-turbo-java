@@ -7,6 +7,7 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
+import i2f.ai.std.tools.LocalFileTools;
 import i2f.io.stream.StreamUtil;
 import lombok.AllArgsConstructor;
 import lombok.Data;

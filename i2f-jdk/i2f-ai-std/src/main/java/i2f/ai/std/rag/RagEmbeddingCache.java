@@ -1,7 +1,5 @@
-package i2f.ai.std.agent.hitl.tools;
+package i2f.ai.std.rag;
 
-import i2f.ai.std.rag.RagEmbedding;
-import i2f.ai.std.rag.RagEmbeddingModel;
 import i2f.io.stream.StreamUtil;
 import i2f.lru.LruMap;
 import i2f.serialize.std.str.json.IJsonSerializer;

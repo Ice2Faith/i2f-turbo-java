@@ -8,7 +8,6 @@ import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
 import i2f.ai.std.agent.hitl.plugin.HitlTurnContext;
 import i2f.ai.std.agent.hitl.plugin.message.HitlMessageStage;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
@@ -16,6 +15,7 @@ import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.ToolMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
+import i2f.ai.std.tools.core.RecycleTools;
 
 import java.util.ArrayList;
 import java.util.HashMap;

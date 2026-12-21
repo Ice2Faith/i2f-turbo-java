@@ -3,15 +3,9 @@ package i2f.springboot.ops.openai.controller;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import i2f.ai.rest.openai.model.data.*;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
-import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.prompts.AgentsPrompt;
-import i2f.ai.std.rag.RagEmbedding;
-import i2f.ai.std.rag.RagEmbeddingModel;
-import i2f.ai.std.rag.RagTools;
-import i2f.ai.std.rag.RagWorker;
+import i2f.ai.std.rag.*;
 import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
 import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsHelper;
@@ -24,6 +18,11 @@ import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.ai.std.tool.intent.IToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentHelper;
 import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
+import i2f.ai.std.tools.LocalFileTools;
+import i2f.ai.std.tools.SessionRecordTools;
+import i2f.ai.std.tools.TruthStoreTools;
+import i2f.ai.std.tools.core.DynamicToolLoaderTools;
+import i2f.ai.std.tools.core.RecycleTools;
 import i2f.image.common.ImageCompressor;
 import i2f.net.http.consts.HttpHeaderConstants;
 import i2f.net.http.data.HttpRequest;
@@ -35,9 +34,7 @@ import i2f.springboot.ops.ai.async.AsyncTaskItem;
 import i2f.springboot.ops.ai.async.AsyncTaskMessage;
 import i2f.springboot.ops.ai.properties.OpenAiOpsProperties;
 import i2f.springboot.ops.ai.tools.LoopEngineeringTools;
-import i2f.springboot.ops.ai.tools.SessionRecordTools;
 import i2f.springboot.ops.ai.tools.TmpFileTools;
-import i2f.springboot.ops.ai.tools.TruthStoreTools;
 import i2f.springboot.ops.ai.tools.a2a.AgentTools;
 import i2f.springboot.ops.ai.util.HttpServletToolContextUtil;
 import i2f.springboot.ops.ai.util.OfficeFormatUtil;
@@ -656,6 +653,11 @@ public class OpenAiOpsController implements IOpsProvider {
             reqRef.set(req);
             HttpServletToolContextUtil.fillToolContext(request);
             ToolCallContextHolder.put("req", req);
+
+            LocalFileTools.ContextDto localFileContext = new LocalFileTools.ContextDto();
+            localFileContext.setFullAccess(req.isEnableFullAccess());
+            LocalFileTools.contextFullAccess(localFileContext);
+
             MemoryTools.setMemoryBucket(req.getMemoryBucket());
             if (req.getRecycleMap() != null) {
                 for (Map.Entry<String, String> entry : req.getRecycleMap().entrySet()) {
@@ -701,10 +703,10 @@ public class OpenAiOpsController implements IOpsProvider {
 
             Map<String, CopyOnWriteArrayList<ToolDefinition>> allToolsMap = new ConcurrentHashMap<>();
 
+            Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
             CompletableFuture.runAsync(() -> {
                 HttpServletToolContextUtil.fillToolContext(request);
-                ToolCallContextHolder.put("req", req);
-                ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, sessionRecordsMap);
+                ToolCallContextHolder.replaceAs(contextMap);
 
                 try {
                     echoProgress.apply("转换消息中...");
@@ -779,6 +781,11 @@ public class OpenAiOpsController implements IOpsProvider {
                     if (req.isEnableTruth()) {
                         // 事实内容注入
                         String truthContent = req.getTruthContent();
+
+                        TruthStoreTools.ContextDto truthContextDto = new TruthStoreTools.ContextDto();
+                        truthContextDto.setTruthContent(truthContent);
+                        TruthStoreTools.contextTruthContext(truthContextDto);
+
                         if (truthContent != null && !truthContent.isEmpty()) {
                             if (!truthContent.startsWith("# 关键事实\n\n")) {
                                 truthContent = "# 关键事实\n\n" + truthContent;
@@ -1015,10 +1022,9 @@ public class OpenAiOpsController implements IOpsProvider {
                                             String name = f.getName();
                                             lruToolNames.add(0, name);
                                         }
+                                        Map<String, Object> taskContextMap = ToolCallContextHolder.copyOf();
                                         Runnable toolTask = () -> {
-                                            HttpServletToolContextUtil.fillToolContext(request);
-                                            ToolCallContextHolder.put("req", req);
-                                            ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, sessionRecordsMap);
+                                            ToolCallContextHolder.replaceAs(taskContextMap);
                                             try {
                                                 String id = call.getId();
                                                 OpenAiToolCallFunction function = call.getFunction();
@@ -1122,10 +1128,9 @@ public class OpenAiOpsController implements IOpsProvider {
                                         toolPool.submit(toolTask);
                                     }
 
-                                    latch.await();
-                                    HttpServletToolContextUtil.fillToolContext(request);
-                                    ToolCallContextHolder.put("req", req);
-                                    ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, sessionRecordsMap);
+                                    latch.await(5, TimeUnit.MINUTES);
+
+                                    ToolCallContextHolder.replaceAs(contextMap);
 
                                     echoProgress.apply("工具调用完成...");
                                 }
@@ -1139,8 +1144,9 @@ public class OpenAiOpsController implements IOpsProvider {
                     // 回显给前端，工具调用可能变更了内容，事实
                     if (req.isEnableTruth()) {
                         // 事实内容注入
-                        String truthContent = req.getTruthContent();
-                        OpenAiSystemMessage system = new OpenAiSystemMessage(truthContent);
+                        TruthStoreTools.ContextDto truthContentDto = TruthStoreTools.contextTruthContext();
+                        req.setTruthContent(truthContentDto.getTruthContent());
+                        OpenAiSystemMessage system = new OpenAiSystemMessage(truthContentDto.getTruthContent());
 
                         OpenAiMessageVo dto = new OpenAiMessageVo();
                         dto.setType(OpsOpenAiConsts.ECHO_TRUTH_SYNC);

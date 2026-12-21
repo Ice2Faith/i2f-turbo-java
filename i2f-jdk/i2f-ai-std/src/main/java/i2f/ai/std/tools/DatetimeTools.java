@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -7,8 +7,6 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -21,8 +19,6 @@ import java.time.format.DateTimeFormatter;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = "datetime", description = "提供日期时间的获取、判断、当前时间、天数、闰年等"))
-@ConditionalOnExpression("${ai.tools.datetime.enable:true}")
-@Component
 @Tools(tags = {
         AiTags.DATETIME_VALUE,
         AiTags.READONLY_VALUE

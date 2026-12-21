@@ -4,6 +4,8 @@ import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.ai.std.tools.LocalFileTools;
+import i2f.ai.std.tools.TruthStoreTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.data.AiMessageVo;
@@ -44,6 +46,10 @@ public class AgentActiveRun {
      * 本次请求参数
      */
     private final AgentOperateDto req;
+
+    private final LocalFileTools.ContextDto localFileContext;
+
+    private final TruthStoreTools.ContextDto truthStoreContext;
 
     /**
      * 本次请求使用的 HitlAgent
@@ -126,6 +132,12 @@ public class AgentActiveRun {
         this.writer = writer;
         this.httpRequest = httpRequest;
         this.sessionRecordsMap = sessionRecordsMap;
+
+        this.localFileContext = new LocalFileTools.ContextDto();
+        this.localFileContext.setFullAccess(req.isEnableFullAccess());
+
+        this.truthStoreContext = new TruthStoreTools.ContextDto();
+        this.truthStoreContext.setTruthContent(req.getTruthContent());
     }
 
     /**

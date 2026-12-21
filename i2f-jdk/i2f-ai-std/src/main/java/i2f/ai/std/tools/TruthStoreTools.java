@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -8,9 +8,8 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
-import i2f.springboot.ops.ai.data.BaseAiOperateDto;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
+import lombok.Data;
+import lombok.NoArgsConstructor;
 
 import java.lang.reflect.Method;
 import java.util.Collections;
@@ -26,8 +25,6 @@ import java.util.concurrent.ScheduledExecutorService;
  */
 @McpServerExpose(false)
 @ToolIntent(items = @ToolIntentItem(value = "truth", description = "提供基于会话级别的关键事实内容读写能力"))
-@ConditionalOnExpression("${ai.tools.truth.enable:true}")
-@Component
 @Tools
 public class TruthStoreTools {
     private static final Set<String> exposeTools;
@@ -66,6 +63,22 @@ public class TruthStoreTools {
                 "- 因此，你可以非常方便的知道你记录了哪些关键信息";
     }
 
+    @Data
+    @NoArgsConstructor
+    public static class ContextDto {
+        protected String truthContent;
+    }
+
+    public static final String CONTEXT_KEY_TRUTH_CONTENT = TruthStoreTools.class.getName() + ".truth_content";
+
+    public static void contextTruthContext(ContextDto dto) {
+        ToolCallContextHolder.put(CONTEXT_KEY_TRUTH_CONTENT, dto);
+    }
+
+    public static ContextDto contextTruthContext() {
+        return ToolCallContextHolder.get(CONTEXT_KEY_TRUTH_CONTENT);
+    }
+
     public static final String STORE_TRUTH = "store_truth";
 
     @Tool(
@@ -79,9 +92,9 @@ public class TruthStoreTools {
             @ToolParam(value = "content", description = "the truth text content, such key information, number, rule, etc. any you want stored.")
             String content
     ) {
-        BaseAiOperateDto req = ToolCallContextHolder.get("req");
-        if (req != null) {
-            req.setTruthContent(content);
+        ContextDto dto = contextTruthContext();
+        if (dto != null) {
+            dto.setTruthContent(content);
         }
         return true;
     }

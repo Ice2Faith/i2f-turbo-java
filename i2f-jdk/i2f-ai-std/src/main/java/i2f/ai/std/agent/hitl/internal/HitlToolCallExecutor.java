@@ -10,7 +10,6 @@ import i2f.ai.std.agent.hitl.plugin.message.HitlMessageStage;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.hitl.tool.HitlToolPreCalledResult;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
@@ -21,6 +20,7 @@ import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tools.core.DynamicToolLoaderTools;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;

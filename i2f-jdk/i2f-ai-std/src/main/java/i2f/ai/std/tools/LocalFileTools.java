@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -10,12 +10,8 @@ import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
 import i2f.io.file.FileUtil;
 import i2f.io.stream.StreamUtil;
-import i2f.springboot.ops.ai.data.BaseAiOperateDto;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
 
 import java.io.*;
 import java.security.MessageDigest;
@@ -31,10 +27,8 @@ import java.util.regex.Pattern;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = "file", description = "提供本地文件系统的操作能力"))
-@ConditionalOnExpression("${ai.tools.file.enable:true}")
 @Data
 @NoArgsConstructor
-@Component
 @Tools(tags = {
         AiTags.FILE_VALUE
 })
@@ -46,24 +40,36 @@ public class LocalFileTools {
             "Use `" + ABS_PATH_PREFIX + "` prefix for real absolute paths, e.g. `" + ABS_PATH_PREFIX + "/real/abs/path`.\n" +
             "External access may be denied unless allowed by policy.";
 
-    @Value("${ai.tools.file.root-path:./ai-root}")
     protected String rootPath = "./ai-root";
 
-    @Value("${ai.tools.file.backup-file:true}")
     protected boolean backupFile = true;
 
-    @Value("${ai.tools.file.allow-change-full-access:false}")
     protected boolean allowChangeFullAccess = false;
 
-    @Value("${ai.tools.file.full-access:false}")
     protected boolean fullAccess = false;
+
+    @Data
+    @NoArgsConstructor
+    public static class ContextDto {
+        protected boolean fullAccess = false;
+    }
+
+    public static final String CONTEXT_KEY_FULL_ACCESS = LocalFileTools.class.getName() + ".fullAccess";
+
+    public static void contextFullAccess(ContextDto dto) {
+        ToolCallContextHolder.put(CONTEXT_KEY_FULL_ACCESS, dto);
+    }
+
+    public static ContextDto contextFullAccess() {
+        return ToolCallContextHolder.get(CONTEXT_KEY_FULL_ACCESS);
+    }
 
 
     public boolean currentFullAccess() {
         if (allowChangeFullAccess) {
-            BaseAiOperateDto req = ToolCallContextHolder.get("req");
-            if (req != null) {
-                return req.isEnableFullAccess();
+            ContextDto dto = contextFullAccess();
+            if (dto != null) {
+                return dto.isFullAccess();
             }
         }
         return fullAccess;

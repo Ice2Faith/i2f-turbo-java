@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -9,12 +9,8 @@ import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
 import i2f.os.OsUtil;
 import i2f.os.data.CommandResult;
-import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.util.List;
@@ -27,18 +23,18 @@ import java.util.concurrent.TimeUnit;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = CommandTools.TOOL_INTENT_VALUE, description = CommandTools.TOOL_INTENT_DESCRIPTION))
-@ConditionalOnExpression("${ai.tools.command.enable:false}")
-@Component
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 @Tools
 public class CommandTools {
     public static final String TOOL_INTENT_VALUE = "command";
     public static final String TOOL_INTENT_DESCRIPTION = "提供命令行执行、操作系统类型判断";
 
-    @Autowired(required = false)
     private LocalFileTools localFileTools;
+
+    public CommandTools(LocalFileTools localFileTools) {
+        this.localFileTools = localFileTools;
+    }
 
     @Tool(
             tags = {

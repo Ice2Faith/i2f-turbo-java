@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -7,18 +7,10 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
-import i2f.os.OsUtil;
 import i2f.os.WindowsOsUtil;
 import i2f.os.data.CommandResult;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.context.annotation.Condition;
-import org.springframework.context.annotation.ConditionContext;
-import org.springframework.context.annotation.Conditional;
-import org.springframework.core.type.AnnotatedTypeMetadata;
-import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.util.concurrent.TimeUnit;
@@ -30,27 +22,17 @@ import java.util.concurrent.TimeUnit;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = CommandTools.TOOL_INTENT_VALUE, description = CommandTools.TOOL_INTENT_DESCRIPTION))
-@ConditionalOnExpression("${ai.tools.powershell.enable:false}")
-@Conditional(PowershellTools.WindowsFormCondition.class)
 @Data
 @NoArgsConstructor
-@Component
 @Tools(tags = {
         "powershell"
 })
 public class PowershellTools {
-    public static class WindowsFormCondition implements Condition {
 
-        @Override
-        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            if (!OsUtil.isWindows()) {
-                return false;
-            }
-            return true;
-        }
+    public PowershellTools(LocalFileTools localFileTools) {
+        this.localFileTools = localFileTools;
     }
 
-    @Autowired(required = false)
     private LocalFileTools localFileTools;
 
     @Tool(

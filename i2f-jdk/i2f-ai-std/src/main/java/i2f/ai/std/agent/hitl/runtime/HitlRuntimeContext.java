@@ -1,8 +1,8 @@
 package i2f.ai.std.agent.hitl.runtime;
 
 import i2f.ai.std.agent.hitl.plugin.HitlPluginRegistry;
-import i2f.ai.std.agent.hitl.tools.RagEmbeddingCache;
 import i2f.ai.std.model.AiModel;
+import i2f.ai.std.rag.RagEmbeddingCache;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolManager;

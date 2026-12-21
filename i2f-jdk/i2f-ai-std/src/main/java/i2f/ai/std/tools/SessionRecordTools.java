@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -10,8 +10,6 @@ import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Method;
 import java.util.*;
@@ -24,8 +22,6 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @McpServerExpose(false)
 @ToolIntent(items = @ToolIntentItem(value = "session_record", description = "提供基于session级别的持久化存储读写能力"))
-@ConditionalOnExpression("${ai.tools.session-record.enable:true}")
-@Component
 @Tools
 public class SessionRecordTools {
     public static final String TOOL_CONTEXT_KEY = "sessionRecordsMap";

@@ -1,16 +1,17 @@
 package i2f.springboot.ops.agent.support;
 
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.tool.ToolCallContextHolder;
+import i2f.ai.std.tools.LocalFileTools;
+import i2f.ai.std.tools.SessionRecordTools;
+import i2f.ai.std.tools.core.RecycleTools;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.agent.service.AgentActiveRun;
 import i2f.springboot.ops.ai.async.AsyncTaskItem;
-import i2f.springboot.ops.ai.tools.SessionRecordTools;
 import i2f.springboot.ops.ai.tools.TmpFileTools;
 import i2f.springboot.ops.ai.util.HttpServletToolContextUtil;
 
@@ -80,6 +81,11 @@ public class AgentToolContextAdapter {
         HttpServletToolContextUtil.fillToolContext(run.getHttpRequest());
         ToolCallContextHolder.put(TOOL_CONTEXT_KEY_REQ, req);
         ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, run.getSessionRecordsMap());
+
+        LocalFileTools.ContextDto localFileContext = new LocalFileTools.ContextDto();
+        localFileContext.setFullAccess(req.isEnableFullAccess());
+        LocalFileTools.contextFullAccess(localFileContext);
+
         Map<String, String> recycleMap = run.getSession() == null ? null : run.getSession().getRecycleMap();
         if (recycleMap != null) {
             RecycleTools.setRecycleMap(recycleMap);
@@ -107,8 +113,10 @@ public class AgentToolContextAdapter {
             return;
         }
         AgentOperateDto req = run.getReq();
-        SseSecureWriter writer = run.getWriter();
+        req.setTruthContent(run.getTruthStoreContext().getTruthContent());
+        req.setEnableFullAccess(run.getLocalFileContext().isFullAccess());
 
+        SseSecureWriter writer = run.getWriter();
         echoTruthSync(req, writer);
         echoToolAttachFiles(run, writer);
         echoAsyncTasks(run, writer);

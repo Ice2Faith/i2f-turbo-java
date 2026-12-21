@@ -1,4 +1,4 @@
-package i2f.ai.std.agent.hitl.tools;
+package i2f.ai.std.tools.core;
 
 import i2f.ai.std.mcp.McpToolProvider;
 import i2f.ai.std.mcp.gateway.AbstractMcpToolGatewayManager;

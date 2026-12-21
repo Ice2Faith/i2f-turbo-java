@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.color.Rgba;
 import i2f.io.file.FileUtil;
@@ -6,7 +6,6 @@ import i2f.io.stream.StreamUtil;
 import i2f.match.impl.AntMatcher;
 import i2f.match.regex.RegexUtil;
 import i2f.match.regex.data.RegexMatchItem;
-import i2f.springboot.ops.util.HumanUtil;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;

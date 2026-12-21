@@ -9,6 +9,7 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
+import i2f.ai.std.tools.FileToolUtils;
 import i2f.extension.document.pdf.PdfConvertUtil;
 import i2f.io.file.FileUtil;
 import i2f.io.stream.StreamUtil;

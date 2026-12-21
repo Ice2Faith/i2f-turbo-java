@@ -27,12 +27,9 @@ import i2f.ai.rest.openai.model.HttpOpenAiAiModel;
 import i2f.ai.rest.openai.rag.HttpOpenAiRagEmbeddingModel;
 import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.rag.impl.InMemoryRagDocumentsStore;
 import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
-import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
@@ -44,41 +41,83 @@ IContext context = new ListableNamingContext();
 
 // 1. 工具管理器与工具 bean（示例使用 ContextAppToolManager，工具类注册为 context bean）
 ContextAppToolManager toolManager = new ContextAppToolManager();
-toolManager.setContext(context);
-toolManager.setAnnotationResolver(new JsonSchemaAnnotationResolver());
-toolManager.setJsonSerializer(new Json2Serializer());
-context.addBean("toolManager", toolManager);
+toolManager.
+
+setContext(context);
+toolManager.
+
+setAnnotationResolver(new JsonSchemaAnnotationResolver());
+        toolManager.
+
+setJsonSerializer(new Json2Serializer());
+        context.
+
+addBean("toolManager",toolManager);
 // 例如：context.addBean("datetimeTools", new DatetimeTools());
 
 // 2. 模型（以 OpenAI 兼容接口为例）
 HttpOpenAiAiModel model = new HttpOpenAiAiModel();
-model.setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
-model.setApiKey(System.getenv("DASHSCOPE_API_KEY"));
-model.setModel("deepseek-v4.1-flash-1017");
+model.
+
+setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
+        model.
+
+setApiKey(System.getenv("DASHSCOPE_API_KEY"));
+        model.
+
+setModel("deepseek-v4.1-flash-1017");
 
 // 3. （可选）RAG / 技能能力：不配置时技能注入与语义推荐自动跳过
 RagWorker ragWorker = new RagWorker();
 HttpOpenAiRagEmbeddingModel embeddingModel = new HttpOpenAiRagEmbeddingModel();
-embeddingModel.setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
-embeddingModel.setApiKey(System.getenv("DASHSCOPE_API_KEY"));
-embeddingModel.setModel("qwen3.7-text-embedding-flash");
-ragWorker.setModel(embeddingModel);
-ragWorker.setStore(new InMemoryRagEmbeddingStore());
-ragWorker.setDocumentsStore(new InMemoryRagDocumentsStore());
+embeddingModel.
+
+setBaseUrl(System.getenv("DASHSCOPE_OPENAI_URL"));
+        embeddingModel.
+
+setApiKey(System.getenv("DASHSCOPE_API_KEY"));
+        embeddingModel.
+
+setModel("qwen3.7-text-embedding-flash");
+ragWorker.
+
+setModel(embeddingModel);
+ragWorker.
+
+setStore(new InMemoryRagEmbeddingStore());
+        ragWorker.
+
+setDocumentsStore(new InMemoryRagDocumentsStore());
 
 SkillsTools skillsTools = new SkillsTools();
-skillsTools.setContext(context);
-skillsTools.setSkillDefinitionSupplier(() -> SkillsHelper.scanFileSystemSkills());
+skillsTools.
+
+setContext(context);
+skillsTools.
+
+setSkillDefinitionSupplier(() ->SkillsHelper.
+
+scanFileSystemSkills());
 
 // 4. 运行期依赖上下文 + Agent
 DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
-runtime.setModel(model);
-runtime.setToolManager(toolManager);
-runtime.setRagWorker(ragWorker);
-runtime.setSkillsTools(skillsTools);
+runtime.
+
+setModel(model);
+runtime.
+
+setToolManager(toolManager);
+runtime.
+
+setRagWorker(ragWorker);
+runtime.
+
+setSkillsTools(skillsTools);
 
 HitlAgent agent = new HitlAgent();
-agent.setRuntimeContext(runtime);
+agent.
+
+setRuntimeContext(runtime);
 ```
 
 也可以使用基于 `IContext` 的容器解析实现 `ContextHitlRuntimeContext`，按类型从容器中获取

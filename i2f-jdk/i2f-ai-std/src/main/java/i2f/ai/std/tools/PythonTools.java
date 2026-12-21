@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -11,13 +11,6 @@ import i2f.os.OsUtil;
 import i2f.os.data.CommandResult;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.context.annotation.Condition;
-import org.springframework.context.annotation.ConditionContext;
-import org.springframework.context.annotation.Conditional;
-import org.springframework.core.type.AnnotatedTypeMetadata;
-import org.springframework.stereotype.Component;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -38,23 +31,13 @@ import java.util.concurrent.locks.ReentrantLock;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = "python", description = "提供执行python脚本的能力"))
-@ConditionalOnExpression("${ai.tools.python.enable:false}")
-@Conditional(PythonTools.PythonInstalledCondition.class)
 @Data
 @NoArgsConstructor
-@Component
 @Tools(tags = {
         "python"
 })
 public class PythonTools {
 
-    public static class PythonInstalledCondition implements Condition {
-
-        @Override
-        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            return getPythonCommand() != null;
-        }
-    }
 
     private static AtomicReference<AtomicReference<String>> cachePythonCommand = new AtomicReference<>();
     private static ReentrantLock lockPythonCommand = new ReentrantLock();
@@ -104,7 +87,10 @@ public class PythonTools {
         }
     }
 
-    @Autowired(required = false)
+    public PythonTools(LocalFileTools localFileTools) {
+        this.localFileTools = localFileTools;
+    }
+
     private LocalFileTools localFileTools;
 
     @Tool(

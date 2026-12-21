@@ -6,12 +6,12 @@ import i2f.ai.std.agent.hitl.HitlPromptInjector;
 import i2f.ai.std.agent.hitl.internal.HitlContextInjector;
 import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.prompts.AgentsPrompt;
+import i2f.ai.std.tools.SessionRecordTools;
+import i2f.ai.std.tools.TruthStoreTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 import i2f.springboot.ops.agent.data.AiMessageVo;
 import i2f.springboot.ops.ai.tools.LoopEngineeringTools;
-import i2f.springboot.ops.ai.tools.SessionRecordTools;
-import i2f.springboot.ops.ai.tools.TruthStoreTools;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -220,6 +220,7 @@ public class AgentPromptInjector implements HitlPromptInjector {
         // 4. 事实内容注入（不受 needInject 控制）
         if (req.isEnableTruth()) {
             String truthContent = req.getTruthContent();
+
             if (truthContent != null && !truthContent.isEmpty()) {
                 if (!truthContent.startsWith(TRUTH_CONTENT_PREFIX)) {
                     truthContent = TRUTH_CONTENT_PREFIX + truthContent;

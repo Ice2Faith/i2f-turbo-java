@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -7,8 +7,6 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
 
 import java.net.URLDecoder;
 import java.net.URLEncoder;
@@ -22,8 +20,6 @@ import java.util.Base64;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = "codec", description = "提供字符串的编解码，base64/url"))
-@ConditionalOnExpression("${ai.tools.codec.enable:true}")
-@Component
 @Tools(tags = {
         AiTags.CODEC_VALUE
 })

@@ -1,4 +1,4 @@
-package i2f.springboot.ops.ai.tools;
+package i2f.ai.std.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
 import i2f.ai.std.tags.AiTags;
@@ -7,8 +7,6 @@ import i2f.ai.std.tool.annotations.ToolParam;
 import i2f.ai.std.tool.annotations.Tools;
 import i2f.ai.std.tool.intent.ToolIntent;
 import i2f.ai.std.tool.intent.ToolIntentItem;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
-import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -20,8 +18,6 @@ import java.security.MessageDigest;
  */
 @McpServerExpose
 @ToolIntent(items = @ToolIntentItem(value = "jce", description = "提供基于jce的digest能力"))
-@ConditionalOnExpression("${ai.tools.jce.enable:true}")
-@Component
 @Tools(tags = {
         AiTags.CODEC_VALUE
 })

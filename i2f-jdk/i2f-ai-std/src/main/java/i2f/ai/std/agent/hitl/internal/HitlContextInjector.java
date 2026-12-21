@@ -4,13 +4,13 @@ import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.agent.hitl.HitlAgentContext;
 import i2f.ai.std.agent.hitl.HitlAgentSession;
 import i2f.ai.std.agent.hitl.HitlMessage;
-import i2f.ai.std.agent.hitl.tools.DynamicToolLoaderTools;
-import i2f.ai.std.agent.hitl.tools.RecycleTools;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.rag.RagTools;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tools.core.DynamicToolLoaderTools;
+import i2f.ai.std.tools.core.RecycleTools;
 
 import java.util.Arrays;
 import java.util.Collections;

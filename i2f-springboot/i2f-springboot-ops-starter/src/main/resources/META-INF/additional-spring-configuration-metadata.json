@@ -388,14 +388,14 @@
       "name": "ai.tools.codec.enable",
       "type": "java.lang.Boolean",
       "description": "enable codec tools (encode/decode).",
-      "sourceType": "i2f.springboot.ops.ai.tools.CodecTools",
+      "sourceType": "i2f.ai.std.tools.CodecTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.command.enable",
       "type": "java.lang.Boolean",
       "description": "enable command tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.ai.tools.CommandTools",
+      "sourceType": "i2f.ai.std.tools.CommandTools",
       "defaultValue": false
     },
     {
@@ -437,42 +437,42 @@
       "name": "ai.tools.datetime.enable",
       "type": "java.lang.Boolean",
       "description": "enable datetime tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.DatetimeTools",
+      "sourceType": "i2f.ai.std.tools.DatetimeTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.file.enable",
       "type": "java.lang.Boolean",
       "description": "enable local file tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
+      "sourceType": "i2f.ai.std.tools.LocalFileTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.file.root-path",
       "type": "java.lang.String",
       "description": "root directory of local file tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
+      "sourceType": "i2f.ai.std.tools.LocalFileTools",
       "defaultValue": "./ai-root"
     },
     {
       "name": "ai.tools.file.backup-file",
       "type": "java.lang.Boolean",
       "description": "whether to backup files before overwriting.",
-      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
+      "sourceType": "i2f.ai.std.tools.LocalFileTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.file.allow-change-full-access",
       "type": "java.lang.Boolean",
       "description": "whether tools are allowed to switch full-access mode at runtime.",
-      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
+      "sourceType": "i2f.ai.std.tools.LocalFileTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.file.full-access",
       "type": "java.lang.Boolean",
       "description": "whether local file tools can access paths outside root-path.",
-      "sourceType": "i2f.springboot.ops.ai.tools.LocalFileTools",
+      "sourceType": "i2f.ai.std.tools.LocalFileTools",
       "defaultValue": false
     },
     {
@@ -486,7 +486,7 @@
       "name": "ai.tools.jce.enable",
       "type": "java.lang.Boolean",
       "description": "enable jce crypto tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.JceTools",
+      "sourceType": "i2f.ai.std.tools.JceTools",
       "defaultValue": true
     },
     {
@@ -500,35 +500,35 @@
       "name": "ai.tools.nodejs.enable",
       "type": "java.lang.Boolean",
       "description": "enable nodejs script tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.ai.tools.NodejsTools",
+      "sourceType": "i2f.ai.std.tools.NodejsTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.powershell.enable",
       "type": "java.lang.Boolean",
       "description": "enable powershell tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.ai.tools.PowershellTools",
+      "sourceType": "i2f.ai.std.tools.PowershellTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.python.enable",
       "type": "java.lang.Boolean",
       "description": "enable python tools, disabled by default.",
-      "sourceType": "i2f.springboot.ops.ai.tools.PythonTools",
+      "sourceType": "i2f.ai.std.tools.PythonTools",
       "defaultValue": false
     },
     {
       "name": "ai.tools.random.enable",
       "type": "java.lang.Boolean",
       "description": "enable random tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.RandomTools",
+      "sourceType": "i2f.ai.std.tools.RandomTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.session-record.enable",
       "type": "java.lang.Boolean",
       "description": "enable session record tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.SessionRecordTools",
+      "sourceType": "i2f.ai.std.tools.SessionRecordTools",
       "defaultValue": true
     },
     {
@@ -604,14 +604,14 @@
       "name": "ai.tools.truth.enable",
       "type": "java.lang.Boolean",
       "description": "enable truth store tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.TruthStoreTools",
+      "sourceType": "i2f.ai.std.tools.TruthStoreTools",
       "defaultValue": true
     },
     {
       "name": "ai.tools.uid.enable",
       "type": "java.lang.Boolean",
       "description": "enable uid tools.",
-      "sourceType": "i2f.springboot.ops.ai.tools.UidTools",
+      "sourceType": "i2f.ai.std.tools.UidTools",
       "defaultValue": true
     },
     {
