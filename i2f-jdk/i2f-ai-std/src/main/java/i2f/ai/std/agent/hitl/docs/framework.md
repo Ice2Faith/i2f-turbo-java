@@ -632,7 +632,7 @@ id，命中 assistant 停止）：
       `ConcurrentHashMap`（`recycleMap`，过滤 null
       key/value、计数表）并懒创建 `mutex` / `eventConsumers` / `pendingMessageActionMap`；
   - 插件管线不随快照保留，恢复后在首次 `ensureRuntime` / `drive` 时按当前容器 / Agent / Session 插件配置双检重建；
-    - 事件消费者需要外部重新 `onEvent` 注册。
+      - 事件消费者需要外部重新 `onEvent` 注册。
 - **不随快照恢复的内容**：
     - transient 运行时接线：`runtimeContext`、`pendingMessageActionMap`（未投递消息与 action 的关联）、`running`、`mutex`、
       `eventConsumers`、`promptInjector`、`cache`、`plugins`（会话级插件注册表）、`pluginPipeline`（管线快照）、

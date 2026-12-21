@@ -164,10 +164,10 @@
   - 基座插件管线 `HitlPluginCoordinator.applyPromptContributors` 按提示词在模型请求头部的顺序（正序）逐段发射
     `ECHO_SYSTEM_INJECT`；`inject(session)` 按相同的正序发射顺序把 `AiMessageVo` 放入 `Queue<AiMessageVo>` 并写入
       `session.extension("agent.promptMessages", queue)`；
-    - `AgentEventBridge.handleSystemInject` 收到 `ECHO_SYSTEM_INJECT` 时优先 `pollPromptMessage(text)`：
-      队首 `AiMessageVo` 的 `SystemMessage.getText()` 与当前回显文本一致才消费并按其 `type`（细分事件类型）直接发送，
-      否则按普通 `SystemMessage` 构造 `AiMessageVo` 发送；文本比对避免技能推荐/主动 RAG 等其他来源的
-      `echo_system_inject` 误消费提示词载体；
+      - `AgentEventBridge.handleSystemInject` 收到 `ECHO_SYSTEM_INJECT` 时优先 `pollPromptMessage(text)`：
+        队首 `AiMessageVo` 的 `SystemMessage.getText()` 与当前回显文本一致才消费并按其 `type`（细分事件类型）直接发送，
+        否则按普通 `SystemMessage` 构造 `AiMessageVo` 发送；文本比对避免技能推荐/主动 RAG 等其他来源的
+        `echo_system_inject` 误消费提示词载体；
   - 技能清单/技能推荐/主动 RAG/动态工具提示由基座内置 `PromptContributor`（`SkillListPromptContributor` /
     `SkillRecommendPromptContributor` / `PositiveRagPromptContributor` / `DynamicToolPromptContributor`）按槽位注入并
     发射 `ECHO_SKILL` / `ECHO_SYSTEM_INJECT` / `ECHO_DYNAMIC_TOOL`；桥接层用
@@ -615,7 +615,7 @@ ops agent 的请求、响应与事件载体统一位于 `agent.data`，采用基
     （终点 `HitlModelInvoker`）；
   - 工具执行（并行、超时、审批策略链、预执行、限额、失败熔断、`ToolCallAround` 环绕链）→ `HitlToolCallExecutor` +
     `HitlPluginInvoker`；
-    - 轮次循环 → `HitlAgent.runGenerateLoop`。
+      - 轮次循环 → `HitlAgent.runGenerateLoop`。
 - **适配层补齐**（见第二节）：系统提示注入（经 `session.promptInjector` 由 `PromptInjectorPluginAdapter` 接入
   `DYNAMIC_TURN` 槽位）、固定工具集合、特殊工具结果回传（经 `ToolCallInterceptorPluginAdapter` 接入 `ToolCallAround`
   链最内层）、sessionRecordsMap 同步、usage 回显、多轮事件协议转换。

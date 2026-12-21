@@ -595,10 +595,12 @@ public interface HitlRuntimeContext {
 - 阶段钩子与模型调用钩子在驱动线程执行（持有单飞锁）；工具调用 around 在 `toolPool` 线程执行；
 - 接口文档需明确线程归属，插件内不得长时间阻塞（避免会话长期占用）；
 -
+
 回显与控制事件统一由引擎发射（`echo_progress` / `echo_interject` / `echo_dynamic_tool` / `echo_skill` / `echo_system_inject` /
 `definition_tool` / `echo_lru_tools` / `echo_tool` / `tool` / `echo_recycle_map` / `echo_request_payload` / `echo_assistant_delta` /
 `assistant` / `request_tool` / `action_*`），保证事件顺序与 `eventSeq` 一致；插件反馈通过返回值或 `PromptSection`
 事件声明由引擎转换；
+
 - 观察类插件异常统一由引擎发射 `echo_error`（格式见 §3.5），插件不得直接调用 `HitlEventEmitter` / `session.fireEvent`。
 
 ---
