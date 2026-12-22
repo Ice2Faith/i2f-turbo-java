@@ -13,10 +13,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Collection;
-import java.util.Date;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
+import java.util.function.Function;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 @Data
 @NoArgsConstructor
@@ -24,13 +24,22 @@ public class JsonGenerator {
     public static final JsonGenerator INSTANCE = new JsonGenerator();
     public static final JsonGenerator INSTANCE_WITHOUT_NULL = createWithoutNull();
 
-    public boolean nullExclude = false;
-    public String sep = ",";
-    public String quote = "\"";
-    public String null2 = "null";
-    public String datePattern = "yyyy-MM-dd HH:mm:ss.SSS";
-    public ThreadLocal<SimpleDateFormat> fmt = ThreadLocal.withInitial(() -> new SimpleDateFormat(datePattern));
-    public ThreadLocal<DateTimeFormatter> formatter = ThreadLocal.withInitial(() -> DateTimeFormatter.ofPattern(datePattern));
+    protected boolean nullExclude = false;
+    protected boolean jumpError = false;
+    protected boolean includeTransient = false;
+    protected boolean pretty = false;
+    protected Predicate<Field> fieldSerializeFilter;
+    protected Function<Field, String> fieldNameExtractor;
+    protected String sep = ",";
+    protected String quote = "\"";
+    protected String null2 = "null";
+    protected String datetimePattern = "yyyy-MM-dd HH:mm:ss.SSS";
+    protected String datePattern = "yyyy-MM-dd";
+    protected String timePattern = "HH:mm:ss";
+    protected ThreadLocal<SimpleDateFormat> fmtDatetime = ThreadLocal.withInitial(() -> new SimpleDateFormat(datetimePattern));
+    protected ThreadLocal<DateTimeFormatter> formatterDatetime = ThreadLocal.withInitial(() -> DateTimeFormatter.ofPattern(datetimePattern));
+    protected ThreadLocal<DateTimeFormatter> formatterDate = ThreadLocal.withInitial(() -> DateTimeFormatter.ofPattern(datePattern));
+    protected ThreadLocal<DateTimeFormatter> formatterTime = ThreadLocal.withInitial(() -> DateTimeFormatter.ofPattern(timePattern));
 
     public static JsonGenerator createWithoutNull() {
         JsonGenerator ret = new JsonGenerator();
@@ -39,14 +48,23 @@ public class JsonGenerator {
     }
 
     public String toJson(Object obj) {
+        IdentityHashMap<Object, Boolean> stackMap = new IdentityHashMap<>();
+        return toJson(obj, 0, stackMap);
+    }
+
+    protected String toJson(Object obj, int level, IdentityHashMap<Object, Boolean> stackMap) {
         if (Predicates.isNull(obj)) {
             return whenNull(obj);
         }
         if (obj instanceof Boolean) {
             return whenBoolean((Boolean) obj);
         }
-        if (obj instanceof String) {
-            return whenString((String) obj);
+        if (obj instanceof CharSequence) {
+            return whenString((CharSequence) obj);
+        }
+        if (obj instanceof Character) {
+            char ch = (Character) obj;
+            return whenString(ch + "");
         }
         if (obj instanceof Number) {
             return whenNumber((Number) obj);
@@ -60,38 +78,65 @@ public class JsonGenerator {
         if (obj instanceof LocalDate) {
             return whenDate((LocalDate) obj);
         }
+        if (obj instanceof LocalTime) {
+            return whenDate((LocalTime) obj);
+        }
         if (obj.getClass().isArray()) {
-            return whenArray(obj);
+            return whenArray(obj, level, stackMap);
         }
         if (obj instanceof Map) {
-            return whenMap((Map) obj);
+            return whenMap((Map) obj, level, stackMap);
         }
-        if (obj instanceof Collection) {
-            return whenCollection((Collection) obj);
+        if (obj instanceof Iterable) {
+            Iterable<?> iterable = (Iterable<?>) obj;
+            return whenCollection(iterable.iterator(), level, stackMap);
+        }
+        if (obj instanceof Iterator) {
+            return whenCollection((Iterator) obj, level, stackMap);
+        }
+        if (obj instanceof Enumeration) {
+            Enumeration<?> enumeration = (Enumeration<?>) obj;
+            Iterator iterator = new Iterator<Object>() {
+
+                @Override
+                public boolean hasNext() {
+                    return enumeration.hasMoreElements();
+                }
+
+                @Override
+                public Object next() {
+                    return enumeration.nextElement();
+                }
+            };
+            return whenCollection(iterator, level, stackMap);
+        }
+        if (obj instanceof Stream) {
+            Stream<?> stream = (Stream<?>) obj;
+            return whenCollection(stream.iterator(), level, stackMap);
         }
 
         if (obj.getClass().isEnum()) {
             return whenEnum((Enum) obj);
         }
-        return whenBean(obj);
+        return whenBean(obj, level, stackMap);
     }
 
-    private String whenEnum(Enum obj) {
+    protected String whenEnum(Enum obj) {
         return quote + obj.name() + quote;
     }
 
-    private String whenNull(Object obj) {
+    protected String whenNull(Object obj) {
         return null2;
     }
 
-    private String whenBoolean(Boolean obj) {
+    protected String whenBoolean(Boolean obj) {
         return String.valueOf(obj);
     }
 
-    private String whenString(String str) {
+    protected String whenString(CharSequence str) {
         StringBuffer buffer = new StringBuffer();
         buffer.append(quote);
-        char[] bufs = str.toCharArray();
+        char[] bufs = String.valueOf(str).toCharArray();
         for (char ch : bufs) {
             if (ch == '\"') {
                 buffer.append("\\\"");
@@ -117,49 +162,81 @@ public class JsonGenerator {
         return buffer.toString();
     }
 
-    private String whenNumber(Number num) {
+    protected String whenNumber(Number num) {
         return num.toString();
     }
 
-    private String whenDate(Date date) {
-        return quote + fmt.get().format(date) + quote;
+    protected String whenDate(Date date) {
+        return quote + fmtDatetime.get().format(date) + quote;
     }
 
-    private String whenDate(LocalDateTime date) {
-        return quote + formatter.get().format(date) + quote;
+    protected String whenDate(LocalDateTime date) {
+        return quote + formatterDatetime.get().format(date) + quote;
     }
 
-    private String whenDate(LocalDate date) {
-        LocalDateTime ldate = LocalDateTime.of(date, LocalTime.of(0, 0, 0, 0));
-        return whenDate(ldate);
+    protected String whenDate(LocalDate date) {
+        return quote + formatterDate.get().format(date) + quote;
     }
 
-    private String whenCollection(Collection col) {
+    protected String whenDate(LocalTime date) {
+        return quote + formatterTime.get().format(date) + quote;
+    }
+
+    protected String whenCollection(Iterator col, int level, IdentityHashMap<Object, Boolean> stackMap) {
+        if (stackMap.containsKey(col)) {
+            if (!jumpError) {
+                throw new IllegalStateException("to json circle dependency");
+            }
+        }
+        stackMap.put(col, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
+        appendPrettyPrefix(buffer, level);
         buffer.append("[");
+        appendPrettyNewline(buffer);
         if (Predicates.nonNull(col)) {
             boolean isFirst = true;
-            for (Object item : col) {
+            while (col.hasNext()) {
+                Object item = col.next();
                 if (nullExclude && Predicates.isNull(item)) {
                     continue;
                 }
-                if (!isFirst) {
-                    buffer.append(sep);
+                try {
+                    if (!isFirst) {
+                        buffer.append(sep);
+                        appendPrettyNewline(buffer);
+                    }
+                    appendPrettyPrefix(buffer, level + 1);
+                    buffer.append(toJson(item, level + 1, stackMap));
+                    isFirst = false;
+                } catch (Exception e) {
+                    if (!jumpError) {
+                        throw new IllegalStateException(e.getMessage(), e);
+                    }
                 }
-                buffer.append(toJson(item));
-                isFirst = false;
             }
         }
+        appendPrettyNewline(buffer);
+        appendPrettyPrefix(buffer, level);
         buffer.append("]");
+        appendPrettyNewline(buffer);
+        stackMap.remove(col);
         return buffer.toString();
     }
 
-    private String whenArray(Object arr) {
+    protected String whenArray(Object arr, int level, IdentityHashMap<Object, Boolean> stackMap) {
         if (Predicates.nonNull(arr) && !Predicates.isArrayType(arr)) {
-            return toJson(arr);
+            return toJson(arr, level, stackMap);
         }
+        if (stackMap.containsKey(arr)) {
+            if (!jumpError) {
+                throw new IllegalStateException("to json circle dependency");
+            }
+        }
+        stackMap.put(arr, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
+        appendPrettyPrefix(buffer, level);
         buffer.append("[");
+        appendPrettyNewline(buffer);
         if (Predicates.nonNull(arr)) {
             int len = Array.getLength(arr);
             boolean isFirst = true;
@@ -168,20 +245,40 @@ public class JsonGenerator {
                 if (nullExclude && Predicates.isNull(val)) {
                     continue;
                 }
-                if (!isFirst) {
-                    buffer.append(sep);
+                try {
+                    if (!isFirst) {
+                        buffer.append(sep);
+                        appendPrettyNewline(buffer);
+                    }
+                    appendPrettyPrefix(buffer, level + 1);
+                    buffer.append(toJson(val, level + 1, stackMap));
+                    isFirst = false;
+                } catch (Exception e) {
+                    if (!jumpError) {
+                        throw new IllegalStateException(e.getMessage(), e);
+                    }
                 }
-                buffer.append(toJson(val));
-                isFirst = false;
             }
         }
+        appendPrettyNewline(buffer);
+        appendPrettyPrefix(buffer, level);
         buffer.append("]");
+        appendPrettyNewline(buffer);
+        stackMap.remove(arr);
         return buffer.toString();
     }
 
-    private String whenMap(Map map) {
+    protected String whenMap(Map map, int level, IdentityHashMap<Object, Boolean> stackMap) {
+        if (stackMap.containsKey(map)) {
+            if (!jumpError) {
+                throw new IllegalStateException("to json circle dependency");
+            }
+        }
+        stackMap.put(map, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
+        appendPrettyPrefix(buffer, level);
         buffer.append("{");
+        appendPrettyNewline(buffer);
         if (Predicates.nonNull(map)) {
             boolean isFirst = true;
             for (Object item : map.keySet()) {
@@ -189,46 +286,111 @@ public class JsonGenerator {
                 if (nullExclude && Predicates.isNull(val)) {
                     continue;
                 }
-                if (!isFirst) {
-                    buffer.append(sep);
+                try {
+                    if (!isFirst) {
+                        buffer.append(sep);
+                        appendPrettyNewline(buffer);
+                    }
+                    appendPrettyPrefix(buffer, level + 1);
+                    buffer.append(quote).append(item).append(quote).append(":").append(toJson(val, level + 1, stackMap));
+                    isFirst = false;
+                } catch (Exception e) {
+                    if (!jumpError) {
+                        throw new IllegalStateException(e.getMessage(), e);
+                    }
                 }
-                buffer.append(quote).append(item).append(quote).append(":").append(toJson(val));
-                isFirst = false;
             }
         }
+        appendPrettyNewline(buffer);
+        appendPrettyPrefix(buffer, level);
         buffer.append("}");
+        appendPrettyNewline(buffer);
+        stackMap.remove(map);
         return buffer.toString();
     }
 
-    private String whenBean(Object obj) {
+    protected String whenBean(Object obj, int level, IdentityHashMap<Object, Boolean> stackMap) {
+        if (stackMap.containsKey(obj)) {
+            if (!jumpError) {
+                throw new IllegalStateException("to json circle dependency");
+            }
+        }
+        stackMap.put(obj, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
+        appendPrettyPrefix(buffer, level);
         buffer.append("{");
+        appendPrettyNewline(buffer);
         if (Predicates.nonNull(obj)) {
             Class clazz = obj.getClass();
             Set<Field> fields = ReflectResolver.getFields(clazz).keySet();
             boolean isFirst = true;
             for (Field item : fields) {
-                if (Modifier.isTransient(item.getModifiers())
-                        || Modifier.isStatic(item.getModifiers())) {
+                if (Modifier.isStatic(item.getModifiers())) {
                     continue;
+                }
+                if (Modifier.isTransient(item.getModifiers())) {
+                    if (!includeTransient) {
+                        continue;
+                    }
                 }
                 String name = item.getName();
                 try {
+                    if (fieldSerializeFilter != null) {
+                        boolean ok = fieldSerializeFilter.test(item);
+                        if (!ok) {
+                            continue;
+                        }
+                    }
+                    if (fieldNameExtractor != null) {
+                        String extractName = fieldNameExtractor.apply(item);
+                        if (extractName != null && !extractName.isEmpty()) {
+                            name = extractName;
+                        }
+                    }
                     Object val = ReflectResolver.valueGet(obj, item);
                     if (nullExclude && Predicates.isNull(val)) {
                         continue;
                     }
                     if (!isFirst) {
                         buffer.append(sep);
+                        appendPrettyNewline(buffer);
                     }
-                    buffer.append(quote).append(name).append(quote).append(":").append(toJson(val));
+                    appendPrettyPrefix(buffer, level + 1);
+                    buffer.append(quote).append(name).append(quote).append(":").append(toJson(val, level + 1, stackMap));
                     isFirst = false;
                 } catch (Exception e) {
-                    throw new IllegalStateException(e.getMessage(), e);
+                    if (!jumpError) {
+                        throw new IllegalStateException(e.getMessage(), e);
+                    }
                 }
             }
         }
+        appendPrettyNewline(buffer);
+        appendPrettyPrefix(buffer, level);
         buffer.append("}");
+        appendPrettyNewline(buffer);
+        stackMap.remove(obj);
         return buffer.toString();
+    }
+
+    protected StringBuffer appendPrettyNewline(StringBuffer buffer) {
+        if (!pretty) {
+            return buffer;
+        }
+        buffer.append("\n");
+        return buffer;
+    }
+
+    protected StringBuffer appendPrettyPrefix(StringBuffer buffer, int level) {
+        if (level <= 0) {
+            return buffer;
+        }
+        if (!pretty) {
+            return buffer;
+        }
+        for (int i = 0; i < level; i++) {
+            buffer.append("\n");
+        }
+        return buffer;
     }
 }
