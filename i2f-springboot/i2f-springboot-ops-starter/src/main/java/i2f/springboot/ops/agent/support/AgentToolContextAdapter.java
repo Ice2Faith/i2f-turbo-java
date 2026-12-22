@@ -5,6 +5,7 @@ import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tools.LocalFileTools;
 import i2f.ai.std.tools.SessionRecordTools;
+import i2f.ai.std.tools.TruthStoreTools;
 import i2f.ai.std.tools.core.RecycleTools;
 import i2f.springboot.ai.rags.MemoryTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;
@@ -82,9 +83,9 @@ public class AgentToolContextAdapter {
         ToolCallContextHolder.put(TOOL_CONTEXT_KEY_REQ, req);
         ToolCallContextHolder.put(SessionRecordTools.TOOL_CONTEXT_KEY, run.getSessionRecordsMap());
 
-        LocalFileTools.ContextDto localFileContext = new LocalFileTools.ContextDto();
-        localFileContext.setFullAccess(req.isEnableFullAccess());
-        LocalFileTools.contextFullAccess(localFileContext);
+        LocalFileTools.contextFullAccess(run.getLocalFileContext());
+
+        TruthStoreTools.contextTruthContext(run.getTruthStoreContext());
 
         Map<String, String> recycleMap = run.getSession() == null ? null : run.getSession().getRecycleMap();
         if (recycleMap != null) {
