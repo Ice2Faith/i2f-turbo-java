@@ -337,9 +337,9 @@ public class DynamicToolLoaderTools {
             }
         }
 
-        ret.put("similarQueryEnabled", false);
+        ret.put("similarQuerySupport", false);
         if (ragWorker != null && ragWorker.getModel() != null) {
-            ret.put("similarQueryEnabled", true);
+            ret.put("similarQuerySupport", true);
             if (query != null && !query.isEmpty()) {
                 List<ToolDefinition> recommendList = RagEmbeddingRecommendUtils.recommendTools(query, toolManager.listTools(),
                         5,

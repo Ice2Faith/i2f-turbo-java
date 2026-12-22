@@ -108,9 +108,9 @@ public class SkillsTools {
             }
         }
 
-        ret.put("similarQueryEnabled", false);
+        ret.put("similarQuerySupport", false);
         if (ragWorker != null && ragWorker.getModel() != null) {
-            ret.put("similarQueryEnabled", true);
+            ret.put("similarQuerySupport", true);
             if (query != null && !query.isEmpty()) {
                 List<SkillDefinition> recommendList = RagEmbeddingRecommendUtils.recommendSkills(query, definitions,
                         5,
