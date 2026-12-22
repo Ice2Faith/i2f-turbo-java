@@ -64,9 +64,7 @@ public class AgentContextMapper {
         ctx.setEnableTools(req.isEnableTools());
 
         // 审批策略：全量放行直接复用基座策略，其余按前端自动审批标签判定
-        ctx.setToolCallApprovalStrategy(req.isEnableFullAccess()
-                ? new FullAccessHitlToolCallApprovalStrategy()
-                : new AgentApprovalStrategy(req.getAutoApprovalToolTags()));
+        ctx.setToolCallApprovalStrategy(new AgentApprovalStrategy(req.getAutoApprovalToolTags()));
 
         // 调试回显
         ctx.setEnableEchoRequestPayload(req.isEnableEchoRequestPayload());
