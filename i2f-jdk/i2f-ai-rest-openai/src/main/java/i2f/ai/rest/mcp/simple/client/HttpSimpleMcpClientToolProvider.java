@@ -20,6 +20,7 @@ import i2f.resp.ApiCode;
 import i2f.resp.ApiResp;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
+import i2f.serialize.str.json.impl.JsonGenerator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -190,7 +191,7 @@ public class HttpSimpleMcpClientToolProvider implements McpToolProvider, BaseMut
                     McpCallPayloadDto payloadDto = new McpCallPayloadDto();
                     payloadDto.setContent(content);
                     Map<String, Object> contextMap = ToolCallContextHolder.copyOf();
-                    String context = jsonSerializer.serialize(contextMap);
+                    String context = createPayloadContextSerializer().serialize(contextMap);
                     payloadDto.setContext(context);
 
                     RestHttpResponse<ApiResp> resp = restClient.rest(new RestHttpRequest().toMutator()
@@ -230,5 +231,12 @@ public class HttpSimpleMcpClientToolProvider implements McpToolProvider, BaseMut
             throw lex;
         }
         throw new IllegalStateException("un-support tool call request!");
+    }
+
+    public IJsonSerializer createPayloadContextSerializer() {
+        JsonGenerator generator = new JsonGenerator();
+        generator.setJumpError(true);
+        generator.setNullExclude(true);
+        return new Json2Serializer(generator);
     }
 }

@@ -20,6 +20,10 @@ public class Json2Serializer implements IJsonSerializer {
     private JsonGenerator generator = JsonGenerator.INSTANCE;
     private boolean weakMatchField = true;
 
+    public Json2Serializer(JsonGenerator generator) {
+        this.generator = generator;
+    }
+
     @Override
     public String serialize(Object obj) {
         return generator.toJson(obj);
