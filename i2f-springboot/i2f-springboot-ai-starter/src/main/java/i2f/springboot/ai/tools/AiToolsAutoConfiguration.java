@@ -3,6 +3,7 @@ package i2f.springboot.ai.tools;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import i2f.ai.std.mcp.gateway.impl.ContextMcpToolGatewayManager;
 import i2f.ai.std.mcp.impl.ContextAppMcpToolProvider;
+import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
 import i2f.ai.std.tools.core.DynamicToolLoaderTools;
@@ -69,8 +70,11 @@ public class AiToolsAutoConfiguration implements ApplicationContextAware {
 
     @ConditionalOnExpression("${i2f.springboot.ai.tools.dynamic-tool-loader.enable:true}")
     @Bean
-    public DynamicToolLoaderTools dynamicToolLoaderTools(@Autowired ToolManager manager) {
-        return new DynamicToolLoaderTools(manager);
+    public DynamicToolLoaderTools dynamicToolLoaderTools(@Autowired ToolManager manager,
+                                                         @Autowired(required = false) RagWorker ragWorker) {
+        DynamicToolLoaderTools ret = new DynamicToolLoaderTools(manager);
+        ret.setRagWorker(ragWorker);
+        return ret;
     }
 
     @ConditionalOnExpression("${i2f.springboot.ai.tools.recycle.enable:true}")

@@ -4,6 +4,9 @@ import i2f.ai.std.mcp.McpToolProvider;
 import i2f.ai.std.mcp.gateway.AbstractMcpToolGatewayManager;
 import i2f.ai.std.mcp.impl.ContextAppMcpToolProvider;
 import i2f.ai.std.mcp.server.McpServerExpose;
+import i2f.ai.std.rag.RagEmbeddingCache;
+import i2f.ai.std.rag.RagEmbeddingRecommendUtils;
+import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolCallContextHolder;
 import i2f.ai.std.tool.ToolManager;
@@ -29,6 +32,8 @@ import java.util.regex.Pattern;
  * @desc 动态工具查找与加载内置工具
  */
 @McpServerExpose(false)
+@Data
+@NoArgsConstructor
 public class DynamicToolLoaderTools {
     /**
      * 本类暴露的 {@link Tool} 方法名集合
@@ -101,6 +106,12 @@ public class DynamicToolLoaderTools {
      * 底层工具管理器（提供工具清单与加载）
      */
     private ToolManager toolManager;
+
+    /**
+     * 用于相似检索，如果传入，将尝试使用相似检索，否则该功能不启用
+     */
+    private RagWorker ragWorker;
+    private RagEmbeddingCache embeddingCache = RagEmbeddingCache.sharedEmbeddingCache();
 
     /**
      * @param toolManager 底层工具管理器
@@ -299,12 +310,14 @@ public class DynamicToolLoaderTools {
     )
     public Map<String, Object> search_tools(
             @ToolParam(value = "regex", description = "the regex for search , use java style, for example \"file|read|write\" or \"(?i)command\"")
-            String regex) {
+            String regex,
+            @ToolParam(value = "query", description = "the similar query for search , use similar query if current support")
+            String query) {
         Map<String, Object> ret = new HashMap<>();
         List<ToolDefinition> tools = toolManager.listTools();
         Pattern pattern = Pattern.compile(regex);
 
-        List<NameDescriptionItem> items = new ArrayList<>();
+        Set<NameDescriptionItem> items = new LinkedHashSet<>();
         for (ToolDefinition tool : tools) {
             Matcher matcher = pattern.matcher(tool.getName());
             if (matcher.find()) {
@@ -321,6 +334,24 @@ public class DynamicToolLoaderTools {
                 item.setDescription(tool.getDescription());
                 items.add(item);
                 continue;
+            }
+        }
+
+        ret.put("similarQueryEnabled", false);
+        if (ragWorker != null && ragWorker.getModel() != null) {
+            ret.put("similarQueryEnabled", true);
+            if (query != null && !query.isEmpty()) {
+                List<ToolDefinition> recommendList = RagEmbeddingRecommendUtils.recommendTools(query, toolManager.listTools(),
+                        5,
+                        ragWorker.getModel(),
+                        embeddingCache
+                );
+                for (ToolDefinition tool : recommendList) {
+                    NameDescriptionItem item = new NameDescriptionItem();
+                    item.setName(tool.getName());
+                    item.setDescription(tool.getDescription());
+                    items.add(item);
+                }
             }
         }
 

@@ -6,13 +6,14 @@ import i2f.ai.std.agent.hitl.internal.HitlContextInjector;
 import i2f.ai.std.agent.hitl.plugin.HitlTurnContext;
 import i2f.ai.std.agent.hitl.plugin.tool.ToolFilter;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
-import i2f.ai.std.rag.RagEmbedding;
-import i2f.ai.std.rag.RagEmbeddingCache;
+import i2f.ai.std.rag.RagEmbeddingRecommendUtils;
 import i2f.ai.std.rag.RagWorker;
-import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
 import i2f.ai.std.tool.definition.ToolDefinition;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 /**
  * 内置插件：工具 LRU 裁剪与语义推荐
@@ -153,30 +154,15 @@ public class LruToolFilter implements ToolFilter {
             return recommendNames;
         }
 
-        InMemoryRagEmbeddingStore store = new InMemoryRagEmbeddingStore();
-        Map<String, ToolDefinition> toolMap = new HashMap<>();
-        RagEmbeddingCache embeddingCache = runtime.embeddingCache();
-        for (ToolDefinition tool : tools) {
-            if (tool == null) {
-                continue;
-            }
-            List<String> tags = new ArrayList<>();
-            if (tool.getTags() != null) {
-                tags.addAll(tool.getTags());
-            }
-            String text = tool.getName() + " (" + tags + ")  | " + tool.getDescription();
-            RagEmbedding embedding = embeddingCache.embed(ragWorker.getModel(), text);
-            store.store(embedding);
-            toolMap.put(embedding.getId(), tool);
-        }
+        List<ToolDefinition> recommendList = RagEmbeddingRecommendUtils.recommendTools(
+                userText, tools,
+                agentContext.getLruToolRecommendCount(),
+                ragWorker.getModel(),
+                runtime.embeddingCache()
+        );
 
-        RagEmbedding embedding = ragWorker.getModel().embed(userText);
-        List<RagEmbedding> list = store.similar(embedding, agentContext.getLruToolRecommendCount());
-        for (RagEmbedding item : list) {
-            ToolDefinition def = toolMap.get(item.getId());
-            if (def == null) {
-                continue;
-            }
+
+        for (ToolDefinition def : recommendList) {
             if (!recommendNames.contains(def.getName())) {
                 recommendNames.add(def.getName());
             }
@@ -184,4 +170,6 @@ public class LruToolFilter implements ToolFilter {
 
         return recommendNames;
     }
+
+
 }

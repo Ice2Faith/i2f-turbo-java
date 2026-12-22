@@ -1,5 +1,6 @@
 package i2f.springboot.ai.skills;
 
+import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
@@ -49,10 +50,12 @@ public class AiSkillsAutoConfiguration implements ApplicationRunner {
 
     @ConditionalOnExpression("${i2f.springboot.ai.skills.tool.enable:true}")
     @Bean
-    public SkillsTools skillsTools(@Autowired ApplicationContext applicationContext) {
+    public SkillsTools skillsTools(@Autowired ApplicationContext applicationContext,
+                                   @Autowired(required = false) RagWorker ragWorker) {
         SkillsTools ret = new SkillsTools();
         ret.setContext(new SpringContext(applicationContext));
         ret.setSkillDefinitionSupplier(() -> getSkillDefinitionMap());
+        ret.setRagWorker(ragWorker);
         return ret;
     }
 

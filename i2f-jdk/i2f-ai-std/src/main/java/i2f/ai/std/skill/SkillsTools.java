@@ -1,6 +1,9 @@
 package i2f.ai.std.skill;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
+import i2f.ai.std.rag.RagEmbeddingCache;
+import i2f.ai.std.rag.RagEmbeddingRecommendUtils;
+import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.annotations.Tool;
 import i2f.ai.std.tool.annotations.ToolParam;
@@ -40,6 +43,12 @@ public class SkillsTools {
     protected volatile IContext context;
     protected volatile Supplier<Map<String, SkillDefinition>> skillDefinitionSupplier;
 
+    /**
+     * 用于相似检索，如果传入，将尝试使用相似检索，否则该功能不启用
+     */
+    private RagWorker ragWorker;
+    private RagEmbeddingCache embeddingCache = RagEmbeddingCache.sharedEmbeddingCache();
+
     @Data
     @NoArgsConstructor
     public static class CategoryItem {
@@ -61,13 +70,15 @@ public class SkillsTools {
                     AiTags.READONLY_VALUE,
             },
             description = "检索技能(skill)通过名称或描述")
-    public Map<String, Object> skill_search(@ToolParam(description = "search regex pattern(java style, allow prefix, such `(?i) to ignore case`, implements by `Matcher.find()`), cloud be null or empty means got all, for example: `(?i)pandoc|markitdown`")
-                                            String pattern) throws Exception {
+    public Map<String, Object> skill_search(@ToolParam(value = "regex", description = "the search regex(java style, allow prefix, such `(?i) to ignore case`, implements by `Matcher.find()`), cloud be null or empty means got all, for example: `(?i)pandoc|markitdown`")
+                                            String regex,
+                                            @ToolParam(value = "query", description = "the similar query for search , use similar query if current support")
+                                            String query) throws Exception {
         List<SkillDefinition> definitions = getSkillDefinitions();
         Map<String, Object> ret = new HashMap<>();
 
-        List<CategoryItem> list = new ArrayList<>();
-        if (pattern == null || pattern.isEmpty()) {
+        Set<CategoryItem> list = new LinkedHashSet<>();
+        if (regex == null || regex.isEmpty()) {
             for (SkillDefinition definition : definitions) {
                 CategoryItem item = new CategoryItem();
                 item.setName(definition.getName());
@@ -75,7 +86,7 @@ public class SkillsTools {
                 list.add(item);
             }
         } else {
-            Pattern compile = Pattern.compile(pattern);
+            Pattern compile = Pattern.compile(regex);
             for (SkillDefinition definition : definitions) {
                 Matcher matcher = compile.matcher(definition.getName());
                 if (matcher.find()) {
@@ -93,6 +104,24 @@ public class SkillsTools {
                     item.setDescription(definition.getDescription());
                     list.add(item);
                     continue;
+                }
+            }
+        }
+
+        ret.put("similarQueryEnabled", false);
+        if (ragWorker != null && ragWorker.getModel() != null) {
+            ret.put("similarQueryEnabled", true);
+            if (query != null && !query.isEmpty()) {
+                List<SkillDefinition> recommendList = RagEmbeddingRecommendUtils.recommendSkills(query, definitions,
+                        5,
+                        ragWorker.getModel(),
+                        embeddingCache
+                );
+                for (SkillDefinition definition : recommendList) {
+                    CategoryItem item = new CategoryItem();
+                    item.setName(definition.getName());
+                    item.setDescription(definition.getDescription());
+                    list.add(item);
                 }
             }
         }

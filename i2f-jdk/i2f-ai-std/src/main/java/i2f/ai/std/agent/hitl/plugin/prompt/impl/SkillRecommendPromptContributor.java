@@ -9,14 +9,13 @@ import i2f.ai.std.agent.hitl.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.hitl.plugin.prompt.PromptSection;
 import i2f.ai.std.agent.hitl.plugin.prompt.PromptSlot;
 import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
-import i2f.ai.std.rag.RagEmbedding;
-import i2f.ai.std.rag.RagEmbeddingCache;
+import i2f.ai.std.rag.RagEmbeddingRecommendUtils;
 import i2f.ai.std.rag.RagWorker;
-import i2f.ai.std.rag.impl.InMemoryRagEmbeddingStore;
 import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsTools;
 
-import java.util.*;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * 内置插件：技能语义推荐提示词注入
@@ -77,34 +76,23 @@ public class SkillRecommendPromptContributor implements PromptContributor {
             return Collections.emptyList();
         }
 
-        InMemoryRagEmbeddingStore store = new InMemoryRagEmbeddingStore();
-        RagEmbeddingCache embeddingCache = runtime.embeddingCache();
-        Map<String, SkillDefinition> skillMap = new HashMap<>();
-        for (SkillDefinition skill : skills) {
-            if (skill == null) {
-                continue;
-            }
-            List<String> tags = new ArrayList<>();
-            if (skill.getTags() != null) {
-                tags.addAll(skill.getTags());
-            }
-            String text = skill.getName() + " (" + tags + ") " + " | " + skill.getDescription();
-            RagEmbedding embedding = embeddingCache.embed(ragWorker.getModel(), text);
-            store.store(embedding);
-            skillMap.put(embedding.getId(), skill);
+        List<SkillDefinition> recommendList = RagEmbeddingRecommendUtils.recommendSkills(
+                userText, skills,
+                agentContext.getSkillRecommendCount(),
+                ragWorker.getModel(),
+                runtime.embeddingCache()
+        );
+
+        // 没有推荐，直接返回
+        if (recommendList.isEmpty()) {
+            return Collections.emptyList();
         }
 
         StringBuilder builder = new StringBuilder();
         builder.append("# 技能推荐\n");
         builder.append("\n");
 
-        RagEmbedding embedding = ragWorker.getModel().embed(userText);
-        List<RagEmbedding> list = store.similar(embedding, agentContext.getSkillRecommendCount());
-        for (RagEmbedding item : list) {
-            SkillDefinition def = skillMap.get(item.getId());
-            if (def == null) {
-                continue;
-            }
+        for (SkillDefinition def : recommendList) {
             builder.append("- 技能名称：").append(def.getName()).append("\n");
             builder.append("\t- 技能描述：").append(def.getDescription()).append("\n");
         }
