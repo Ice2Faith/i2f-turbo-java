@@ -1,6 +1,7 @@
 package i2f.tools.tools;
 
 import i2f.ai.std.mcp.server.McpServerExpose;
+import i2f.ai.std.rag.RagHelper;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.annotations.Tool;
 import i2f.ai.std.tool.annotations.ToolParam;
@@ -10,7 +11,7 @@ import i2f.ai.std.tool.intent.ToolIntentItem;
 import i2f.io.stream.StreamUtil;
 import i2f.os.OsUtil;
 import i2f.resources.ResourceUtil;
-import i2f.springboot.ops.ai.tools.LocalFileTools;
+import i2f.ai.std.tools.LocalFileTools;
 import i2f.springboot.ops.ai.tools.TmpFileTools;
 import lombok.Data;
 import lombok.NoArgsConstructor;
