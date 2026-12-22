@@ -190,21 +190,19 @@ public class SystemAdditionalEnvironment implements IWritableEnvironment {
     }
 
     @Override
-    public Map<String, String> getAllProperties() {
-        Map<String, String> ret = new LinkedHashMap<>();
-        ret.putAll(unmodifiedMap);
+    public List<String> getPropertyNames() {
+        Set<String> ret = new LinkedHashSet<>();
+        ret.addAll(map.keySet());
+
+        ret.addAll(unmodifiedMap.keySet());
 
         Map<String, String> envMap = System.getenv();
-        ret.putAll(envMap);
+        ret.addAll(envMap.keySet());
 
         Properties properties = System.getProperties();
         Set<String> names = properties.stringPropertyNames();
-        for (String name : names) {
-            String prop = properties.getProperty(name);
-            ret.put(name, prop);
-        }
+        ret.addAll(names);
 
-        ret.putAll(map);
-        return ret;
+        return new ArrayList<>(ret);
     }
 }

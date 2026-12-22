@@ -4,10 +4,7 @@ import i2f.environment.std.IEnvironment;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.context.EnvironmentAware;
-import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.Environment;
-import org.springframework.core.env.MutablePropertySources;
-import org.springframework.core.env.PropertySource;
+import org.springframework.core.env.*;
 
 import java.util.*;
 
@@ -31,28 +28,46 @@ public class SpringEnvironment implements IEnvironment, EnvironmentAware {
     }
 
     @Override
-    public Map<String, String> getAllProperties() {
-        Map<String, String> ret = new LinkedHashMap<>();
+    public List<String> getPropertyNames() {
+        Set<String> ret = new LinkedHashSet<>();
         ConfigurableEnvironment env = (ConfigurableEnvironment) environment;
+        Map<String, Object> envMap = env.getSystemEnvironment();
+        if (envMap != null) {
+            ret.addAll(envMap.keySet());
+        }
+        Map<String, Object> sysMap = env.getSystemProperties();
+        if (sysMap != null) {
+            ret.addAll(sysMap.keySet());
+        }
         MutablePropertySources sources = env.getPropertySources();
-        for (PropertySource<?> source : sources) {
-            String name = source.getName();
-            Object target = source.getSource();
-            if (target instanceof Map) {
-                Map<?, ?> map = (Map<String, String>) target;
-                for (Map.Entry<?, ?> entry : map.entrySet()) {
-                    Object value = entry.getValue();
-                    ret.put(String.valueOf(entry.getKey()), (value == null ? null : String.valueOf(value)));
+        if (sources != null) {
+            for (PropertySource<?> source : sources) {
+                if (source instanceof EnumerablePropertySource) {
+                    EnumerablePropertySource<?> enumerablePropertySource = (EnumerablePropertySource<?>) source;
+                    String[] propertyNames = enumerablePropertySource.getPropertyNames();
+                    ret.addAll(Arrays.asList(propertyNames));
+                    continue;
                 }
-            } else if (target instanceof Properties) {
-                Properties properties = (Properties) target;
-                for (Map.Entry<Object, Object> entry : properties.entrySet()) {
-                    Object value = entry.getValue();
-                    ret.put(String.valueOf(entry.getKey()), (value == null ? null : String.valueOf(value)));
+                String name = source.getName();
+                Object target = source.getSource();
+                if (target instanceof Properties) {
+                    Properties properties = (Properties) target;
+                    for (Map.Entry<Object, Object> entry : properties.entrySet()) {
+                        ret.add(String.valueOf(entry.getKey()));
+                    }
+                    continue;
                 }
+                if (target instanceof Map) {
+                    Map<?, ?> map = (Map<?, ?>) target;
+                    for (Map.Entry<?, ?> entry : map.entrySet()) {
+                        ret.add(String.valueOf(entry.getKey()));
+                    }
+                    continue;
+                }
+
             }
         }
-        return ret;
+        return new ArrayList<>(ret);
     }
 
     public List<String> getActiveProfiles() {

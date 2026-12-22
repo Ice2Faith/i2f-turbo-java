@@ -1,6 +1,6 @@
 package i2f.environment.std;
 
-import java.util.Map;
+import java.util.List;
 
 /**
  * @author Ice2Faith
@@ -10,7 +10,7 @@ import java.util.Map;
 public interface IEnvironment {
     String getProperty(String name);
 
-    Map<String, String> getAllProperties();
+    List<String> getPropertyNames();
 
     default String getProperty(String name, String defVal) {
         String prop = getProperty(name);

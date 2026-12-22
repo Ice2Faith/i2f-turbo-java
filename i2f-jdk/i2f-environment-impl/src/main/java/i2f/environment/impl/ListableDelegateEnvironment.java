@@ -3,8 +3,9 @@ package i2f.environment.impl;
 import i2f.environment.std.IEnvironment;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
@@ -31,13 +32,13 @@ public class ListableDelegateEnvironment implements IEnvironment {
     }
 
     @Override
-    public Map<String, String> getAllProperties() {
-        Map<String, String> ret = new LinkedHashMap<>();
+    public List<String> getPropertyNames() {
+        Set<String> ret = new LinkedHashSet<>();
         ArrayList<IEnvironment> arr = new ArrayList<>(list);
         int size = arr.size();
         for (int i = size - 1; i >= 0; i--) {
-            ret.putAll(arr.get(i).getAllProperties());
+            ret.addAll(arr.get(i).getPropertyNames());
         }
-        return ret;
+        return new ArrayList<>(ret);
     }
 }
