@@ -45,7 +45,7 @@ public class Binder {
     }
 
     public Object bind(String prefix, Type type, IEnvironment env) throws Exception {
-        return bind(prefix, type, null, env);
+        return bind(prefix, type, null, 20, env);
     }
 
     public Map<String, String> extractPrefixFlatMap(String prefix, IEnvironment env) {
@@ -249,7 +249,10 @@ public class Binder {
         return builder.toString();
     }
 
-    protected Object bind(String prefix, Type type, Type[] relTypes, IEnvironment env) throws Exception {
+    protected Object bind(String prefix, Type type, Type[] relTypes, int level, IEnvironment env) throws Exception {
+        if (level < 0) {
+            return null;
+        }
         Class<?> clazz = TypeToken.rawType(type);
 
         if (TypeOf.isBaseType(clazz)
@@ -298,6 +301,10 @@ public class Binder {
         }
 
         Object ret = ReflectResolver.getInstance(clazz);
+        if (level - 1 < 0) {
+            return ret;
+        }
+
         Map<Field, Class<?>> fields = ReflectResolver.getFields(clazz);
 
         Map<String, Type> typeMap = new LinkedHashMap<>();
@@ -326,7 +333,7 @@ public class Binder {
                     }
                     genericType = realType;
                 }
-                Object val = bind(nextPrefix, genericType, typeList.toArray(new Type[0]), env);
+                Object val = bind(nextPrefix, genericType, typeList.toArray(new Type[0]), level - 1, env);
                 Object oldVal = ReflectResolver.valueGet(ret, field);
                 if (val != null || oldVal == null) {
                     ReflectResolver.valueSet(ret, field, val);
