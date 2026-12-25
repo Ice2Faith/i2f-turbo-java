@@ -80,11 +80,14 @@ public class HostIdHelper {
         if (Objects.equals(currHostId, reqHostId)) {
             return true;
         }
-        String currBaseUrl = getHostIdBaseUrl(currHostId);
-        String reqBaseUrl = getHostIdBaseUrl(reqHostId);
-        if (Objects.equals(currBaseUrl, reqBaseUrl)) {
-            return true;
+        List<String> currBaseUrls = getHostIdBaseUrls(currHostId, 5);
+        List<String> reqBaseUrls = getHostIdBaseUrls(reqHostId, 5);
+        for (String reqBaseUrl : reqBaseUrls) {
+            if (currBaseUrls.contains(reqBaseUrl)) {
+                return true;
+            }
         }
+
         return false;
     }
 
