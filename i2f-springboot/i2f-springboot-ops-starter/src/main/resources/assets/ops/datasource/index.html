@@ -3059,6 +3059,7 @@
                                 this.$prompt('请输入表名', '输入框', {
                                     confirmButtonText: '确定',
                                     cancelButtonText: '取消',
+                                    inputValue: this.extractTables(this.metas.resultSql || '')
                                 }).then(({value}) => {
                                     let columnSql = ''
                                     for (let i = 0; i < this.metas.resultColumns.length; i++) {
@@ -3094,6 +3095,7 @@
                                 this.$prompt('请输入表名', '输入框', {
                                     confirmButtonText: '确定',
                                     cancelButtonText: '取消',
+                                    inputValue: this.extractTables(this.metas.resultSql || '')
                                 }).then(({value}) => {
                                     let sql = '';
                                     for (let i = 0; i < this.metas.resultList.length; i++) {
@@ -3112,6 +3114,7 @@
                                 this.$prompt('请输入表名', '输入框', {
                                     confirmButtonText: '确定',
                                     cancelButtonText: '取消',
+                                    inputValue: this.extractTables(this.metas.resultSql || '')
                                 }).then(({value}) => {
                                     let sql = '';
                                     for (let i = 0; i < this.metas.resultList.length; i++) {
@@ -3130,6 +3133,7 @@
                                 this.$prompt('请输入表名', '输入框', {
                                     confirmButtonText: '确定',
                                     cancelButtonText: '取消',
+                                    inputValue: this.extractTables(this.metas.resultSql || '')
                                 }).then(({value}) => {
                                     let sql = '';
                                     for (let i = 0; i < this.metas.resultList.length; i++) {
@@ -3246,6 +3250,17 @@
                 let sql = 'delete from ' + tableName + '\n where \n' + valueSql + '\n;';
                 return sql;
             },
+            extractTables(sql) {
+                const re = /\b(?:from|join)\s+(?!\()((?:`[^`]+`|"[^"]+"|\[[^\]]+\]|[\w$]+)(?:\.(?:`[^`]+`|"[^"]+"|\[[^\]]+\]|[\w$]+))*)/gi;
+                const tables = new Set();
+                let m;
+                while ((m = re.exec(sql)) !== null) {
+                    // 去掉各种引号
+                    const name = m[1].replace(/[`"\[\]]/g, '');
+                    tables.add(name);
+                }
+                return [...tables];
+            },
             handleResultTableContextMenu(row, column, event){
                 if(column.type=='index'){
                     // 序号列
@@ -3278,6 +3293,7 @@
                                 this.$prompt('请输入表名', '输入框', {
                                     confirmButtonText: '确定',
                                     cancelButtonText: '取消',
+                                    inputValue: this.extractTables(this.metas.resultSql || '')
                                 }).then(({value}) => {
                                     let sql = this.convertRowAsInsertSql(row, value)
                                     this.onViewText(sql, 'SQL语句', 'sql')
@@ -3291,6 +3307,7 @@
                                 this.$prompt('请输入表名', '输入框', {
                                     confirmButtonText: '确定',
                                     cancelButtonText: '取消',
+                                    inputValue: this.extractTables(this.metas.resultSql || '')
                                 }).then(({value}) => {
                                     let sql = this.convertRowAsUpdateSql(row, value)
                                     this.onViewText(sql, 'SQL语句', 'sql')
@@ -3304,6 +3321,7 @@
                                 this.$prompt('请输入表名', '输入框', {
                                     confirmButtonText: '确定',
                                     cancelButtonText: '取消',
+                                    inputValue: this.extractTables(this.metas.resultSql || '')
                                 }).then(({value}) => {
                                     let sql = this.convertRowAsDeleteSql(row, value)
                                     this.onViewText(sql, 'SQL语句', 'sql')
