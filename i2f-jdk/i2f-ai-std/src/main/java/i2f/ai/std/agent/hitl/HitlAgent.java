@@ -706,7 +706,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         // 回显动态工具，经过上面的工具推荐、动态加载、优先级调整之后，再模型调用前，已经固定下来最终的 LRU 工具列表
         if (ctx.isEnableLruTools()) {
             // 回显最终暴露的工具名列表（含 LRU 保留工具与框架固定工具）
-            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_LRU_TOOLS, session.getLruToolNames());
+            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_LRU_TOOLS, new ArrayList<>(session.getLruToolNames()));
         }
 
         // 模型推理（模型路由 / beforeModel / 回显请求载荷与进度 / around 链 / 流式分片观察 / afterModel）
