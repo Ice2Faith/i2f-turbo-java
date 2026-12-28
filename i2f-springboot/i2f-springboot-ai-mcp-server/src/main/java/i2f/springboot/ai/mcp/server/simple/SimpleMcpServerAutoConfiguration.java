@@ -1,7 +1,9 @@
 package i2f.springboot.ai.mcp.server.simple;
 
 import i2f.ai.rest.mcp.simple.server.HttpSimpleMcpServer;
+import i2f.ai.rest.mcp.simple.server.HttpSimpleServerAppDetailProvider;
 import i2f.ai.rest.mcp.simple.server.impl.HttpSimpleMcpServerImpl;
+import i2f.ai.rest.mcp.simple.server.impl.StaticHttpSimpleServerAppDetailProvider;
 import i2f.ai.std.mcp.server.McpServerProvider;
 import i2f.cache.std.expire.IExpireCache;
 import i2f.springboot.ai.mcp.server.provider.McpServerProviderAutoConfiguration;
@@ -43,19 +45,24 @@ public class SimpleMcpServerAutoConfiguration implements ApplicationContextAware
     @Autowired
     protected McpServerProvider mcpServerProvider;
 
+    @ConditionalOnExpression("${i2f.springboot.ai.mcp.server.simple.app-detail-provider.enable:true}")
+    @ConditionalOnMissingBean(HttpSimpleServerAppDetailProvider.class)
+    @Bean
+    public HttpSimpleServerAppDetailProvider httpSimpleServerAppDetailProvider() {
+        StaticHttpSimpleServerAppDetailProvider ret = new StaticHttpSimpleServerAppDetailProvider();
+        ret.getAppList().addAll(httpSimpleMcpServerProperties.getAppList());
+        return ret;
+    }
+
     @ConditionalOnExpression("${i2f.springboot.ai.mcp.server.simple.server.enable:true}")
     @ConditionalOnMissingBean(HttpSimpleMcpServer.class)
     @Bean
-    public HttpSimpleMcpServer httpSimpleMcpServer() {
+    public HttpSimpleMcpServer httpSimpleMcpServer(@Autowired HttpSimpleServerAppDetailProvider appDetailProvider) {
         HttpSimpleMcpServerImpl ret = new HttpSimpleMcpServerImpl().toMutator()
                 .set(u -> u::setMcpServerProvider, mcpServerProvider)
                 .set(u -> u::setExpireWindowMinutes, httpSimpleMcpServerProperties.getExpireWindowMinutes())
                 .set(u -> u::setExpireCache, expireCache)
-                .apply(u -> {
-                    if (httpSimpleMcpServerProperties.getAppList() != null) {
-                        u.getAppList().addAll(httpSimpleMcpServerProperties.getAppList());
-                    }
-                })
+                .set(u -> u::setAppDetailProvider, appDetailProvider)
                 .set(u -> u::setHmacName, httpSimpleMcpServerProperties.getHmacName())
                 .done();
         return ret;

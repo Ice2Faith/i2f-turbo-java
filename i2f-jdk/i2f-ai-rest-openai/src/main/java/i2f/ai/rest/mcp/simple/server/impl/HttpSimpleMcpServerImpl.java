@@ -3,6 +3,7 @@ package i2f.ai.rest.mcp.simple.server.impl;
 import i2f.ai.rest.mcp.simple.HttpSimpleMcpConstants;
 import i2f.ai.rest.mcp.simple.data.McpCallPayloadDto;
 import i2f.ai.rest.mcp.simple.server.HttpSimpleMcpServer;
+import i2f.ai.rest.mcp.simple.server.HttpSimpleServerAppDetailProvider;
 import i2f.ai.rest.mcp.simple.server.data.HttpSimpleMcpAppItem;
 import i2f.ai.rest.mcp.simple.server.data.HttpSimpleMcpRequest;
 import i2f.ai.std.mcp.server.McpServerProvider;
@@ -21,7 +22,6 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -35,14 +35,18 @@ public class HttpSimpleMcpServerImpl implements HttpSimpleMcpServer, BaseMutator
     protected long expireWindowMinutes = 30;
     protected IExpireCache<String, Object> expireCache;
     protected McpServerProvider mcpServerProvider;
-    protected CopyOnWriteArrayList<HttpSimpleMcpAppItem> appList = new CopyOnWriteArrayList<>();
+    protected HttpSimpleServerAppDetailProvider appDetailProvider;
     protected String hmacName = HttpSimpleMcpConstants.DEFAULT_HMAC_NAME;
 
     public List<ToolDefinition> listTools() {
         return mcpServerProvider.getTools();
     }
 
-    public void assertValidMcpRequest(HttpSimpleMcpRequest request) {
+    public HttpSimpleMcpAppItem findApp(String appId) throws Exception {
+        return appDetailProvider.findByAppId(appId);
+    }
+
+    public void assertValidMcpRequest(HttpSimpleMcpRequest request) throws Exception {
         HttpHeaders headers = request.getHeaders();
         if (headers == null) {
             throw new IllegalArgumentException("blank mcp request header!");
@@ -51,13 +55,7 @@ public class HttpSimpleMcpServerImpl implements HttpSimpleMcpServer, BaseMutator
         if (appId == null || appId.isEmpty()) {
             throw new IllegalArgumentException("missing " + HttpSimpleMcpConstants.HEADER_APP_ID + " header!");
         }
-        HttpSimpleMcpAppItem appItem = null;
-        for (HttpSimpleMcpAppItem item : appList) {
-            if (appId.equals(item.getAppId())) {
-                appItem = item;
-                break;
-            }
-        }
+        HttpSimpleMcpAppItem appItem = findApp(appId);
         if (appItem == null) {
             throw new IllegalArgumentException("appId cannot recognized!");
         }
