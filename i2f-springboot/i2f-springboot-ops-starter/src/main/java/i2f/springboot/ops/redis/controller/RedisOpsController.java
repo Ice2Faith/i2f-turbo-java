@@ -119,7 +119,7 @@ public class RedisOpsController implements IOpsProvider, ApplicationRunner {
             redisTemplate.execute((connection) -> {
                 connection.set(rawKey, rawValue);
                 try {
-                    return connection.pExpire(rawKey, TimeUnit.MINUTES.toSeconds(5));
+                    return connection.pExpire(rawKey, TimeUnit.MINUTES.toMillis(5));
                 } catch (Exception var8) {
                     return connection.expire(rawKey, TimeUnit.MINUTES.toSeconds(5));
                 }
