@@ -839,7 +839,7 @@ public interface HitlRuntimeContext {
   `HitlSessionSupport` 会话运行时与消息队列；`HitlContextInjector` / `HitlHistoryCompactor` /
   `HitlModelInvoker` / `HitlToolCallExecutor` 保留类与静态入口并委托新实现）。
 - 单元测试（plain main 风格，假 `AiModel` / `ToolManager` / `StreamAiModel`，无网络依赖，位于
-  `i2f-jdk/i2f-ai-std/src/test/java/i2f/ai/std/agent/hitl/plugin/`）：`HitlPluginMechanismTest`（注册表与管线、
+  `i2f-jdk/i2f-ai-std/src/test/java/i2f/ai/std/agent/plugin/`）：`HitlPluginMechanismTest`（注册表与管线、
   提示词/工具/模型/工具调用 around 等前 10 组用例）、`HitlPluginMessageMechanismTest`（消息阶段、压缩、审批、
   编解码、合并优先级与异常分级后 7 组用例）、`HitlPluginTestSupport`（断言辅助与测试夹具）。
 

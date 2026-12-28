@@ -730,7 +730,7 @@ RAG_POSITIVE / DYNAMIC_TURN）），再工具阶段（`DEFINITION_TOOL × N`）�
 
 无网络依赖，使用假 `AiModel` + 假 `ToolManager`。
 
-已落地（`i2f-jdk/i2f-ai-std/src/test/java/i2f/ai/std/agent/hitl/plugin/`，JDK8 可独立运行）：
+已落地（`i2f-jdk/i2f-ai-std/src/test/java/i2f/ai/std/agent/plugin/`，JDK8 可独立运行）：
 
 - `HitlPluginMechanismTest.java`：插件注册与合并优先级、旧 API 适配器、管线快照与脏重建、提示词槽位正序装配与事件顺序、
   工具阶段（ToolContributor / ToolFilter / 保护名单恢复 / `ToolCallAround`）、审批 `ApprovalPolicy` 链、历史压缩

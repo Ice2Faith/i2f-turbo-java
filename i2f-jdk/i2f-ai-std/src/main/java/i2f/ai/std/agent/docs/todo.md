@@ -10,7 +10,7 @@
 
 按 [plan.md](./plan.md) §9 的测试计划补齐单元测试（无网络依赖，使用假 `AiModel` + 假 `ToolManager`），并接入构建：
 
-- [x] 插件机制单元测试（`i2f-jdk/i2f-ai-std/src/test/java/i2f/ai/std/agent/hitl/plugin/` 下
+- [x] 插件机制单元测试（`i2f-jdk/i2f-ai-std/src/test/java/i2f/ai/std/agent/plugin/` 下
   `HitlPluginMechanismTest`、`HitlPluginMessageMechanismTest`、`HitlPluginTestSupport`，共 17 组用例已落地，
   运行输出 `ALL PASS: 17 assertions groups` 与 `HitlPluginMechanismTest PASS`）
 - [ ] 补齐 plan.md §9 其余场景单元测试（场景清单见 plan.md §9“待补齐”）

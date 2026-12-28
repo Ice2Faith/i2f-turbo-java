@@ -177,7 +177,7 @@ AiModel model = Langchain4j8Model.openai()
         .build();
 ```
 
-### 3. Agent 智能体（agent.hitl 包）
+### 3. Agent 智能体（agent 包）
 
 `HitlAgent` 是框架的核心，实现了支持人在回路（Human-in-the-Loop）的**会话式 Re-Act（Reasoning + Acting）循环**：
 
@@ -338,7 +338,7 @@ author: 作者
 | `DelegateToolsMcpToolProvider` | 委托工具 MCP 提供者                                         |
 | `ListableToolsMcpToolProvider` | 可列举工具 MCP 提供者                                        |
 
-### 9. AI Service 声明式代理（service 注解 + agent.hitl.service 代理）
+### 9. AI Service 声明式代理（service 注解 + agent.service 代理）
 
 通过注解 + 动态代理，将接口方法声明为 AI 服务调用，底层由 `HitlAgent` 驱动，类似 Feign 的声明式 HTTP 客户端。
 
