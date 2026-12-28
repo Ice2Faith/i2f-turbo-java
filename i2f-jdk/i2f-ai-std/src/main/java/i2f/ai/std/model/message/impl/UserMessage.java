@@ -7,7 +7,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * @author Ice2Faith
@@ -17,9 +19,11 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 public class UserMessage implements AiMessage, BaseMutator<UserMessage> {
+    protected final String type = Type.USER.name();
     protected String text;
     protected List<AiFile> files;
     protected transient Object rawMessage;
+    protected Map<String, Object> metadata;
 
     public UserMessage(String text) {
         this.text = text;
@@ -41,6 +45,11 @@ public class UserMessage implements AiMessage, BaseMutator<UserMessage> {
     }
 
     @Override
+    public Map<String, Object> metadata() {
+        return metadata;
+    }
+
+    @Override
     public UserMessage copy() {
         UserMessage ret = new UserMessage(text);
         if (files != null) {
@@ -48,6 +57,9 @@ public class UserMessage implements AiMessage, BaseMutator<UserMessage> {
             for (AiFile file : files) {
                 ret.getFiles().add(file.copy());
             }
+        }
+        if (metadata != null) {
+            ret.setMetadata(new HashMap<>(metadata));
         }
         return new UserMessage(text);
     }

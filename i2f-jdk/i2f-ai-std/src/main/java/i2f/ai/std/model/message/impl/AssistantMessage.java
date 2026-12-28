@@ -8,7 +8,9 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * @author Ice2Faith
@@ -18,12 +20,14 @@ import java.util.List;
 @Data
 @NoArgsConstructor
 public class AssistantMessage implements AiMessage, BaseMutator<AssistantMessage> {
+    protected final String type = Type.ASSISTANT.name();
     protected String text;
     protected String thinking;
     protected FinishReason finishReason;
     protected List<ToolCallRequest> toolCallRequestList;
     protected AiUsage usage;
     protected transient Object rawMessage;
+    protected Map<String, Object> metadata;
 
     public static enum FinishReason {
         STOP, TOOL_CALL
@@ -54,6 +58,11 @@ public class AssistantMessage implements AiMessage, BaseMutator<AssistantMessage
     }
 
     @Override
+    public Map<String, Object> metadata() {
+        return metadata;
+    }
+
+    @Override
     public AssistantMessage copy() {
         AssistantMessage ret = new AssistantMessage();
         ret.setText(text);
@@ -71,6 +80,9 @@ public class AssistantMessage implements AiMessage, BaseMutator<AssistantMessage
                 calls.add(call == null ? null : call.copy());
             }
             ret.setToolCallRequestList(calls);
+        }
+        if (metadata != null) {
+            ret.setMetadata(new HashMap<>(metadata));
         }
         return ret;
     }
