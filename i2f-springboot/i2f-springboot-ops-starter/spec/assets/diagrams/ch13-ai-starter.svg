@@ -71,6 +71,6 @@
         / pandoc / easyocr / pdf-easyocr）
     </text>
     <text class="svg-lbl-sm" x="32" y="374">SkillScriptRunner：按后缀接管脚本（.groovy 进程内执行）　·　@AiService：接口由
-        AiServiceDynamicProxyHandler 动态实现
+        HitlServiceDynamicProxyHandler 动态实现
     </text>
 </svg>

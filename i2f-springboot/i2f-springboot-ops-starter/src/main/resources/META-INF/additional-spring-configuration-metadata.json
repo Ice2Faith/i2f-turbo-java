@@ -46,6 +46,20 @@
       "sourceType": "i2f.springboot.ops.common.OpsSecureProperties"
     },
     {
+      "name": "i2f.springboot.ops.mixed-path.enable",
+      "type": "java.lang.Boolean",
+      "description": "enable the ops mixed url path decode filter (MixedDecodeUrlPathFilter on {base-url}/*).",
+      "sourceType": "i2f.springboot.ops.common.mixed.OpsMixedUrlPathAutoConfiguration",
+      "defaultValue": true
+    },
+    {
+      "name": "i2f.springboot.ops.agent.enable",
+      "type": "java.lang.Boolean",
+      "description": "enable agent ops controllers (agent page, chat, tts), disabled by default.",
+      "sourceType": "i2f.springboot.ops.agent.controller.AgentOpsController",
+      "defaultValue": false
+    },
+    {
       "name": "i2f.springboot.ops.app.enable",
       "type": "java.lang.Boolean",
       "description": "enable app ops controllers.",

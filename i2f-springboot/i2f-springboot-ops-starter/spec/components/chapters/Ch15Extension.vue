@@ -194,7 +194,7 @@
                   ['新增技能脚本执行器', '实现 <code>SkillScriptRunner</code>（按后缀匹配），注册为 Bean 即可接管该类脚本'],
                   ['新增知识', '文档投放到 <code>i2f.springboot.ai.rags.embedding.docs-path</code>（默认 <code>./rags</code>），重启后 3 秒自动向量化，完成后整目录归档到 <code>rags_history/</code>'],
                   ['新增文档读取器', '实现 <code>RagFileReader</code>（support / read），<code>ContextRagFileReader</code> 自动汇总'],
-                  ['声明 AI 服务接口', '接口标 <code>@AiService</code>，由 <code>AiServiceDynamicProxyHandler</code> 生成代理，零实现类'],
+                  ['声明 AI 服务接口', '接口标 <code>@AiService</code>，由 <code>HitlServiceDynamicProxyHandler</code> 生成代理，零实现类'],
                     ['新增角色', '编写 <code>roles/**/*.md</code> 并在 <code>role-config.json</code> 登记'],
                     ['自定义 ToolManager', '自实现 Bean，<code>@ConditionalOnMissingBean</code> 自动让渡'],
                   ['控制工具是否对外暴露', '方法 / 类上标 <code>@McpServerExpose</code>，或配置 <code>server.provider.rules</code>'],
@@ -206,7 +206,7 @@
                 ['<code>ToolRawDefinitionsProvider</code>', '实现 <code>getTools()</code> 返回工具定义列表', '<code>ToolRawHelper.parseTools</code>（每次 <code>listTools()</code>）', '注册即生效，无需重启'],
                 ['<code>RagFileReader</code>', '实现 <code>support(File)</code> / <code>read(File)</code>', '<code>ContextRagFileReader</code>（增量入库时逐个尝试）', '下一次入库'],
                 ['<code>SkillScriptRunner</code>', '实现 <code>suffix()</code> + <code>run()</code>', '<code>SkillsTools</code> 按扩展名匹配，无匹配回退内置解释器表', '技能执行时'],
-                ['<code>@AiService</code>', '接口标注注解（扫描范围 <code>proxy.service-packages</code>）', '<code>AiServiceProxyInterfaceAutoConfiguration</code> + <code>AiServiceDynamicProxyHandler</code>', '启动期注册代理 Bean']
+                ['<code>@AiService</code>', '接口标注注解（扫描范围 <code>proxy.service-packages</code>）', '<code>HitlServiceProxyInterfaceAutoConfiguration</code> + <code>HitlServiceDynamicProxyHandler</code>', '启动期注册代理 Bean']
               ],
                 monitorRows: [
                     ['SSE 流式响应时间', 'LLM 首 token 延迟与整体响应时间'],

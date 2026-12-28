@@ -190,17 +190,17 @@ Object mixin = Proxy.newProxyInstance(cl,
 
 ## 下游消费方一览
 
-| 消费方 | 形态 | 说明 |
-| --- | --- | --- |
-| i2f-proxy | POM 直接依赖 | JDK 动态代理实现：`JdkProxyUtil`（IProxyHandler/IProxyInvocationHandler 双形态重载）、`JdkProxyProvider`/`JdkDynamicProxyProvider`（IProxyProvider 实现）、`BasicDynamicProxyHandler`（唯一 `implements IProxyHandler` 的官方五阶段抽象骨架） |
-| i2f-proxy-handlers | POM 直接依赖 | `RetryProxyHandler`/`LockProxyHandler`/`ValidateProxyHandler`（i2f-proxy-handlers 的 3 个函数式 handler 实现） |
-| i2f-mixins | POM 直接依赖 | `MixinProxyFactory`：以 `DefaultMethodSmartInvocationHandler` 为全局 HANDLER + ConcurrentHashMap 缓存 mixin 代理实例（全 default 接口工具族，如 StringMixins 1258 行 default 方法） |
-| i2f-spring-core | POM 直接依赖 | Spring 场景 CglibUtil（IProxyHandler/IProxyInvocationHandler 双形态） |
-| i2f-extension-cglib | POM 直接依赖 | `CglibProxyProvider`（IProxyProvider 实现）、`CglibUtil`、`CglibProxyInvocationHandlerAdapter`（MethodInterceptor → 三参 invoke，ivkObj 传 CGLIB 代理对象） |
-| i2f-extension-mybatis | POM 直接依赖 | `MybatisPaginationProxyHandler`/`MybatisRecordSqlProxyHandler`/`MybatisResultSetMetaProxyHandler` + `MybatisInterceptorProxyInvocationHandlerAdapter` |
-| i2f-extension-aspectj | 经 i2f-proxy 传递 | `AspectjUtil.proxy(pjp, handler)` 双形态 + `AspectjProxyProvider`（IProxyProvider 实现） |
-| i2f-ai-std | 经 i2f-proxy 传递 | `AiServiceDynamicProxyHandler`（@AiService 接口 → AI Agent 调用，default 方法经 `MethodHandlesUtil.getDefaultMethodHandle` 直调）等 10 个文件 |
-| i2f-jdk-all / 根 POM | 聚合 | i2f-jdk-all L477 聚合、根 POM L696 版本注册 |
+| 消费方                   | 形态             | 说明                                                                                                                                                                                                          |
+|-----------------------|----------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| i2f-proxy             | POM 直接依赖       | JDK 动态代理实现：`JdkProxyUtil`（IProxyHandler/IProxyInvocationHandler 双形态重载）、`JdkProxyProvider`/`JdkDynamicProxyProvider`（IProxyProvider 实现）、`BasicDynamicProxyHandler`（唯一 `implements IProxyHandler` 的官方五阶段抽象骨架） |
+| i2f-proxy-handlers    | POM 直接依赖       | `RetryProxyHandler`/`LockProxyHandler`/`ValidateProxyHandler`（i2f-proxy-handlers 的 3 个函数式 handler 实现）                                                                                                       |
+| i2f-mixins            | POM 直接依赖       | `MixinProxyFactory`：以 `DefaultMethodSmartInvocationHandler` 为全局 HANDLER + ConcurrentHashMap 缓存 mixin 代理实例（全 default 接口工具族，如 StringMixins 1258 行 default 方法）                                                 |
+| i2f-spring-core       | POM 直接依赖       | Spring 场景 CglibUtil（IProxyHandler/IProxyInvocationHandler 双形态）                                                                                                                                              |
+| i2f-extension-cglib   | POM 直接依赖       | `CglibProxyProvider`（IProxyProvider 实现）、`CglibUtil`、`CglibProxyInvocationHandlerAdapter`（MethodInterceptor → 三参 invoke，ivkObj 传 CGLIB 代理对象）                                                                 |
+| i2f-extension-mybatis | POM 直接依赖       | `MybatisPaginationProxyHandler`/`MybatisRecordSqlProxyHandler`/`MybatisResultSetMetaProxyHandler` + `MybatisInterceptorProxyInvocationHandlerAdapter`                                                       |
+| i2f-extension-aspectj | 经 i2f-proxy 传递 | `AspectjUtil.proxy(pjp, handler)` 双形态 + `AspectjProxyProvider`（IProxyProvider 实现）                                                                                                                           |
+| i2f-ai-std            | 经 i2f-proxy 传递 | `HitlServiceDynamicProxyHandler`（@AiService 接口 → `HitlAgent` 会话驱动，default 方法经 `MethodHandlesUtil.getDefaultMethodHandle` 直调）等文件                                                                             |
+| i2f-jdk-all / 根 POM   | 聚合             | i2f-jdk-all L477 聚合、根 POM L696 版本注册                                                                                                                                                                         |
 
 - 消费哲学：**函数式契约（IProxyInvocationHandler）为全仓主流消费面**——mybatis/ai-std/proxy-handlers 的 handler 均为「实现三参 invoke + 按注解分发」模式；五阶段契约主要经 JdkProxyUtil/CglibUtil/AspectjUtil 的 IProxyHandler 重载与 BasicDynamicProxyHandler 骨架使用。
 

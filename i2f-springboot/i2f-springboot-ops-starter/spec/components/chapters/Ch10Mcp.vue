@@ -8,7 +8,7 @@
       <DiagramPanel src="assets/diagrams/ch10-mcp-discovery.svg"
                     caption="动态发现 + LRU 淘汰 — 工具装载的「目录-翻页」模型"/>
 
-      <PanelTitle title="客户端 · 注入的元提示词（McpProviderTools.SYSTEM_PROMPT）"/>
+      <PanelTitle title="客户端 · 注入的元提示词（DynamicToolLoaderTools.SYSTEM_PROMPT）"/>
         <TwoCol>
             <template slot="left">
                 <CodeBlock lang="text" :code="metaPrompt" />
@@ -24,7 +24,7 @@
                   </p>
                 </Callout>
               <Callout color="#5c940d" title="元工具不对外泄露">
-                <p><code>McpProviderTools</code> 类上标注 <code>@McpServerExpose(false)</code>：它既是本机 Agent
+                <p><code>DynamicToolLoaderTools</code> 类上标注 <code>@McpServerExpose(false)</code>：它既是本机 Agent
                   的「工具目录」，又<b>不会</b>被再次暴露为本机 MCP Server 的工具，避免自我递归。</p>
                 </Callout>
             </template>
@@ -39,7 +39,7 @@
         </tr>
       </SpecTable>
 
-      <BodyText size="13.5px">这四个元工具由 <code>i2f-springboot-ai-starter</code> 的 <code>AiToolsAutoConfiguration.mcpProviderTools</code>
+      <BodyText size="13.5px">这四个元工具由 <code>i2f-springboot-ai-starter</code> 的 <code>AiToolsAutoConfiguration.dynamicToolLoaderTools</code>
         装配（开关 <code>i2f.springboot.ai.tools.dynamic-tool-loader.enable</code>），ops-starter 只负责把它们接进控制台会话。工具池有两路来源：<code>ContextMcpToolGatewayManager</code>
         聚合的远程 <code>McpToolProvider</code>，以及 <code>ContextAppToolManager</code> 扫描的本地 Bean——后者每次 <code>listTools()</code>
         都重新解析容器，因此运行期新出现的工具（例如落在
@@ -362,7 +362,7 @@
                 ['1.1', '规则内 <code>exclude-tags</code>', '命中任一排除标签 → 取该规则的 <code>expose</code>'],
                 ['1.2', '规则内 <code>include-tags</code>', '命中任一包含标签 → 取该规则的 <code>expose</code>（覆盖 1.1 的结论）'],
                 ['1.3', '规则内 <code>pattern</code>', 'ANT 表达式匹配工具名，规则内优先级最高（覆盖 1.1 / 1.2）'],
-                ['2', '注解 <code>@McpServerExpose</code>', '先看绑定方法、再看声明类；如 <code>McpProviderTools</code> 整类标注 <code>@McpServerExpose(false)</code> 不外泄'],
+                ['2', '注解 <code>@McpServerExpose</code>', '先看绑定方法、再看声明类；如 <code>DynamicToolLoaderTools</code> 整类标注 <code>@McpServerExpose(false)</code> 不外泄'],
                 ['3', '兜底 <code>default-expose</code>', '规则与注解均无结论时取该值，默认 <code>true</code>']
                 ],
                 serverModeRows: [
@@ -408,7 +408,7 @@
                   ['<code>WRITABLE_VALUE</code>', '写入操作（需谨慎）', '<code>ops.store_url_file_to_local</code> — 落盘写文件'],
                     ['<code>EXECUTABLE_VALUE</code>', '可执行操作（高风险）', '<code>app_context.run_command_line</code>'],
                   ['<code>HUMAN_VALUE</code>', '需人工确认', '跨网络命令执行，必须 HITL 审批；也可用 <code>exclude-tags: [human]</code> 直接不暴露'],
-                  ['<code>MCP_VALUE</code>', 'MCP 元工具', '<code>McpProviderTools</code> 的四个发现工具'],
+                  ['<code>MCP_VALUE</code>', '工具库（跨网络 MCP 工具）', '预留标签（<code>mcp</code>）；动态工具元工具 <code>DynamicToolLoaderTools</code> 自身标注 <code>auto + readonly</code>，并经 <code>@McpServerExpose(false)</code> 不对外暴露'],
                   ['<code>RETRYABLE_VALUE</code>', '执行控制：允许重试', 'MCP 远程调用失败时触发客户端 3 次重试（300ms 起步，每次 +1200ms）']
                 ]
             };

@@ -161,12 +161,13 @@ i2f-jdk 是项目核心模块，包含约 150 个子模块，提供 Java 基础�
 
 ### 上下文/环境
 
-| 模块                     | 说明    |
-|------------------------|-------|
-| `i2f-context-std`      | 上下文接口 |
-| `i2f-context-impl`     | 上下文实现 |
-| `i2f-environment-std`  | 环境接口  |
-| `i2f-environment-impl` | 环境实现  |
+| 模块                     | 说明      |
+|------------------------|---------|
+| `i2f-context-std`      | 上下文接口   |
+| `i2f-context-impl`     | 上下文实现   |
+| `i2f-environment-std`  | 环境接口    |
+| `i2f-environment-impl` | 环境实现    |
+| `i2f-injector`         | 通用依赖注入器 |
 
 ### 事件/生命周期
 

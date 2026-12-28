@@ -2,7 +2,7 @@ i2f.springboot.security.SecurityExceptionHandler
 i2f.springboot.security.SecurityAutoConfiguration
 i2f.springboot.security.PasswordEncoderConfiguration
 i2f.springboot.security.DisableSecurityConfiguration
-i2f.springboot.security.impl.SecurityForwardController
+i2f.spring.authentication.forward.SecurityForwardController
 i2f.springboot.security.def.guarder.LoginGuarderAutoConfiguration
 i2f.springboot.security.def.guarder.LoginLockBeforeLoginChecker
 i2f.springboot.security.def.DefaultAuthorizeExceptionHandler

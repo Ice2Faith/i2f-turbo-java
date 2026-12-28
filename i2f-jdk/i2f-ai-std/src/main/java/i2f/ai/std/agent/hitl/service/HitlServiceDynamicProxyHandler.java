@@ -44,9 +44,8 @@ import java.util.function.Supplier;
  * 仅依赖注解声明与 Hitl 类型体系。
  * <ul>
  *     <li> Agent 解析：按 method 上 {@link AiAgents}、类上 {@code @AiService.agent()} 的顺序查找，
- *          命中 {@code @AiAgents.value()} 名称或 {@link AiAgents#hitlClass()} 类型的 Bean；
- *          均未命中时从上下文按类型获取 {@link HitlAgent}。处理器仅处理 {@code hitlClass}，
- *          {@link AiAgents#clazz()} 不参与解析。</li>
+ *          命中 {@code @AiAgents.value()} 名称或 {@link AiAgents#clazz()} 类型的 Bean；
+ *          均未命中时从上下文按类型获取 {@link HitlAgent}。</li>
  *     <li> 异常终止：runStatus 为 error / approval / summary_done / interrupted / limited 时不返回结果，
  *          统一抛出 {@link HitlServiceException} 并携带 session / proxyHandler / toolManager。</li>
  *     <li> 工具审批：使用 HitlAgent 默认审批策略，默认暂停；暂停在 runStatus=approval 时抛出异常返回。</li>
@@ -586,7 +585,7 @@ public class HitlServiceDynamicProxyHandler implements IProxyInvocationHandler, 
                     return (HitlAgent) bean;
                 }
             }
-            Class<?> hitlClass = agentAnn.hitlClass();
+            Class<?> hitlClass = agentAnn.clazz();
             if (hitlClass != null) {
                 Object bean = beanByType(hitlClass);
                 if (bean instanceof HitlAgent) {

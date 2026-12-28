@@ -4,7 +4,8 @@
         子系统虽由前端驱动循环节奏，但后端 <code>i2f-ai-std</code> 提供的这套 Agent 引擎是同一套设计哲学的程序化表达，二者共享工具解析（<code>ToolRawHelper</code>）与消息模型。
       </LeadText>
 
-        <DiagramPanel src="assets/diagrams/ch05-react-loop.svg" caption="AiAgent Re-Act 循环 — 直至模型返回 STOP 或触发护栏" />
+      <DiagramPanel src="assets/diagrams/ch05-react-loop.svg"
+                    caption="HitlAgent Re-Act 循环 — 直至模型返回 STOP 或触发护栏"/>
 
         <TwoCol>
             <template slot="left">
@@ -13,7 +14,7 @@
                 <BodyText size="13px">两轮 LLM 调用：第一轮仅携带 <code>[1u]</code> 由用户触发；第二轮携带三条消息由客户端自动触发——这正是"客户端即 Agent 运行时"的含义。</BodyText>
             </template>
             <template slot="right">
-                <PanelTitle title="AiAgentContext 护栏配置" />
+              <PanelTitle title="HitlAgentContext 护栏配置"/>
                 <SpecTable :headers="['配置项', '默认', '说明']">
                     <tr v-for="row in configRows" :key="row[0]">
                         <td v-html="row[0]"></td><td v-html="row[1]"></td><td v-html="row[2]"></td>

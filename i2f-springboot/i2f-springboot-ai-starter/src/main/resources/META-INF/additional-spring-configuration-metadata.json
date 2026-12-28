@@ -46,6 +46,11 @@
       "sourceType": "i2f.springboot.ai.skills.AiSkillsAutoConfiguration"
     },
     {
+      "name": "i2f.springboot.ai.proxy",
+      "type": "i2f.springboot.ai.services.properties.AiProxyServiceProperties",
+      "sourceType": "i2f.springboot.ai.services.properties.AiProxyServiceProperties"
+    },
+    {
       "name": "i2f.springboot.ai.tools",
       "type": "i2f.springboot.ai.tools.AiToolsAutoConfiguration",
       "sourceType": "i2f.springboot.ai.tools.AiToolsAutoConfiguration"
@@ -71,6 +76,27 @@
       "type": "java.lang.Boolean",
       "description": "create the JsonSchemaAnnotationResolver bean when missing.",
       "sourceType": "i2f.springboot.ai.common.AiCommonAutoConfiguration",
+      "defaultValue": true
+    },
+    {
+      "name": "i2f.springboot.ai.agent.enable",
+      "type": "java.lang.Boolean",
+      "description": "enable ai agent auto configuration (json serializer, json schema annotation resolver, hitl runtime context and hitl agent).",
+      "sourceType": "i2f.springboot.ai.agent.AiAgentAutoConfiguration",
+      "defaultValue": true
+    },
+    {
+      "name": "i2f.springboot.ai.agent.runtime-context.enable",
+      "type": "java.lang.Boolean",
+      "description": "create the HitlRuntimeContext bean (ContextHitlRuntimeContext) when missing.",
+      "sourceType": "i2f.springboot.ai.agent.AiAgentAutoConfiguration",
+      "defaultValue": true
+    },
+    {
+      "name": "i2f.springboot.ai.agent.hitl.enable",
+      "type": "java.lang.Boolean",
+      "description": "create the HitlAgent bean when missing.",
+      "sourceType": "i2f.springboot.ai.agent.AiAgentAutoConfiguration",
       "defaultValue": true
     },
     {
@@ -354,6 +380,27 @@
       "type": "java.lang.Boolean",
       "description": "enable the groovy dynamic tool provider component.",
       "sourceType": "i2f.springboot.ai.tools.GroovyDynamicToolProvider",
+      "defaultValue": true
+    },
+    {
+      "name": "i2f.springboot.ai.tools.recycle.enable",
+      "type": "java.lang.Boolean",
+      "description": "create the RecycleTools bean.",
+      "sourceType": "i2f.springboot.ai.tools.AiToolsAutoConfiguration",
+      "defaultValue": true
+    },
+    {
+      "name": "i2f.springboot.ai.proxy.enable",
+      "type": "java.lang.Boolean",
+      "description": "enable the hitl declarative @AiService interface proxy auto configuration.",
+      "sourceType": "i2f.springboot.ai.services.hitl.HitlServiceProxyInterfaceAutoConfiguration",
+      "defaultValue": true
+    },
+    {
+      "name": "i2f.springboot.ai.proxy.handler.enable",
+      "type": "java.lang.Boolean",
+      "description": "create the HitlServiceDynamicProxyHandler bean when missing.",
+      "sourceType": "i2f.springboot.ai.services.hitl.HitlServiceProxyInterfaceAutoConfiguration",
       "defaultValue": true
     },
     {

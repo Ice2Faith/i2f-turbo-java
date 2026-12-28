@@ -10,16 +10,16 @@
 
 > 内部依赖在前、三方在后。依赖使用情况经全模块源码 `import` 全量清点核实。
 
-| 依赖 | Maven 坐标 | scope | optional | 说明 |
-| --- | --- | --- | --- | --- |
-| i2f-ai-std | `i2f.turbo:i2f-ai-std`（版本由父 POM `i2f.version` 管理） | compile | 否 | **实依赖**：`ChatAi`/`RoleChatAi`/`*Provider`、`AiModel`/`AiRequest`/消息族（`User/System/Assistant/Tool`）、`RagEmbeddingModel`/`RagVector`、`ToolRawHelper`/`ToolRawDefinition`/`JsonSchema`/`FunctionJsonSchema`/`JsonSchemaAnnotationResolver` 等契约 |
-| i2f-context-impl | `i2f.turbo:i2f-context-impl` | compile | 否 | **实依赖**：`ListableContext`（两个 Provider 的默认工具上下文）；并传递上游 `i2f-context-std` 的 `IContext`（`parseTools(IContext)` 形参） |
-| i2f-extension-jackson | `i2f.turbo:i2f-extension-jackson` | compile | 否 | **实依赖**：`JacksonJsonSerializer.INSTANCE`——`OpenAiModel.agent()` 工厂与 `TestOpenAiAgent` 装配 `AiAgent` 的 `jsonSerializer` |
-| i2f-convert | `i2f.turbo:i2f-convert` | compile | 否 | **源码零 `import`**：冗余声明，模块源码未直接使用 |
-| i2f-serialize-std | `i2f.turbo:i2f-serialize-std` | compile | 否 | **源码零 `import`**：冗余声明（`IJsonSerializer` 由 `i2f-extension-jackson` 传递，无需显式声明） |
-| lombok | `org.projectlombok:lombok` | compile | 否 | **真实使用**：`@Data` `@NoArgsConstructor`（绝大多数类；`OpenAiRagEmbeddingModel` 例外，getter/setter 全手写） |
-| openai-java | `com.openai:openai-java:4.28.0` | provided | **是** | **实依赖**：`OpenAIOkHttpClient`/`OpenAIClient` 与 SDK 对象模型（`ChatCompletion*`、`Embedding*`、`FunctionDefinition`、`JsonValue`、`FunctionParameters` 等）；排除 `kotlin-stdlib-jdk8` |
-| kotlin-stdlib | `org.jetbrains.kotlin:kotlin-stdlib:1.9.24` | provided | **是** | **框架底座**：openai-java 为 Kotlin 产物（`Intrinsics` 非空参数校验、Kotlin 运行时依赖），排除 `kotlin-stdlib-jdk8` 后统一以该坐标由使用方补齐 |
+| 依赖                    | Maven 坐标                                          | scope    | optional | 说明                                                                                                                                                                                                                                         |
+|-----------------------|---------------------------------------------------|----------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| i2f-ai-std            | `i2f.turbo:i2f-ai-std`（版本由父 POM `i2f.version` 管理） | compile  | 否        | **实依赖**：`ChatAi`/`RoleChatAi`/`*Provider`、`AiModel`/`AiRequest`/消息族（`User/System/Assistant/Tool`）、`RagEmbeddingModel`/`RagVector`、`ToolRawHelper`/`ToolRawDefinition`/`JsonSchema`/`FunctionJsonSchema`/`JsonSchemaAnnotationResolver` 等契约 |
+| i2f-context-impl      | `i2f.turbo:i2f-context-impl`                      | compile  | 否        | **实依赖**：`ListableContext`（两个 Provider 的默认工具上下文）；并传递上游 `i2f-context-std` 的 `IContext`（`parseTools(IContext)` 形参）                                                                                                                            |
+| i2f-extension-jackson | `i2f.turbo:i2f-extension-jackson`                 | compile  | 否        | **源码零 `import`**：冗余声明，模块未直接使用（示例可选用 `JacksonJsonSerializer` 注入 `HitlRuntimeContext`）                                                                                                                                                       |
+| i2f-convert           | `i2f.turbo:i2f-convert`                           | compile  | 否        | **源码零 `import`**：冗余声明，模块源码未直接使用                                                                                                                                                                                                            |
+| i2f-serialize-std     | `i2f.turbo:i2f-serialize-std`                     | compile  | 否        | **源码零 `import`**：冗余声明（`IJsonSerializer` 由 `i2f-extension-jackson` 传递，无需显式声明）                                                                                                                                                               |
+| lombok                | `org.projectlombok:lombok`                        | compile  | 否        | **真实使用**：`@Data` `@NoArgsConstructor`（绝大多数类；`OpenAiRagEmbeddingModel` 例外，getter/setter 全手写）                                                                                                                                                |
+| openai-java           | `com.openai:openai-java:4.28.0`                   | provided | **是**    | **实依赖**：`OpenAIOkHttpClient`/`OpenAIClient` 与 SDK 对象模型（`ChatCompletion*`、`Embedding*`、`FunctionDefinition`、`JsonValue`、`FunctionParameters` 等）；排除 `kotlin-stdlib-jdk8`                                                                     |
+| kotlin-stdlib         | `org.jetbrains.kotlin:kotlin-stdlib:1.9.24`       | provided | **是**    | **框架底座**：openai-java 为 Kotlin 产物（`Intrinsics` 非空参数校验、Kotlin 运行时依赖），排除 `kotlin-stdlib-jdk8` 后统一以该坐标由使用方补齐                                                                                                                                   |
 
 > 注记 1（SDK 结构与传递链）：`openai-java:4.28.0` 是聚合 POM——其 jar 为 343 字节 stub，实体类分布在 `openai-java-core:4.28.0`（约 31 MB）与 `openai-java-client-okhttp:4.28.0`（m2 仓库与反编译核实）；传递链另含 `okhttp:4.12.0`（runtime）、`jackson-core`/`jackson-databind:2.18.2`（compile）与 jackson 其余模块（runtime）、`swagger-annotations`、`victools jsonschema` 等（runtime）。`provided` + `optional` 双保险意味着：既不会传递给下游依赖树，也不参与运行期类路径，使用方必须显式引入 `openai-java` 4.28.0（含 core/client-okhttp 传递链）与 `kotlin-stdlib`（≥1.9.24）。
 >
@@ -27,12 +27,12 @@
 
 ### 消费方与聚合
 
-| 消费模块 | 关系 | 说明 |
-| --- | --- | --- |
-| `i2f-extension/i2f-extension-all` | 聚合引入 | 汇总进扩展全家桶（第 33 行） |
+| 消费模块                                            | 关系        | 说明                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+|-------------------------------------------------|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `i2f-extension/i2f-extension-all`               | 聚合引入      | 汇总进扩展全家桶（第 33 行）                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `i2f-springboot/i2f-springboot-xproc4j-starter` | **实用消费方** | pom 第 105-108 行（compile，无 optional）；`OpenAiAiAutoConfiguration` 注册于 `AutoConfiguration.imports` 第 5 行与 `spring.factories` 第 6 行——`@ConditionalOnClass(Generation.class)`（DashScope SDK 类）+ `${openai.ai.enable:true}`，装配 `OpenAiChatAiProvider`（`${openai.ai.chat-ai.enable:true}`）与 `OpenAiRoleChatAiProvider`（`${openai.ai.role-chat-ai.enable:true}`）两个 bean：apiKey ← `DashScopeAi.getPossibleApiKey`（跨模块兜底 `DASHSCOPE_AI_API_KEY`）、baseUrl ← `OpenAiAi.getPossibleBaseUrl`、context ← `SpringContext` |
-| `i2f-springboot/i2f-springboot-ai-starter` | **声明未用** | pom 第 65-68 行声明依赖，但全模块 Java 源码零引用（源码中 "openai" 关键字仅命中 `i2f-ai-rest-openai` 的 `HttpOpenAiAiModel`/`SpringAiModelRestOpenAiProperties`） |
-| `test` 包（main 源码树） | 自测 | `TestOpenAi`（schema 打印 + Provider 全链路 + `SkillsTools`）与 `TestOpenAiAgent`（`AiAgent` + `OpenAiModel.builder()`）；演示类位于 main 源码树随 jar 打包 |
+| `i2f-springboot/i2f-springboot-ai-starter`      | **声明未用**  | pom 第 65-68 行声明依赖，但全模块 Java 源码零引用（源码中 "openai" 关键字仅命中 `i2f-ai-rest-openai` 的 `HttpOpenAiAiModel`/`AiModelRestOpenAiProperties`）                                                                                                                                                                                                                                                                                                                                                                          |
+| `test` 包（main 源码树）                              | 自测        | `TestOpenAi`（schema 打印 + Provider 全链路 + `SkillsTools`）；演示类位于 main 源码树随 jar 打包                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## 模块设计
 
@@ -80,7 +80,6 @@ classDiagram
     class OpenAiRoleChatAi
     class OpenAiRoleChatAiProvider
     class OpenAiModel {
-        +agent(model) AiAgent$
         +builder() Builder$
         +generate(req) AssistantMessage
     }
@@ -124,8 +123,8 @@ flowchart TD
         C1 --> A1["OpenAiAi.call：单次通话 + 内置工具循环"]
     end
     subgraph ModelPath["统一模型（AiModel + Re-Act）"]
-        AG["AiAgent.generate"] --> M1["OpenAiModel.generate"]
-        M1 --> SER["JacksonJsonSerializer 供 AiAgent 结构化输出"]
+        AG["HitlAgent 会话驱动"] --> M1["OpenAiModel.generate"]
+        M1 --> SER["JacksonJsonSerializer 供 HitlRuntimeContext 结构化输出"]
     end
     subgraph RagPath["RAG 向量化"]
         E1["OpenAiRagEmbeddingModel.embedAsVector / embedAllAsVector"]
@@ -136,7 +135,8 @@ flowchart TD
 ```
 
 - **极简对话**：`chat(question)` 每次新建 `OpenAiAi` 实例装配字段后 `callAsString()`，实例级状态（历史、计数器）天然隔离；`RoleChatAi` 把 `role` 映射为 system 消息。单轮语义，无跨调用记忆。
-- **统一模型**：`OpenAiModel` 实现 `AiModel.generate(AiRequest)`，在 `AiAgent` 的 Re-Act 循环中承接「消息转换 + 工具声明 + 结果解析」；工具由 `AiAgent` 过滤/合并后下发，`JacksonJsonSerializer` 负责结构化输出与工具参数反序列化。
+- **统一模型**：`OpenAiModel` 实现 `AiModel.generate(AiRequest)`，在 `HitlAgent` 的 Re-Act 会话循环中承接「消息转换 +
+  工具声明 + 结果解析」；工具由 `HitlAgent` 过滤/合并后下发，`JacksonJsonSerializer` 负责结构化输出与工具参数反序列化。
 - **RAG**：仅向量化一个组件——包装外部注入的 `OpenAIClient`，`embedAllAsVector` 自动按 10 条分批，`float[]` 经 `RagVector.fromFloatList` 转 `double[]`。
 
 ### 3. `OpenAiAi.call()` 的 function-calling 自循环（ChatAi 路径）
@@ -185,13 +185,13 @@ flowchart TD
 
 ### 6. 包结构
 
-| 包 | 类 | 职责 |
-| --- | --- | --- |
-| `impl` | `OpenAiAi`、`OpenAiChatAi`、`OpenAiChatAiProvider`、`OpenAiRoleChatAi`、`OpenAiRoleChatAiProvider` | 底层通话 + 内置工具循环；极简对话契约与 Provider 装配 |
-| `model` | `OpenAiModel` | `AiModel` 契约实现（对接 AiAgent；内嵌 `Builder`） |
-| `rag` | `OpenAiRagEmbeddingModel` | 向量化桥接（分批提交；内嵌 `Builder`） |
-| `tool` | `OpenAiToolDefinition`、`OpenAiToolHelper` | 注解解析与 `ChatCompletionTool` 桥接 |
-| `test` | `TestOpenAi`、`TestOpenAiAgent` | 演示与自测（位于 main 源码树） |
+| 包       | 类                                                                                              | 职责                                        |
+|---------|------------------------------------------------------------------------------------------------|-------------------------------------------|
+| `impl`  | `OpenAiAi`、`OpenAiChatAi`、`OpenAiChatAiProvider`、`OpenAiRoleChatAi`、`OpenAiRoleChatAiProvider` | 底层通话 + 内置工具循环；极简对话契约与 Provider 装配         |
+| `model` | `OpenAiModel`                                                                                  | `AiModel` 契约实现（对接 HitlAgent；内嵌 `Builder`） |
+| `rag`   | `OpenAiRagEmbeddingModel`                                                                      | 向量化桥接（分批提交；内嵌 `Builder`）                  |
+| `tool`  | `OpenAiToolDefinition`、`OpenAiToolHelper`                                                      | 注解解析与 `ChatCompletionTool` 桥接             |
+| `test`  | `TestOpenAi`                                                                                   | 演示与自测（位于 main 源码树）                        |
 
 ## 模块目的
 
@@ -201,7 +201,8 @@ flowchart TD
 
 - `ChatAi`/`RoleChatAi` 极简对话（含内置 function-calling 自循环、工具限流与错误回填）
 - `ChatAiProvider`/`RoleChatAiProvider`（`name() = "openai"`，从 `IContext` 装配工具；默认百炼兼容端点 + `qwen-plus`）
-- `AiModel`（`OpenAiModel`）供 `AiAgent` Re-Act 循环使用；`agent()` 快捷创建绑定 `JacksonJsonSerializer` 的 `AiAgent`；内嵌 `Builder`（baseUrl/apiKey/model）
+- `AiModel`（`OpenAiModel`）供 `HitlAgent` Re-Act 会话循环使用（经 `HitlRuntimeContext` 注入）；内嵌 `Builder`
+  （baseUrl/apiKey/model）
 - RAG：`OpenAiRagEmbeddingModel` 文本向量化（默认 `text-embedding-v4`/1024 维，自动 10 条分批；内嵌 `Builder`）
 - 工具桥接：上游 `@Tool`/`@ToolParam` 注解解析 → `ChatCompletionTool` 声明转换（`OpenAiToolHelper`/`OpenAiToolDefinition`）
 - 静态助手：`toJson`/`fromJson`（Jackson）、`unwrapResultAsString`（响应文本抽取）、`getPossibleApiKey`/`getPossibleBaseUrl`（env `OPENAI_AI_API_KEY`/`OPENAI_AI_BASE_URL` → 系统属性，需自行调用）
@@ -226,34 +227,36 @@ ChatAi chatAi = provider.getChatAi();
 String ret = chatAi.chat("北京的今天的天气怎么样，并且给出今天的日期");
 ```
 
-### 2. AiAgent + `OpenAiModel.builder()`（对齐 `TestOpenAiAgent`）
+### 2. HitlAgent + `OpenAiModel.builder()`
 
 ```java
-AiAgent agent = new AiAgent()
-        .model(OpenAiModel.builder()
-                .baseUrl(OpenAiAi.DASHSCOPE_BASE_URL)
-                .apiKey(System.getenv("DASHSCOPE_AI_API_KEY"))
-                .model(OpenAiAi.DEFAULT_MODEL)
-                .build())
-        .jsonSerializer(JacksonJsonSerializer.INSTANCE);
+DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
+runtime.setModel(OpenAiModel.builder()
+        .baseUrl(OpenAiAi.DASHSCOPE_BASE_URL)
+        .apiKey(System.getenv("DASHSCOPE_AI_API_KEY"))
+        .model(OpenAiAi.DEFAULT_MODEL)
+        .build());
+runtime.setJsonSerializer(JacksonJsonSerializer.INSTANCE);
+// 工具由 ToolManager 提供（如 ContextAppToolManager 装配 @Tool Bean）
+runtime.setToolManager(toolManager);
 
-AiAgentResponse resp = agent.generate(new AiRequest()
-                .user("北京的今天的天气怎么样，并且给出今天的日期")
-                .tools(ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, new TestToolComponent()))
-        , new AiAgentContext());
-System.out.println(resp);
+HitlAgent agent = new HitlAgent();
+agent.setRuntimeContext(runtime);
+HitlAgentSession session = agent.complete(
+        new HitlRequest().user("北京的今天的天气怎么样，并且给出今天的日期"),
+        new HitlAgentContext());
+System.out.println(session.last());
 ```
 
 ### 3. 直接作为 AiModel
 
 ```java
 OpenAiModel model = new OpenAiModel(client); // 复用既有 OpenAIClient；或 OpenAiModel.builder()...build()
-OpenAiModel.agent(model); // 快捷创建绑定 JsonSerializer 的 AiAgent
 
-// 独立调用时必须装配 tools（可为空 Map，但不可为 null，详见瑕疵）：
+// 独立调用时必须装配 tools（可为空 List，但不可为 null，详见瑕疵）：
 AiRequest req = new AiRequest()
         .user("你好")
-        .tools(Collections.emptyMap());
+        .tools(Collections.<ToolDefinition>emptyList());
 AssistantMessage msg = model.generate(req);
 ```
 
@@ -281,7 +284,8 @@ List<ChatCompletionTool> tools = OpenAiToolHelper.convertTools(map);
 - **运行期依赖自备**：`openai-java` 与 `kotlin-stdlib` 为 `provided` + `optional`，使用方必须显式引入两者（4.28.0 / ≥1.9.24）及其传递链（openai-java-core、openai-java-client-okhttp、okhttp、jackson 等），否则运行期 `NoClassDefFoundError`。
 - **apiKey 必须显式提供**：本模块不做环境变量自动回退（`getPossibleApiKey()` 需自行调用）；`null` 会命中官方 SDK 的 Kotlin 参数校验（`Intrinsics.checkNotNullParameter`）直接抛 NPE，而非友好错误提示（对比：xproc4j 装配用 `DashScopeAi.getPossibleApiKey` 兜底 `DASHSCOPE_AI_API_KEY`）。
 - **切换端点三件套**：`baseUrl` + `apiKey` + `model`；默认百炼兼容模式 `https://dashscope.aliyuncs.com/compatible-mode/v1` 与 `qwen-plus`。
-- **单轮语义**：`ChatAi`/`RoleChatAi.chat` 每次新建 `OpenAiAi` 实例（历史与计数天然隔离），无跨调用记忆；多轮请走 `AiModel`/`AiAgent`。
+- **单轮语义**：`ChatAi`/`RoleChatAi.chat` 每次新建 `OpenAiAi` 实例（历史与计数天然隔离），无跨调用记忆；多轮请走 `AiModel`/
+  `HitlAgent`。
 - **RAG 一次最多 10 条**：`onceMaxSize = 10` 硬编码；`embedAllAsVector` 会自动分批（空集合返回空列表）。
 - **`respJsonAdditionalUserMessage` 当前无效果**：全链路（Provider → ChatAi → `OpenAiAi`）传递但不被消费（详见瑕疵第 2 条）。
 
@@ -290,7 +294,7 @@ List<ChatCompletionTool> tools = OpenAiToolHelper.convertTools(map);
 - **官方 OpenAI Java SDK 底座**：全仓唯一直接绑定 `com.openai:openai-java` 的模块；对象模型与 OpenAI API 一一对应（`ChatCompletion`/`ChatCompletionMessageParam`/`ChatCompletionTool`/`EmbeddingCreateParams`）
 - **Kotlin 运行期底座**：SDK 为 Kotlin 产物，额外引入 `kotlin-stdlib`（两者皆 `provided` + `optional`，由使用方自备）
 - **与 dashscope 模块同构**：类名/常量/装配几乎一一对应（`OpenAiAi`↔`DashScopeAi`），默认端点同为百炼 compatible-mode，可平行切换
-- **双路径**：`ChatAi` 极简单轮（内置工具循环）+ `AiModel`/`AiAgent` Re-Act 全链路
+- **双路径**：`ChatAi` 极简单轮（内置工具循环）+ `AiModel`/`HitlAgent` Re-Act 全链路
 - **function-calling 自循环内置**：同参限流（10 次）、异常回填、`InvocationTargetException` 解包
 - **RAG 自动分批**：`embedAllAsVector` 按 10 条分批提交（对百炼 text-embedding-v4 批次上限友好）
 - **provided + optional 双保险**：不污染下游依赖树，交由使用方选配
@@ -301,7 +305,9 @@ List<ChatCompletionTool> tools = OpenAiToolHelper.convertTools(map);
 2. **`respJsonAdditionalUserMessage` 全链路传递但无消费（死字段）**：Provider/ChatAi/`OpenAiAi` 三层均声明并逐层装配（默认值 `"请严格按照JSON格式输出且不需要任何多余的解释或者非JSON格式的信息。"`），但 `OpenAiAi.call()` 中从未使用（dashscope 模块同类字段会在用户消息后追加约束）→ 配置无效。
 3. **`OpenAiRoleChatAiProvider.system` 声明未用（死字段）**：字段声明后从未读取（对比 `OpenAiChatAiProvider.getChatAi()` 有 `ret.setSystem(system)` 回填；RoleChatAi 路径的 system 由 `chat(role, question)` 的 `role` 充当）→ 通过该 Provider 设置 system 无效。
 4. **`OpenAiModel` 缓存回写类型不匹配：首轮转换必 miss**：`AssistantMessage.rawMessage` 回写的是整个 `ChatCompletion` 响应（非 `ChatCompletionMessageParam`），`ToolCallRequest.rawRequest` 回写的是 `ChatCompletionMessageFunctionToolCall`（非 union 包装 `ChatCompletionMessageToolCall`，两者无继承关系、经字节码核实）——后续转换的 `instanceof` 判定首轮必然不命中而重建；功能不受影响（重建逻辑完整），属缓存优化降级。
-5. **`req.getMessageList()`/`getToolMap()` 未判空**：`generate` 直接遍历两者（`OpenAiModel.java:90-91` 与 `172-174`）；独立作为 `AiModel` 使用且未装配对应字段时 NPE（`AiAgent` 场景由上游装配保证非空；`ToolMessage` 转换用 `getId`/`getText`，无 `request` 解引用，比 langchain4j8 版安全）。
+5. **`req.getMessageList()`/`getToolList()` 未判空**：`generate` 直接遍历两者（`OpenAiModel.java:90-91` 与 `172-174`）；独立作为
+   `AiModel` 使用且未装配对应字段时 NPE（`HitlAgent` 场景由上游装配保证非空；`ToolMessage` 转换用 `getId`/`getText`，无
+   `request` 解引用，比 langchain4j8 版安全）。
 6. **`strict` 未透传**：上游 `JsonSchema.getFunctionJsonSchema` 恒置 `strict=true`，SDK 也提供 `.strict(...)`（`FunctionDefinition$Builder` 四个重载，经字节码核实），但 `fromRaw` 未调用 → 模型侧无严格模式约束（参数 schema 偏差风险由提示词兜底）。
 7. **`.parameters(JsonValue.from(map))` 依赖未经检查转换**：`JsonValue` 继承原始类型 `JsonField`（`javap` 核实），赋给 `parameters(JsonField<FunctionParameters>)` 属 unchecked 转换（编译期无错）；参数 schema 的序列化依赖 SDK 对 `JsonValue` 内部 Map 的直通实现。
 8. **每次 `call()` 新建 `OpenAIOkHttpClient`**：`call()` 内构建客户端（`OpenAiAi.java:75-80`），连接池/线程资源无复用亦无显式关闭；对比 `OpenAiModel`/`OpenAiRagEmbeddingModel` 均为外部注入 `OpenAIClient` 复用。

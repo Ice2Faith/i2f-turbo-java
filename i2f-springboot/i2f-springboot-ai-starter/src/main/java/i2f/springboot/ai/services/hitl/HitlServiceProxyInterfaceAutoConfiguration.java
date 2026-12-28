@@ -37,9 +37,9 @@ import java.util.*;
 /**
  * Hitl 声明式服务代理接口自动装配
  * <p>
- * 复刻 {@code AiServiceProxyInterfaceAutoConfiguration}，复用 {@code i2f.springboot.ai.proxy.*} 属性，
- * 底层使用 {@link HitlServiceDynamicProxyHandler} + {@link HitlServiceProxyInterfaceFactoryBean} 注册 {@code @AiService} 接口。
- * 通过 {@code i2f.springboot.ai.proxy.hitl.enable} 切换：为 true 时由本装配接管，旧 AiAgent 代理装配自动退避。
+ * 由 {@code i2f.springboot.ai.proxy.enable}（默认 true）控制装配，
+ * 底层使用 {@link HitlServiceDynamicProxyHandler} + {@link HitlServiceProxyInterfaceFactoryBean} 注册 {@code @AiService} 接口，
+ * 扫描包由 {@code i2f.springboot.ai.proxy.service-packages} 指定，留空时默认扫描 {@code **.ai.**} 与 {@code **.service.**}。
  *
  * @author Ice2Faith
  * @date 2026/12/18

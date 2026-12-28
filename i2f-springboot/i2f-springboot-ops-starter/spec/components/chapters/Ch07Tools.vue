@@ -251,7 +251,7 @@
                   ['<code>appMcpToolProvider</code>', '<code>ContextAppMcpToolProvider</code>', '<code>i2f.springboot.ai.tools.mcp.app.enable</code>', '将 Spring 容器中所有 @Tool/@Tools Bean 包装为名为 app_context 的工具提供者'],
                   ['<code>mcpToolGatewayManager</code>', '<code>ContextMcpToolGatewayManager</code>', '<code>i2f.springboot.ai.tools.mcp.manager.enable</code>', '聚合所有 McpToolProvider Bean（本地 + 远程），实现统一工具路由'],
                   ['<code>appToolManager</code>', '<code>ContextAppToolManager</code>', '<code>i2f.springboot.ai.tools.app.manager.enable</code>', '直接管理 @Tool/@Tools Bean，不经过 MCP 聚合层；与网关同类型，<b>先注册者生效</b>'],
-                  ['<code>mcpProviderTools</code>', '<code>McpProviderTools</code>', '<code>i2f.springboot.ai.tools.dynamic-tool-loader.enable</code>', '提供 4 个动态工具发现 / 检索 / 加载的元工具（ai-starter 内装配）']
+                  ['<code>dynamicToolLoaderTools</code>', '<code>DynamicToolLoaderTools</code>', '<code>i2f.springboot.ai.tools.dynamic-tool-loader.enable</code>', '提供 4 个动态工具发现 / 检索 / 加载的元工具（ai-starter 内装配）']
                 ],
                 schemaRows: [
                     ['<code>String / char</code>', '<span class="tag t-t">string</span>', '直接映射'],
@@ -271,7 +271,7 @@
                     ['<code>LocalFileTools</code>', '文件读写', '本地文件列举 / 读取 / 写入', '<span class="tag t-o">WRITABLE</span>'],
                     ['<code>TmpFileTools</code>', '临时文件', '上传 / 下载临时文件管理', '<span class="tag t-g">READONLY</span>'],
                     ['<code>TruthStoreTools</code>', '<code>store_truth</code>', '存储关键事实，注入后续对话', '<span class="tag t-o">WRITABLE</span>'],
-                  ['<code>McpProviderTools</code>', '元工具 ×4', 'MCP 供应商发现 / 关键字检索 / 按名装载', '<span class="tag t-g">READONLY</span>'],
+                  ['<code>DynamicToolLoaderTools</code>', '元工具 ×4', 'MCP 供应商发现 / 关键字检索 / 按名装载', '<span class="tag t-g">READONLY</span>'],
                     ['<code>AgentTools</code> (a2a)', '<code>safe_sql_detect</code>', 'Agent 调 Agent 的 SQL 安全检测', '<span class="tag t-b">A2A</span>'],
                     ['<code>CodecTools</code>', '编解码', 'Base64 / URL / Unicode 转换', '<span class="tag t-g">READONLY</span>'],
                     ['<code>JceTools</code>', '加密哈希', '摘要 / 加解密计算', '<span class="tag t-g">READONLY</span>'],

@@ -174,7 +174,9 @@ User u = FormUrlEncodedEncoder.ofFormBean(query, new TypeToken<User>() {});
 
 作为类型地基被广泛依赖，`import i2f.typeof.*` 命中面覆盖两大支柱：
 
-- **`TypeOf` 消费方**：`i2f-ai-std`（`AiAgent`/`AiServiceDynamicProxyHandler`/`ToolRawHelper`/`JsonSchema`）、`i2f-comparator`、`i2f-form-url-encoded`、`i2f-http-proxy`、`i2f-javacode-graph`，及扩展 `antlr4`（funic/tiny 脚本引擎的类型分派）、`easyexcel`/`fastexcel`（导出类型判定）、`freemarker`/`velocity`（代码生成 `typeOfAny`）、`xproc4j`。
+- **`TypeOf` 消费方**：`i2f-ai-std`（`HitlAgent`/`HitlServiceDynamicProxyHandler`/`ToolRawHelper`/`JsonSchema`）、
+  `i2f-comparator`、`i2f-form-url-encoded`、`i2f-http-proxy`、`i2f-javacode-graph`，及扩展 `antlr4`（funic/tiny 脚本引擎的类型分派）、
+  `easyexcel`/`fastexcel`（导出类型判定）、`freemarker`/`velocity`（代码生成 `typeOfAny`）、`xproc4j`。
 - **`TypeToken`/`TypeNode` 消费方**：`i2f-container-builder`（`Builders`/`*Builder` 记录元素类型）、`i2f-ai-std/JsonSchema`（`getGenericsParameterType`/`getGenericsFieldType` 推导 schema 元素类型）、`i2f-form-url-encoded`（`ofFormBean(str, TypeToken)`）、`i2f-reflect`/`i2f-convert`/`i2f-serialize-impl`/`i2f-jdbc-procedure`（POM 依赖）等。
 - 经 `i2f-jdk-all` 聚合发布；由 `i2f-jdk` 父 POM 的 `<module>` 收录。
 

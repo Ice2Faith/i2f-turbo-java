@@ -3,8 +3,8 @@
 ## 概述
 
 `i2f-springboot-ops-starter` 是一个开箱即用的 SpringBoot 运维控制台 Starter，引入依赖后自动注册一组 Web
-管理页面，提供应用诊断、主机操作、数据库管理、Redis/ElasticSearch 操作、对象存储管理、AI 对话、定时任务执行等 13+
-个功能模块。所有前端资源（Vue 2 + Element UI）打包在 JAR 内，无需额外部署前端服务。
+管理页面，提供应用诊断、主机操作、数据库管理、Redis/ElasticSearch 操作、对象存储管理、AI 对话（OpenAI ReAct 与 HitlAgent
+两套）、定时任务执行等十余个功能模块。所有前端资源（Vue 2 + Element UI）打包在 JAR 内，无需额外部署前端服务。
 
 - **模块路径**: `i2f-springboot/i2f-springboot-ops-starter`
 - **ArtifactId**: `i2f-springboot-ops-starter`
@@ -21,35 +21,43 @@ Ops Starter 是项目的**运维/运营一体化控制台**，将项目各核心
 ### 核心特性
 
 1. **开箱即用** — 引入 Starter 即可访问 `/ops/` 控制台，所有功能自动注册
-2. **条件装配** — 各功能模块基于 `@ConditionalOnClass` 按需激活，无相关依赖则自动跳过
+2. **条件装配** — 各功能模块基于 `@ConditionalOnClass`/`@ConditionalOnExpression` 按需激活，无相关依赖则自动跳过
 3. **国密安全传输** — 所有 API 通信采用 SM2/SM3/SM4 国密算法加密，防篡改、防重放
 4. **多主机代理** — 支持通过 HostId 机制跨主机代理操作，统一管理多台服务器
-5. **前端内嵌** — Vue 2 + Element UI 前端打包在 JAR 内，无需独立部署
-6. **SPI 扩展** — 通过 `IOpsProvider` 接口，各模块自动注册菜单项到控制台首页
-7. **请求限流** — `/ops/**` 入口三级令牌桶（全局 / 每 IP / ANT 路径），超限直接 429，默认开启
+5. **Agent 对话** — 基于 `HitlAgent` 的 `/ops/agent/` 会话闭环（SSE、插话/取消、工具审批、临时文件、异步任务），与
+   `/ops/open-ai/` 的 ReAct 对话并存
+6. **前端内嵌** — Vue 2 + Element UI 前端打包在 JAR 内，无需独立部署
+7. **SPI 扩展** — 通过 `IOpsProvider` 接口，各模块自动注册菜单项到控制台首页
+8. **请求限流** — `/ops/**` 入口三级令牌桶（全局 / 每 IP / ANT 路径），超限直接 429，默认开启
+9. **混合路径** — 前端接口路径编码后经 `{base-url}/api/{Base64Url}` 转发，隐藏真实接口路径
 
 ## 依赖关系
 
 ### 核心依赖
 
-| 依赖                                    | 说明                |
-|---------------------------------------|-------------------|
-| `i2f-sm-crypto`                       | 国密 SM2/SM3/SM4 加密 |
-| `i2f-jdbc-impl`                       | JDBC 实现（数据库操作）    |
-| `i2f-database-metadata-impl`          | 数据库元数据（元数据查看）     |
-| `i2f-os`                              | OS 工具（命令执行）       |
-| `i2f-network`                         | 网络工具（主机代理）        |
-| `i2f-jdk-ext-web`                     | Web 扩展（文件上传下载）    |
-| `i2f-extension-sftp`                  | SFTP（SSH 远程操作）    |
-| `i2f-extension-groovy`                | Groovy（脚本执行）      |
-| `i2f-extension-filesystem-minio`      | MinIO 文件系统        |
-| `i2f-extension-filesystem-oss-aws-s3` | AWS S3 文件系统       |
-| `i2f-extension-elasticsearch`         | ElasticSearch 封装  |
-| `i2f-rowset`                          | 行集（CSV 导入导出）      |
-| `i2f-ai-std`                          | AI 标准定义           |
-| `i2f-ai-rest-openai`                  | OpenAI 兼容实现       |
-| `i2f-spring-web`                      | Spring Web 集成     |
-| `i2f-uid-impl`                        | UID 生成            |
+| 依赖                                    | 说明                                                   |
+|---------------------------------------|------------------------------------------------------|
+| `i2f-sm-crypto`                       | 国密 SM2/SM3/SM4 加密                                    |
+| `i2f-jdbc-impl`                       | JDBC 实现（数据库操作）                                       |
+| `i2f-database-metadata-impl`          | 数据库元数据（元数据查看）                                        |
+| `i2f-os`                              | OS 工具（命令执行）                                          |
+| `i2f-network`                         | 网络工具（主机代理）                                           |
+| `i2f-jdk-ext-web`                     | Web 扩展（文件上传下载）                                       |
+| `i2f-extension-sftp`                  | SFTP（SSH 远程操作）                                       |
+| `i2f-extension-groovy`                | Groovy（脚本执行）                                         |
+| `i2f-extension-filesystem-minio`      | MinIO 文件系统                                           |
+| `i2f-extension-filesystem-oss-aws-s3` | AWS S3 文件系统                                          |
+| `i2f-extension-elasticsearch`         | ElasticSearch 封装                                     |
+| `i2f-rowset`                          | 行集（CSV 导入导出）                                         |
+| `i2f-ai-std`                          | AI 标准定义（HitlAgent/工具/技能）                             |
+| `i2f-ai-rest-openai`                  | OpenAI 兼容模型与 API                                     |
+| `i2f-springboot-ai-starter`           | AI 自动装配（Agent 工具/RAG/技能/recycle/dynamic-tool-loader） |
+| `i2f-extension-ai-embedding`          | Embedding 实现                                         |
+| `i2f-extension-ai-rag-sqlite`         | SQLite RAG 存储                                        |
+| `i2f-extension-document`              | Office/文档解析与转换                                       |
+| `i2f-mutator`                         | 字节码/类元数据工具                                           |
+| `i2f-spring-web`                      | Spring Web 集成                                        |
+| `i2f-uid-impl`                        | UID 生成                                               |
 
 ### 可选依赖（provided，按需激活功能）
 
@@ -178,19 +186,53 @@ i2f:
 > 令牌桶参数在首次取桶时固化，运行期改配置不生效，需重启；`every-ip-rule` 的 `enable/rate-per-second/capacity`
 > 已收拢到 `rule` 子对象，旧的平铺写法会被 Boot 宽松绑定静默忽略。
 
+## 混合路径解码
+
+`OpsMixedUrlPathAutoConfiguration`（`@ConditionalOnClass(FilterRegistrationBean.class)` +
+`@ConditionalOnExpression("${i2f.springboot.ops.mixed-path.enable:true}")`）以 `Ordered.HIGHEST_PRECEDENCE`
+注册 `MixedDecodeUrlPathFilter` 到 `{base-url}/*`（默认 `/ops/*`）：
+
+- `{base-url}/api/{Base64Url}`：Base64Url 解码后再做 `mix_decode`（跳过首尾盐字符、取奇数位），拼回
+  `{base-url}/{decodedPath}` 并 `RequestDispatcher.forward` 到目标控制器；
+- `DispatcherType.FORWARD` 的转发请求与 `GET`/`HEAD`/`OPTIONS` 静态资源请求直接放行；
+- 其余非 `/api/` 前缀的写方法请求直接 404，避免绕过加密信封直连接口；
+- 前端公共脚本 `assets/ops/common/js/OpsSecureRouter.js` 按同一规则编码接口路径并统一走 `/api/` 前缀。
+
+```yaml
+i2f:
+  springboot:
+    ops:
+      mixed-path:
+        enable: true   # 默认开启
+```
+
 ## 主机身份与代理
 
 ### HostId 机制
 
-`HostIdHelper` 自动计算当前主机标识（格式：`port@[IP#网卡名]`），用于：
+`HostIdHelper` 计算当前主机标识（格式：`port@[IP#网卡名]|[IP#网卡名]...`，取可用网卡地址最多 3 个，
+结果缓存 5 分钟），用于：
 
 - 请求来源校验（防止请求发往错误主机）
 - 多主机代理（请求转发到目标主机执行）
+
+校验规则 `canAcceptHostId(reqHostId)`：
+
+- 请求未携带 hostId（null/空）直接放行；
+- 与当前 hostId 完全相等即通过；
+- 否则把两侧 hostId 各自展开为前 5 个 `http://ip:port`（IPv6 为 `http://[ip]:port`）基地址求交集，
+  任一相同即通过——多网卡/IP 的主机任一本机地址命中都可服务。
 
 ### 代理转发
 
 `HostIdProxyHelper` 支持当请求的 HostId 与当前主机不匹配时，自动通过 HTTP 转发到目标主机执行并返回结果，实现**跨主机统一管理
 **。
+
+### Redis HostId 注册
+
+`RedisOpsController` 实现 `ApplicationRunner`，启动后拉起守护线程 `redis-host-keeper`，每分钟向 Redis 写入
+`ops:registry:hostId:{spring.application.name:noappname}:{hostId}`（hostId 中的 `:` 替换为 `;` 以保证键段安全），
+写入带 5 分钟过期，供多实例发现与控制台展示在线主机；应用停止后 5 分钟内自然过期。
 
 ## 功能模块一览
 
@@ -198,7 +240,7 @@ i2f:
 
 - **路径**: `/ops/`
 - **控制器**: `OpsHomeController`
-- **前端**: `static/ops/index.html`（Vue 2 + Element UI）
+- **前端**: `assets/ops/index.html`（Vue 2 + Element UI）
 - **功能**: 聚合所有 `IOpsProvider` 实现的菜单项，分组展示，支持搜索过滤
 - **菜单分组**: Default / App / Host / SQL / NoSQL / Oss / AI / Schedule / Component
 
@@ -206,7 +248,7 @@ i2f:
 
 - **路径**: `/ops/app/`
 - **控制器**: `AppOpsController` / `AppEvalOpsController` / `AppCloudOpsController`
-- **前端**: `static/ops/app/index.html`（1924 行）
+- **前端**: `assets/ops/app/index.html`（1978 行）
 - **功能**:
 
 | 接口                   | 说明                                    |
@@ -224,8 +266,8 @@ i2f:
 ### 3. 主机管理（Host）
 
 - **路径**: `/ops/host/`
-- **控制器**: `HostOpsController`（505 行）
-- **前端**: `static/ops/host/index.html`（1823 行）
+- **控制器**: `HostOpsController`（513 行）
+- **前端**: `assets/ops/host/index.html`（1855 行）
 - **功能**:
 
 | 接口           | 说明                   |
@@ -243,17 +285,17 @@ i2f:
 ### 4. SSH 远程管理（SSH）
 
 - **路径**: `/ops/ssh/`
-- **控制器**: `SshOpsController`（564 行）
+- **控制器**: `SshOpsController`（624 行）
 - **条件**: `@ConditionalOnClass(ChannelSftp.class)`
-- **前端**: `static/ops/ssh/index.html`
+- **前端**: `assets/ops/ssh/index.html`
 - **功能**: 通过 SFTP 连接远程主机，提供与 Host 模块一致的远程文件浏览/上传/下载/删除/命令执行能力
 
 ### 5. 数据库管理（Database）
 
 - **路径**: `/ops/datasource/`
-- **控制器**: `DatasourceOpsController`（489 行）/ `DatasourceOpsMetadataController`（141 行）
+- **控制器**: `DatasourceOpsController`（488 行）/ `DatasourceOpsMetadataController`（144 行）
 - **条件**: `@ConditionalOnClass(DataSource.class)`
-- **前端**: `static/ops/datasource/index.html`（3451 行）
+- **前端**: `assets/ops/datasource/index.html`（3535 行）
 - **功能**:
 
 | 接口             | 说明                 |
@@ -276,9 +318,9 @@ i2f:
 ### 6. Redis 管理
 
 - **路径**: `/ops/redis/`
-- **控制器**: `RedisOpsController`（383 行）
+- **控制器**: `RedisOpsController`（447 行）
 - **条件**: `@ConditionalOnClass(RedisTemplate.class)`
-- **前端**: `static/ops/redis/index.html`
+- **前端**: `assets/ops/redis/index.html`（1253 行）
 - **功能**:
 
 | 接口        | 说明                                            |
@@ -294,38 +336,39 @@ i2f:
 | `/set/*`  | Set 操作（smembers/sadd/srem/scard）              |
 | `/zset/*` | ZSet 操作（zrange/zadd/zrem/zcard/zrangeByScore） |
 
-支持 Spring 管理的 RedisTemplate 和自定义连接两种方式。
+支持 Spring 管理的 RedisTemplate 和自定义连接两种方式。控制器同时实现 `ApplicationRunner`，启动后由守护线程
+`redis-host-keeper` 完成 Redis HostId 注册（见「主机身份与代理」）。
 
 ### 7. ElasticSearch 管理
 
 - **路径**: `/ops/elasticsearch/`
-- **控制器**: `ElasticSearchOpsController`（260 行）
+- **控制器**: `ElasticSearchOpsController`（263 行）
 - **条件**: `@ConditionalOnClass(RestHighLevelClient.class)`
-- **前端**: `static/ops/elasticsearch/index.html`（2647 行）
+- **前端**: `assets/ops/elasticsearch/index.html`（2689 行）
 - **功能**: 索引 CRUD、文档 CRUD、DSL 查询、Mapping 管理
 
 ### 8. MinIO 对象存储管理
 
 - **路径**: `/ops/minio/`
-- **控制器**: `MinioOpsController`（388 行）
+- **控制器**: `MinioOpsController`（387 行）
 - **条件**: `@ConditionalOnClass(MinioClient.class)`
-- **前端**: `static/ops/minio/index.html`
+- **前端**: `assets/ops/minio/index.html`
 - **功能**: 文件浏览/上传/下载/删除，复用 `MinioFileSystem` 统一文件系统抽象
 
 ### 9. AWS S3 对象存储管理
 
 - **路径**: `/ops/aws-s3/`
-- **控制器**: `AwsS3OpsController`（388 行）
+- **控制器**: `AwsS3OpsController`（387 行）
 - **条件**: `@ConditionalOnClass(S3Client.class)`
-- **前端**: `static/ops/aws-s3/index.html`（1435 行）
+- **前端**: `assets/ops/aws-s3/index.html`（1467 行）
 - **功能**: 文件浏览/上传/下载/删除，复用 `AwsS3OssFileSystem` 统一文件系统抽象
 
 ### 10. XXL-JOB 任务调度
 
 - **路径**: `/ops/xxl-job/`
-- **控制器**: `XxlJobOpsController`（393 行）
+- **控制器**: `XxlJobOpsController`（399 行）
 - **条件**: `@ConditionalOnClass(XxlJobExecutor.class)`
-- **前端**: `static/ops/xxl-job/index.html`
+- **前端**: `assets/ops/xxl-job/index.html`
 - **功能**:
 
 | 接口          | 说明                                  |
@@ -337,9 +380,9 @@ i2f:
 ### 11. XProc4J 脚本执行
 
 - **路径**: `/ops/xproc4j/`
-- **控制器**: `XProc4jOpsController`（336 行）
+- **控制器**: `XProc4jOpsController`（400 行）
 - **条件**: XProc4J 执行器存在时激活
-- **前端**: `static/ops/xproc4j/index.html`
+- **前端**: `assets/ops/xproc4j/index.html`
 - **功能**:
 
 | 接口             | 说明                        |
@@ -352,9 +395,10 @@ i2f:
 ### 12. OpenAI 对话工具
 
 - **路径**: `/ops/open-ai/`
-- **控制器**: `OpenAiOpsController`（486 行）
+- **控制器**: `OpenAiOpsController`（1826 行）
 - **条件**: `@ConditionalOnClass(RestTemplate.class)`
-- **前端**: `static/ops/open-ai/index.html`
+- **前端**: `assets/ops/open-ai/index.html`（5094 行）
+- **说明**: 保留原 OpenAI 兼容 ReAct 对话及前端单飞排队/插话队列；基于 `HitlAgent` 重写的会话编排见第 13 节 Agent 模块
 - **功能**:
 
 | 接口            | 说明                                   |
@@ -365,26 +409,26 @@ i2f:
 
 **内置 AI 工具（Function Calling）**:
 
-| 工具类                     | 说明                                    |
-|-------------------------|---------------------------------------|
-| `DatetimeTools`         | 日期时间工具                                |
-| `RandomTools`           | 随机数工具                                 |
-| `UidTools`              | UID 生成工具                              |
-| `JceTools`              | JCE 加密工具                              |
-| `CodecTools`            | 编解码工具                                 |
-| `DatabaseMetadataTools` | 数据库元数据工具                              |
-| `DatabaseQueryTools`    | 数据库查询工具                               |
-| `LocalFileTools`        | 本地文件工具（411 行）                         |
-| `CommandTools`          | 命令执行工具                                |
-| `SshTools`              | SSH 具名主机工具（命令 / 上传 / 下载，本机路径复用本地文件沙箱） |
-| `WebDownloadTools`      | 网页下载工具                                |
-| `LunarTools`            | 农历日历工具                                |
-| `AgentTools`            | Agent-to-Agent 工具（126 行）              |
+ops-starter 自身提供 12 个 ops 域 `@Tools`（`i2f.springboot.ops.ai.tools`），ai-starter 的
+`AiToolsAutoConfiguration`（前缀 `ai.tools.*`）装配 12 个基础工具，DashScope 另提供 8 个多媒体 `@Tools`：
+
+| 分组                 | 工具类                                                                            | 说明                                                                                                  |
+|--------------------|--------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------|
+| ops 域 `@Tools`     | `DatabaseMetadataTools` / `DatabaseQueryTools` / `DatabaseUpdateTools`         | 数据库元数据、查询、更新（带 SQL 安全验证）                                                                            |
+| ops 域 `@Tools`     | `GroovyTools` / `LunarTools` / `SshTools`                                      | Groovy 脚本、农历日历、SSH 具名主机（命令/上传/下载，本机路径复用本地文件沙箱）                                                      |
+| ops 域 `@Tools`     | `TmpFileTools` / `ShowFileTools` / `WebDownloadTools` / `WebjsTools`           | 临时文件、文件展示、网页下载、Webjs（nashorn 依赖未启用，调用抛 `UnsupportedOperationException`，已 `@McpServerExpose(false)`） |
+| ops 域 `@Tools`     | `SkillManageTools` / `a2a.AgentTools`                                          | 技能文件管理、Agent-to-Agent                                                                               |
+| ai-std 基础工具        | `CodecTools` / `DatetimeTools` / `JceTools` / `RandomTools` / `LocalFileTools` | 编解码、日期、JCE、随机数、本地文件沙箱                                                                               |
+| ai-std 基础工具        | `CommandTools` / `NodejsTools` / `PowershellTools` / `PythonTools`             | 命令/脚本执行（默认关，需本机具备对应运行时或为 Windows）                                                                   |
+| ai-std 基础工具        | `SessionRecordTools` / `TruthStoreTools` / `UidTools`                          | 会话记录、Truth 存储、UID                                                                                   |
+| DashScope `@Tools` | `DashScopeImageKling/Vidu/WanText2ImageTools`、`DashScopeQwenTtsTools`          | 文生图与通义千问 TTS                                                                                        |
+| DashScope `@Tools` | `DashScopeVideoHappyHorse/Kling/PixVerse/ViduText2VideoTools`                  | 各类视频生成                                                                                              |
 
 **SQL 安全验证**: `OpsSqlValidator` 接口 + 两种实现（正则 / JSqlParser AST），防止 AI 工具执行危险 SQL。
 
-**技能系统**: `SkillAutoConfiguration` 自动扫描文件系统技能定义，30
-秒刷新，通过 `ai.skills.enable` / `ai.skills.tool.enable` 配置开关。
+**技能系统**: 技能自动装配（文件系统扫描、30 秒刷新、`i2f.springboot.ai.skills.*` 开关）由 ai-starter 的
+`AiSkillsAutoConfiguration` 提供；ops 通过 `SkillManageTools`（`ai.tools.skill-manage.enable`）暴露技能文件管理，
+并借助 ai-starter 的 Groovy 技能执行器提供 Groovy 技能。
 
 **ReAct 循环与插话（安全临界点）**:
 
@@ -399,11 +443,37 @@ i2f:
 - 需要用户交互（工具授权/表单）或异常/中断时挂起，不自动续跑；页面刷新后重置 `sending` 等运行时状态，避免会话被视为运行中
 - 交互提示：输入框上方悬浮 `pending-interject-bar`，展示队首插话预览与排队数，并支持「撤回本条到输入框继续编辑」（回填时剔除发送时间前缀并自动聚焦输入框）与「丢弃本条」；窄屏（`max-width: 768px`）下收紧边距字号并隐藏文案只留图标
 
-### 13. DashScope 通义千问 AI 工具
+### 13. Agent 对话工具（Agent）
+
+- **路径**: `/ops/agent/`
+- **开关**: `i2f.springboot.ops.agent.enable`（默认 `false`）
+- **控制器**: `AgentOpsController`（502 行）/ `AgentTtsOpsController`（161 行）
+- **前端**: `assets/ops/agent/index.html`（5241 行）
+- **服务层**: `AgentChatService` 按每次请求编排 `HitlAgent` + `HttpOpenAiStreamAiModel`，配套
+  `AgentModelFactory`、`AgentApprovalStrategy`（工具调用审批）、`AgentActiveRunRegistry`、`AgentContextMapper`
+  及 `support/*`（SSE 事件桥、消息转换、提示词注入、工具上下文适配）
+- **能力**: 复用容器内 `HitlAgent` 及可选的 `DynamicToolLoaderTools`、`RecycleTools`、`SkillsTools`、`RagWorker`、
+  `ToolManager`（工具库/recycle 由 ai-starter 自动装配）
+
+| 接口                   | 说明                                                 |
+|----------------------|----------------------------------------------------|
+| `/models`            | 查询 OpenAI 兼容模型列表（Bearer apiKey）                    |
+| `/stream`            | SSE 流式对话（`SseEmitter` 超时 5 分钟），支持工具调用审批与运行中插话      |
+| `/interject`         | 向运行中的会话插话                                          |
+| `/cancel`            | 取消指定 `sessionId` 的运行中请求                            |
+| `/tool/tags`         | 汇总当前 `ToolManager` 工具标签                            |
+| `/async/task/query`  | 逐项查询异步任务状态                                         |
+| `/tmp-file/upload`   | 上传临时文件，请求字段名 `md5`，实际校验 SHA-256 摘要                 |
+| `/tmp-file/download` | 下载临时文件（`parsedText=true` 时先解析为文本并追加 `.parsed.txt`） |
+| `/tmp-file/inline`   | 在线预览临时文件，Office 文档先转换为 pdf/html 再内联输出              |
+| `/tts/qwen/generate` | 千问 TTS 生成音频并保存为临时文件                                |
+| `/tts/server/speak`  | 服务端播报（按 `prior` 倒序调用全部可用 `CommandTtsSpeaker`）      |
+
+### 14. DashScope 通义千问 AI 工具
 
 - **路径**: `/ops/dashscope/`
-- **控制器**: 12 个控制器
-- **前端**: `static/ops/dashscope/`（多个子页面）
+- **控制器**: 13 个控制器
+- **前端**: `assets/ops/dashscope/`（多个子页面）
 - **功能**: 通义千问系列 AI 能力操作面板
 
 | 控制器                                           | 能力              |
@@ -413,6 +483,7 @@ i2f:
 | `DashScopeOpsTmpFileController`               | 临时文件管理（上传/下载）   |
 | `DashScopeOpsD3TripoController`               | 3D 模型生成（Tripo）  |
 | `DashScopeOpsImageKlingText2ImageController`  | Kling 文生图       |
+| `DashScopeOpsImageViduText2ImageController`   | Vidu 文生图        |
 | `DashScopeOpsImageWanText2ImageController`    | Wan 文生图         |
 | `DashScopeOpsVideoHappyHorseController`       | HappyHorse 视频生成 |
 | `DashScopeOpsVideoKlingController`            | Kling 视频生成      |
@@ -423,17 +494,23 @@ i2f:
 
 ## 自动装配
 
-### AutoConfiguration.imports（84 个自动配置类）
+### AutoConfiguration.imports（79 个自动配置类）
 
 所有自动配置类通过 `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` 注册，覆盖：
 
-- 首页与菜单（`OpsHomeController`）
-- 安全传输（`OpsSecureTransfer` / `OpsSecureHelper` / `OpsSecureAutoConfiguration`）
+- 首页与菜单（`OpsHomeController` / `OpsStaticResourceConfiguration` / `StaticResourceMediaTypeAdjustConfiguration` /
+  `SpringHolder`）
+- 安全传输（`OpsSecureTransfer` / `OpsSecureAutoConfiguration`）
 - 请求限流（`OpsLimitedAutoConfiguration` → `OpsLimitedRequestFilter`，order=1，默认 url-pattern `{base-url}/*`）
+- 混合路径（`OpsMixedUrlPathAutoConfiguration` → `MixedDecodeUrlPathFilter`，order=`HIGHEST_PRECEDENCE`，默认
+  `i2f.springboot.ops.mixed-path.enable=true`）
 - 主机标识（`HostIdHelper` / `HostIdProxyHelper`）
 - 数据源（`DatasourceAutoConfiguration` + 3 种 Collector + Provider + Helper + 2 个 Controller）
-- 各功能控制器（Redis / SSH / MinIO / AwsS3 / ElasticSearch / XProc4J / OpenAI / DashScope × 12）
-- AI 工具（24 个 openai 域 `@Tools` 实现 + 8 个 DashScope 多媒体工具 + `SpringContextToolDefinitionProvider`）
+- 各功能控制器（App × 3 / Host / Redis / SSH / MinIO / AwsS3 / ElasticSearch / XProc4J / XXL-JOB / OpenAI + 2 个 TTS
+  控制器 / Agent × 2（默认关）/ DashScope × 13）
+- AI 工具（ops 域 12 个 `@Tools` + `AiToolsAutoConfiguration` + 8 个 DashScope `@Tools` + MCP 提供者
+  `OpsMcpServerAdditionalToolProvider` / `OpsMcpServerApiToolProvider` / `DashScopeOpsMcpServerAdditionalToolProvider`）
+- AI 辅助（`UrlSigner` / `AsyncTaskDispatcher` / `AsyncTaskHelper` / `RagDataSourceCollector` / `TermuxTtsSpeaker`）
 
 ### IOpsProvider 扩展接口
 
@@ -458,52 +535,70 @@ public interface IOpsProvider {
 
 ### 前端页面清单
 
-| 页面                                    | 行数       | 功能           |
-|---------------------------------------|----------|--------------|
-| `index.html`                          | 304      | 控制台首页        |
-| `app/index.html`                      | 1924     | 应用管理         |
-| `host/index.html`                     | 1823     | 主机管理         |
-| `datasource/index.html`               | 3451     | 数据库管理        |
-| `elasticsearch/index.html`            | 2647     | ES 管理        |
-| `aws-s3/index.html`                   | 1435     | AWS S3 管理    |
-| `dashscope/index.html`                | 310      | DashScope 首页 |
-| `dashscope/video/*/index.html`        | 962-1112 | 各视频生成页面      |
-| `dashscope/image/*/text-2-image.html` | 710-771  | 文生图页面        |
-| `dashscope/d3/tripo/tripo-d3.html`    | 819      | 3D 模型生成      |
+| 页面                                    | 行数       | 功能                                               |
+|---------------------------------------|----------|--------------------------------------------------|
+| `index.html`                          | 367      | 控制台首页                                            |
+| `app/index.html`                      | 1978     | 应用管理                                             |
+| `host/index.html`                     | 1855     | 主机管理                                             |
+| `ssh/index.html`                      | 1826     | SSH 远程管理                                         |
+| `datasource/index.html`               | 3535     | 数据库管理                                            |
+| `redis/index.html`                    | 1253     | Redis 管理                                         |
+| `elasticsearch/index.html`            | 2689     | ES 管理                                            |
+| `minio/index.html`                    | 1466     | MinIO 管理                                         |
+| `aws-s3/index.html`                   | 1467     | AWS S3 管理                                        |
+| `xproc4j/index.html`                  | 1918     | XProc4J 管理                                       |
+| `xxl-job/index.html`                  | 1255     | XXL-JOB 管理                                       |
+| `open-ai/index.html`                  | 5094     | OpenAI ReAct 对话                                  |
+| `agent/index.html`                    | 5241     | HitlAgent 对话                                     |
+| `web/index.html`                      | 972      | Web 工具页                                          |
+| `qrcode/index.html`                   | 366      | 二维码页                                             |
+| `dashscope/index.html`                | 373      | DashScope 首页                                     |
+| `dashscope/video/*/index.html`        | 968-1117 | 各视频生成页面（含 wan 的 digital-people/instead-people）   |
+| `dashscope/image/*/text-2-image.html` | 721-844  | 文生图页面（kling/vidu/wan）                            |
+| `dashscope/d3/tripo/tripo-d3.html`    | 827      | 3D 模型生成                                          |
+| `viewer/*.html`                       | 138-912  | 文件在线预览（csv/d3/docx/ofd/pdf/pptx/text/video/xlsx） |
+
+> 页面资源位于 `src/main/resources/assets/ops`，运行时映射到 `{base-url}`（默认 `/ops`）；公共脚本
+> `common/js/OpsSecureRouter.js` 统一完成接口路径编码与请求发送。
 
 ## 源文件清单
 
-### Java 源码（185 文件）
+### Java 源码（198 文件）
 
-| 包               | 文件数 | 说明                                                  |
-|-----------------|-----|-----------------------------------------------------|
-| `home`          | 5   | 首页控制器 + IOpsProvider 接口 + 菜单 DTO/分组                 |
-| `common`        | 22  | 安全传输/主机标识/限流（`limit` 子包 4 类）/异常/计时/JSON 写入器         |
-| `app`           | 16  | 应用管理（控制器 + DTO + 工具 + 表达式）                          |
-| `host`          | 3   | 主机管理（1 控制器 + 2 DTO）                                 |
-| `ssh`           | 2   | SSH 管理（1 控制器 + 1 DTO）                               |
-| `datasource`    | 17  | 数据库管理（控制器 + 配置 + Provider/Collector + Helper + DTO） |
-| `redis`         | 7   | Redis 管理（控制器 + 动态工具 + DTO）                          |
-| `elasticsearch` | 3   | ES 管理（1 控制器 + 1 Helper + 1 DTO）                     |
-| `minio`         | 2   | MinIO 管理（1 控制器 + 1 DTO）                             |
-| `awss3`         | 2   | AWS S3 管理（1 控制器 + 1 DTO）                            |
-| `xxljob`        | 3   | XXL-JOB 管理（1 控制器 + 2 DTO/Meta）                      |
-| `xproc4j`       | 3   | XProc4J 管理（1 控制器 + 1 Helper + 1 DTO）                |
-| `openai`        | 63  | AI 对话（控制器 + Skill 配置 + Provider + 工具实现 + DTO）       |
-| `dashscope`     | 36  | DashScope（12 控制器 + 工具实现 + DTO）                      |
-| `util`          | 1   | HumanUtil（人类可读文件大小）                                 |
+| 包               | 文件数 | 说明                                                              |
+|-----------------|-----|-----------------------------------------------------------------|
+| `home`          | 5   | 首页控制器 + IOpsProvider 接口 + 菜单 DTO/分组                             |
+| `common`        | 24  | 安全传输/主机标识/限流（`limit` 4 类）/混合路径（`mixed` 2 类）/静态资源/异常/计时/JSON 写入器 |
+| `app`           | 16  | 应用管理（控制器 + DTO + 工具 + 表达式）                                      |
+| `host`          | 3   | 主机管理（1 控制器 + 2 DTO）                                             |
+| `ssh`           | 2   | SSH 管理（1 控制器 + 1 DTO）                                           |
+| `datasource`    | 17  | 数据库管理（控制器 + 配置 + Provider/Collector + Helper + DTO）             |
+| `redis`         | 7   | Redis 管理（控制器 + 动态工具 + DTO）                                      |
+| `elasticsearch` | 3   | ES 管理（1 控制器 + 1 Helper + 1 DTO）                                 |
+| `minio`         | 2   | MinIO 管理（1 控制器 + 1 DTO）                                         |
+| `awss3`         | 2   | AWS S3 管理（1 控制器 + 1 DTO）                                        |
+| `xxljob`        | 3   | XXL-JOB 管理（1 控制器 + 2 DTO/Meta）                                  |
+| `xproc4j`       | 3   | XProc4J 管理（1 控制器 + 1 Helper + 1 DTO）                            |
+| `ai`            | 38  | AI 工具（ops 域 `@Tools`/MCP 提供者/异步任务/TTS/RAG 数据源/属性/DTO）           |
+| `agent`         | 24  | Agent 对话（控制器 + 会话编排 + 审批策略 + SSE 桥 + DTO）                       |
+| `openai`        | 13  | OpenAI ReAct 对话控制器 + TTS 控制器 + DTO                              |
+| `dashscope`     | 36  | DashScope（13 控制器 + 8 工具实现 + MCP 提供者 + DTO）                      |
 
 ## 设计特点
 
 1. **国密安全** — 全链路 SM2/SM3/SM4 加密，自动证书生成，时间戳防重放
-2. **条件装配** — 13+ 功能模块全部 `@ConditionalOnClass`，按需激活零浪费
+2. **条件装配** — 十余个功能模块基于 `@ConditionalOnClass`/`@ConditionalOnExpression`，按需激活零浪费
 3. **统一传输** — `OpsSecureTransfer` 统一加解密 + 耗时统计 + 主机标识
 4. **SPI 菜单** — `IOpsProvider` 接口自动发现，新模块只需实现接口即可注册到首页
-5. **多主机代理** — HostId 机制 + `HostIdProxyHelper` 实现跨主机统一管理
+5. **多主机代理** — HostId 机制（多网卡地址前 5 项基地址交集匹配）+ `HostIdProxyHelper` + Redis 主机注册实现跨主机统一管理
 6. **前端内嵌** — 所有前端资源打包在 JAR 内，引入依赖即可使用
-7. **复用项目生态** — 文件系统操作复用 `IFileSystem` 抽象，数据库操作复用 `JdbcResolver`，AI 复用 `i2f-ai-std`
-8. **AI 工具集成** — 24 个领域 Function Calling 工具 + 8 个 DashScope 多媒体工具 + 技能系统 + SQL 安全验证
+7. **复用项目生态** — 文件系统操作复用 `IFileSystem` 抽象，数据库操作复用 `JdbcResolver`，AI 复用 `i2f-ai-std`（`HitlAgent`
+   ）与 `ai-starter` 装配
+8. **AI 工具集成** — 20 个 ops 域 `@Tools`（`ai.tools` 12 + DashScope 8）+ ai-starter 装配的 12 个基础工具 + 技能/工具库/RAG（
+   `HitlAgent` 体系）+ SQL 安全验证
 9. **入口限流** — 三层令牌桶（全局 / 每 IP / ANT 路径）+ LRU 上限保护 IP 桶 + 统一 429 出口
+10. **Agent 会话** — `/ops/agent/` 基于 `HitlAgent` 的 SSE 会话、工具审批、插话/取消与临时文件闭环，默认关闭
+11. **混合路径** — `{base-url}/api/{Base64Url}` 前端编码路径转发，非 API 写请求直接 404
 
 ## 相关文档
 

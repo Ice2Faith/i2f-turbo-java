@@ -316,14 +316,16 @@ Funic（Functional Logic）是基于 ANTLR4 构建的函数逻辑驱动脚本引
 ### AI 工具链 — 平台无关化 AI 标准定义与 OpenAI 实现
 
 项目提供了一套平台无关化、依赖无关化的 AI 工具链标准定义（`i2f-ai-std`），以及基于 OpenAI 兼容协议的 REST
-实现（`i2f-ai-rest-openai`）。核心能力包括：Agent 智能体（Re-Act 循环）、Function Calling 工具体系、RAG 检索增强生成、技能系统、对话记忆、MCP
+实现（`i2f-ai-rest-openai`）。核心能力包括：会话式 HITL Agent（`HitlAgent`，Re-Act 循环 + 人在回路审批）、Function Calling
+工具体系、RAG 检索增强生成、技能系统、对话记忆、MCP
 工具提供者、声明式 AI Service 代理。
 
 - **标准模块**: `i2f-jdk/i2f-ai-std`（平台无关、依赖无关）
 - **OpenAI 实现**: `i2f-jdk/i2f-ai-rest-openai`（兼容 OpenAI/DashScope/Ollama/vLLM 等）
-- **核心入口**: `AiAgent.generate()` / `AiModel.generate()`
-- **声明式代理**: `@AiService` + `@AiSystem` + `@AiTools` 注解驱动
-- **核心特性**: Re-Act 循环、Function Calling、并行工具调用、结构化输出、RAG（被动+主动）、技能系统、SSE 流式、JSON Schema 自动生成
+- **核心入口**: `HitlAgent`（`createSession`/`append`/`resume`/`resolveApproval`）/ `AiModel.generate()`
+- **声明式代理**: `@AiService` + `@AiSystem` + `@AiTools` 注解驱动（`HitlServices` 创建代理）
+- **核心特性**: 会话式 Re-Act 循环、工具审批（HITL）、插件管线、并行工具调用、结构化输出、RAG（被动+主动）、技能系统、SSE 流式、JSON
+  Schema 自动生成
 - **技术全景网页**: `i2f-springboot/i2f-springboot-ops-starter/spec/index.html`（ops-starter OpenAI 兼容 AI
   对话框架设计全景，HTML+SVG 静态站点，可离线阅读）
 

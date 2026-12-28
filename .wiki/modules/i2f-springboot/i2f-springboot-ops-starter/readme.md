@@ -6,10 +6,10 @@
 
 ## 模块概述
 
-i2f-springboot 组中**体量最大、能力最全**的重型一体化运维 / 开发控制台 Starter（185 个 Java 源文件 + 内嵌完整前端
+i2f-springboot 组中**体量最大、能力最全**的重型一体化运维 / 开发控制台 Starter（198 个 Java 源文件 + 内嵌完整前端
 SPA）。它把「应用自省、多数据源 SQL 控制台、SSH/SFTP 文件与命令、Redis、Elasticsearch、MinIO、AWS
 S3、主机文件、xproc4j、xxl-job、DashScope 图/视频/3D 生成、OpenAI 对话 + AI 工具集 + RAG + Groovy 技能 + TTS」等一整套运维与
-AI 能力，连同 Vue2 前端，封装进单个 jar；仅靠把本 Starter 放入 classpath 即**全自动装载**整套控制台（84
+AI 能力，连同 Vue2 前端，封装进单个 jar；仅靠把本 Starter 放入 classpath 即**全自动装载**整套控制台（79
 个组件类被登记进 `EnableAutoConfiguration`），统一挂在 `i2f.springboot.ops.base-url`（默认 `/ops`）路径下，所有请求/响应经一套
 **SM2/SM3/SM4 国密安全信封**（`OpsSecureTransfer`）加解密与签名。
 
@@ -28,31 +28,31 @@ ANT 路径」三层令牌桶判定，任一层取不到令牌即统一 429；每
 
 ### i2f 内部依赖（compile，23 项，传递引入）
 
-| 依赖                                    | 用途                                                                                                                                                                                                              |
-|---------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `i2f-springboot-ai-starter`           | **RAG / 技能 / 工具管理器自动配置**（`AiRagsAutoConfiguration`、`AiSkillsAutoConfiguration`、`AiToolsAutoConfiguration`、`GroovySkillScriptRunner`），本模块 `OpenAiOpsController` 注入其 `RagWorker`/`SkillsTools`/`McpProviderTools` |
-| `i2f-extension-ai-embedding`          | Embedding 模型实现层，供 ai-starter 的 RAG 装配与技能向量检索使用                                                                                                                                                                  |
-| `i2f-sm-crypto`                       | 国密 SM2（密钥对/签名）+ SM3（摘要）+ SM4（对称密钥），安全信封唯一算法来源（替代原 antherd 移植版）                                                                                                                                                  |
-| `i2f-jdbc-impl`                       | 数据源控制台 `JdbcResolver`/`JdbcScriptRunner`/`BindSql` 执行 SQL                                                                                                                                                       |
-| `i2f-database-metadata-impl`          | 导入时 `DatabaseMetadataProviders` 取表/列元数据                                                                                                                                                                         |
-| `i2f-os`                              | `OsUtil` 命令执行 / OS 判断（CommandTools、SSH 相关）                                                                                                                                                                      |
-| `i2f-network`                         | `NetworkUtil.getUsefulAddresses` 计算 hostId                                                                                                                                                                      |
-| `i2f-mutator`                         | `toMutator().set(...).done()` 装配 DSL（AI/RAG/工具广泛使用）                                                                                                                                                             |
-| `i2f-image-impl`                      | 图像能力（dashscope 图/视控制台）                                                                                                                                                                                          |
-| `i2f-jdk-ext-web`                     | `ServletFileUtil` 附件下载、Web 工具                                                                                                                                                                                   |
-| `i2f-extension-sftp`                  | `SftpUtil`/`ChannelSftp`：SSH 文件管理、exec、隧道式命令（`SshOpsController` 与 `SshTools` 共用）                                                                                                                                |
-| `i2f-extension-groovy`                | `GroovyScript.eval`：`/ops/app/eval` 在线求值、技能脚本                                                                                                                                                                   |
-| `i2f-extension-filesystem-minio`      | MinIO 控制台                                                                                                                                                                                                       |
-| `i2f-extension-filesystem-oss-aws-s3` | AWS S3 控制台                                                                                                                                                                                                      |
-| `i2f-extension-elasticsearch`         | ES 控制台                                                                                                                                                                                                          |
-| `i2f-rowset`                          | CSV/JSONL/JSON 行集读写（导出/导入、RowSetWriter）                                                                                                                                                                         |
-| `i2f-ai-std`                          | AI 工具/Skill/RAG/MCP 抽象（`@Tool`、`ToolManager`、`McpServerAdditionalToolProvider`、`ToolCallContextHolder`、`AsyncTaskResolver`）                                                                                     |
-| `i2f-ai-rest-openai`                  | `HttpOpenAiRagEmbeddingModel`、OpenAI 对话后端                                                                                                                                                                       |
-| `i2f-extension-ai-rag-sqlite`         | `SqliteRagEmbeddingStore`/`SqliteBucketRagMemoryStore`/`SqliteRagDocumentsStore` 向量存储（并被 `RagDataSourceCollector` 反桥为只读数据源）                                                                                     |
-| `i2f-spring-core`                     | `SpringContext` 适配（工具/技能上下文）                                                                                                                                                                                    |
-| `i2f-spring-web`                      | `SpringWebRestClient`（RAG embedding HTTP）                                                                                                                                                                       |
-| `i2f-uid-impl`                        | 生成 ID（UidTools）                                                                                                                                                                                                 |
-| `i2f-extension-document`              | `PdfConvertUtil`（PDF→图片给 OCR reader）                                                                                                                                                                            |
+| 依赖                                    | 用途                                                                                                                                                                                                                    |
+|---------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `i2f-springboot-ai-starter`           | **RAG / 技能 / 工具管理器自动配置**（`AiRagsAutoConfiguration`、`AiSkillsAutoConfiguration`、`AiToolsAutoConfiguration`、`GroovySkillScriptRunner`），本模块 `OpenAiOpsController` 注入其 `RagWorker`/`SkillsTools`/`DynamicToolLoaderTools` |
+| `i2f-extension-ai-embedding`          | Embedding 模型实现层，供 ai-starter 的 RAG 装配与技能向量检索使用                                                                                                                                                                        |
+| `i2f-sm-crypto`                       | 国密 SM2（密钥对/签名）+ SM3（摘要）+ SM4（对称密钥），安全信封唯一算法来源（替代原 antherd 移植版）                                                                                                                                                        |
+| `i2f-jdbc-impl`                       | 数据源控制台 `JdbcResolver`/`JdbcScriptRunner`/`BindSql` 执行 SQL                                                                                                                                                             |
+| `i2f-database-metadata-impl`          | 导入时 `DatabaseMetadataProviders` 取表/列元数据                                                                                                                                                                               |
+| `i2f-os`                              | `OsUtil` 命令执行 / OS 判断（CommandTools、SSH 相关）                                                                                                                                                                            |
+| `i2f-network`                         | `NetworkUtil.getUsefulAddresses` 计算 hostId                                                                                                                                                                            |
+| `i2f-mutator`                         | `toMutator().set(...).done()` 装配 DSL（AI/RAG/工具广泛使用）                                                                                                                                                                   |
+| `i2f-image-impl`                      | 图像能力（dashscope 图/视控制台）                                                                                                                                                                                                |
+| `i2f-jdk-ext-web`                     | `ServletFileUtil` 附件下载、Web 工具                                                                                                                                                                                         |
+| `i2f-extension-sftp`                  | `SftpUtil`/`ChannelSftp`：SSH 文件管理、exec、隧道式命令（`SshOpsController` 与 `SshTools` 共用）                                                                                                                                      |
+| `i2f-extension-groovy`                | `GroovyScript.eval`：`/ops/app/eval` 在线求值、技能脚本                                                                                                                                                                         |
+| `i2f-extension-filesystem-minio`      | MinIO 控制台                                                                                                                                                                                                             |
+| `i2f-extension-filesystem-oss-aws-s3` | AWS S3 控制台                                                                                                                                                                                                            |
+| `i2f-extension-elasticsearch`         | ES 控制台                                                                                                                                                                                                                |
+| `i2f-rowset`                          | CSV/JSONL/JSON 行集读写（导出/导入、RowSetWriter）                                                                                                                                                                               |
+| `i2f-ai-std`                          | AI 工具/Skill/RAG/MCP 抽象（`@Tool`、`ToolManager`、`McpServerAdditionalToolProvider`、`ToolCallContextHolder`、`AsyncTaskResolver`）                                                                                           |
+| `i2f-ai-rest-openai`                  | `HttpOpenAiRagEmbeddingModel`、OpenAI 对话后端                                                                                                                                                                             |
+| `i2f-extension-ai-rag-sqlite`         | `SqliteRagEmbeddingStore`/`SqliteBucketRagMemoryStore`/`SqliteRagDocumentsStore` 向量存储（并被 `RagDataSourceCollector` 反桥为只读数据源）                                                                                           |
+| `i2f-spring-core`                     | `SpringContext` 适配（工具/技能上下文）                                                                                                                                                                                          |
+| `i2f-spring-web`                      | `SpringWebRestClient`（RAG embedding HTTP）                                                                                                                                                                             |
+| `i2f-uid-impl`                        | 生成 ID（UidTools）                                                                                                                                                                                                       |
+| `i2f-extension-document`              | `PdfConvertUtil`（PDF→图片给 OCR reader）                                                                                                                                                                                  |
 
 > `i2f-extension-jackson` 仍未在 pom 直接声明，经其它 i2f 模块 compile
 > 传递后在 `RagEmbeddingCache`、`common/JacksonJson*RowSetWriter` 等处直接 `import`，属依赖未直声明。
@@ -86,7 +86,7 @@ AI」控制台的重资产一次性拉入**（现在还包含整个 ai-starter �
 ```mermaid
 flowchart TD
     subgraph Boot[classpath 存在即自动装载]
-        SF["spring.factories + AutoConfiguration.imports\n84 个组件类登记为 EnableAutoConfiguration"]
+        SF["spring.factories + AutoConfiguration.imports\n79 个组件类登记为 EnableAutoConfiguration"]
     end
 
     subgraph Common[common：安全信封 + 装载基座]
@@ -110,9 +110,10 @@ flowchart TD
         MID[minio / aws-s3 / elasticsearch / redis / host / xproc4j / xxl-job]
     end
 
-    subgraph AI[openai + dashscope]
+    subgraph AI[agent + openai + dashscope]
+        AGENT[AgentOpsController /ops/agent 默认关\nHitlAgent 会话 + 审批 + 临时文件/异步任务]
         OAI[OpenAiOpsController 默认关\n/stream SSE + /tool/tags + /async/task/query]
-        TOOLS[tool/impl 领域工具 24 个 @Tools\n@McpServerExpose 控制 MCP 暴露]
+        TOOLS[领域工具 20 个 @Tools\nops.ai.tools 12 + dashscope 8\n@McpServerExpose 控制 MCP 暴露]
         MCP1[OpsMcpServerAdditionalToolProvider\nops. 前缀 3 工具]
         MCP2[OpsMcpServerApiToolProvider\n/mcp/api + X-MCP-TOKEN]
         MCP3[DashScopeOpsMcpServerAdditionalToolProvider\nops. 前缀 8 工具]
@@ -165,7 +166,20 @@ flowchart TD
   轮询异步任务、`/tmp-file/upload|download|inline` 临时素材通道（上传带 MD5 校验）；入站 HTTP 头/参数/客户端 IP
   经 `HttpServletToolContextUtil` 注入 `ToolCallContextHolder`；`OpenAiOptionsUtil`
   统一「请求体优先、否则回落 `defaultEndpoint`/`dashscopeEndpoint`」的端点选择。
-- **上下文瘦身**（`RecycleTools`，`ai.tools.recycle.enable:true`）：把超过阈值的工具入参/返回值替换为 `ref://<uuid>`
+- **Agent 对话模块**（`AgentOpsController` / `AgentChatService` / `AgentTtsOpsController`，
+  `i2f.springboot.ops.agent.enable:false` 默认关）：`/ops/agent/` 独立页面（HitlAgent 驱动、SSE 流式、HITL 审批、插话 / 取消），提供
+  `/models`、`/tmp-file/upload|download|inline`、`/tool/tags`、`/async/task/query`、`/stream`、`/interject`、`/cancel`；底层复用
+  ai-starter 的 `HitlAgent` Bean 与可选的 `DynamicToolLoaderTools` / `RecycleTools` / `SkillsTools` / `RagWorker` /
+  `ToolManager`，并在 `/ops/agent/tts/**` 提供 Qwen 合成与命令行播报；与 `ops.openai` 并行运行、共享 `ops.ai` 公共包。
+- **混合路径解码**（`OpsMixedUrlPathAutoConfiguration`，`i2f.springboot.ops.mixed-path.enable:true`，`common/mixed`
+  ）：注册最高优先级 `MixedDecodeUrlPathFilter`，挂在 `{base-url}/*`，对 `{base-url}/api/**` 混合子路径做剥离与 URL 解码后再交由后续
+  Servlet 链路，前端 `OpsSecureRouter.js` 与之配套拼接请求路径。
+- **主机注册与代理**：`HostIdHelper.getHostId()` 生成 `port@[ip#网卡]|[ip#网卡]`（最多 3 个地址，5 分钟刷新），
+  `canAcceptHostId` 将请求 hostId 与当前 hostId 展开的前 5 个 `http://ip:port` 基地址求交集；`RedisOpsController` 以
+  `ApplicationRunner` 起 `redis-host-keeper` 守护线程，每分钟写入 `ops:registry:hostId:{appName}:{hostId}`（5 分钟过期）；
+  `HostIdProxyHelper` 用于跨主机代理转发。
+- **上下文瘦身**（`RecycleTools`，`i2f.springboot.ai.tools.recycle.enable:true`，默认开，由 ai-starter 的
+  `AiToolsAutoConfiguration` 装配）：把超过阈值的工具入参/返回值替换为 `ref://<uuid>`
   引用并存入本次请求的 `recycleMap`，模型可用工具 `ref_content` 按需取回原文（该工具 `@McpServerExpose(false)`）。
 - **技能管理**（`SkillManageTools`，`ai.tools.skill-manage.enable:true`，`@Tools(tags="skill_manage")`）：`skill_install`
   （从本地含 `SKILL.md` 的目录装到 `./skills`，`forceCover`
@@ -242,7 +256,7 @@ ai:
     command: { enable: true }        # 按需开启高危工具
     database:
       update: { enable: true }       # 默认 false
-    recycle: { enable: true }        # ref:// 上下文瘦身
+    # recycle 不在此前缀：ref:// 上下文瘦身归 ai-starter，配置 i2f.springboot.ai.tools.recycle.enable（默认 true）
     skill-manage: { enable: true }   # skill_install/uninstall/extract
     ssh:                             # ai.tools.ssh.* 具名主机 SSH 工具-默认关，需 jsch
       enable: false
@@ -275,7 +289,7 @@ ai:
 
 ## 特性总结
 
-- **加 jar 即得**：84 个组件经双通道 `EnableAutoConfiguration` 登记，无需组件扫描即可点亮整个控制台——部署最省事，但代价是「误用自动配置机制」（见瑕疵）。
+- **加 jar 即得**：79 个组件经双通道 `EnableAutoConfiguration` 登记，无需组件扫描即可点亮整个控制台——部署最省事，但代价是「误用自动配置机制」（见瑕疵）。
 - **国密自研安全信封**：SM2（密钥封装 + 签名）+ SM4（数据加密）+ SM3（摘要），全部来自 `i2f-sm-crypto`，不再依赖 antherd 的 JS
   移植版；兼具机密性、完整性、签名与时效（±12h）校验。
 - **可反向被智能体操作**：三条 `McpServerAdditionalToolProvider` 通道 + `/mcp/api` 文件面，把控制台从「人来点的后台」变成「Agent
@@ -304,7 +318,7 @@ ai:
 
 ### 仍成立
 
-- **【高危·装配反模式·规模空前】84 个组件类被直接登记进 `EnableAutoConfiguration`**（`spring.factories`
+- **【高危·装配反模式·规模空前】79 个组件类被直接登记进 `EnableAutoConfiguration`**（`spring.factories`
   与 `AutoConfiguration.imports` 双份一致）：其中 `AppOpsController`/`SshOpsController`/`OpsMcpServerApiToolProvider`/…
   是 `@Controller`/`@RestController`，`SpringHolder`/`OpsSecureTransfer`/`DefaultDatasourceProvider`/各 `*Tools`
   /各 `*Collector` 是 `@Component`——**它们都不是 `@AutoConfiguration`/`@Configuration`**。这既非自动配置类的语义，也意味着若宿主组件扫描命中同包将
@@ -319,7 +333,8 @@ ai:
   默认 `false`、`ops.open-ai` 默认 `false`——**同为执行类能力，HTTP eval 后门默认开、AI 命令工具默认关，安全姿态不一致**
   。唯一闸门是 SM 信封 + hostId。
 - **【高危·鉴权】`HostIdHelper.canAcceptHostId(reqHostId)` 在 `reqHostId` 为 null/空时直接 `return true`（L75-77）**：hostId
-  这道闸门对不带 hostId 的请求一律放行，实质只用于集群定向/代理而非鉴权，易被误当作安全边界。
+  这道闸门对不带 hostId 的请求一律放行；两侧 hostId 均展开为前 5 个 `http://ip:port` 基地址后求交集（适配多网卡 / 主备
+  IP），实质只用于集群定向/代理而非鉴权，易被误当作安全边界。
 - **【缺陷·NPE 静默】`DefaultDatasourceProvider.refresh()`**
   ：L69-74 `dataSourceMap.put("primary", dataSourceMap.get(defaultName))` 在未探测到任何数据源、`defaultName` 为 null
   时 `get(null)`→null，`put(k,null)` 抛 NPE 并被紧邻空 `catch(Exception)` 吞掉 → `primary`
@@ -337,20 +352,19 @@ ai:
   立即失效；随后调用 `test()` 再生成一对做一次加解密自测往返（无谓密码学开销）。
 - **【安全面·鉴权外扩】`SshOpsController.cmd`/`execSftpCmd`**：`util.exec(...)` 在目标机执行任意 shell、`runAsFile` 上传 `.sh` 再 `sh -c`（目标机 RCE）；`download`/`head`/`tail` 把请求携带的任意服务器路径直接作为 SFTP 参数（路径穿越面）；`delete` 递归删。均只受 SM 信封 + 可空放行的 hostId 保护。
 - **【安全面·注入】`DatasourceOpsController.doImport`**：`insert into {table} (列...) values (${列})` 中 `table` 取 `req.getTable()` **原样字符串拼接**（`${}` 值走 `BindSql` 参数绑定，但表名/列名未走标识符白名单或转义），存在标识符注入面。
-- **~~【欠登记·元数据】`additional-spring-configuration-metadata.json` 仅登记 `i2f.springboot.ops.secure.cert` 一个属性~~
-  （已修复）**
-  ：现已按源码 `@ConditionalOnExpression`/`@Value`/`@ConfigurationProperties` 全量同步，登记 6 个
-  groups（`i2f.springboot.ops`、
-  `.secure`、`.datasource`、`.limited`、`ai.openai`、`ai.tts.qwen`）与 117 个 properties，覆盖 `base-url`、13 个域级 `enable`、
+- **【元数据】`additional-spring-configuration-metadata.json`**：按源码
+  `@ConditionalOnExpression`/`@Value`/`@ConfigurationProperties` 全量同步，登记 6 个
+  groups（`i2f.springboot.ops`、`i2f.springboot.ops.secure`、`i2f.springboot.ops.datasource`、
+  `i2f.springboot.ops.limited`、`ai.openai`、`ai.tts.qwen`）与 112 个 properties，覆盖 `base-url`、域级 `enable`、
   `datasource.datasource-map.*`（kebab-case，字段仍为 `datasourceMap`）、`ai.tools.*` 全部开关与模型参数（含
-  `skill-manage`/`ssh`/`recycle`/`database.update`/`qwen_tts`/`happyhorse-t2v` 等）、`ai.rags.datasource.enable`、
-  `ai.mcp-server.api.enable`、`i2f.springboot.ops.limited.*`（14 项：开关/挂载范围/三层规则）、`ai.tts.qwen.*`、`ai.openai.*`
-  ；原两条从别处拷贝的死 `hints`（`server.servlet.jsp.class-name` /
-  `server.tomcat.accesslog.encoding`）已删除。本模块不存在 `ai.rags.enable`（RAG 总开关在 ai-starter
-  的 `i2f.springboot.ai.rags.enable`）。
+  `skill-manage`/`ssh`/`database.update`/`session-record`/`qwen_tts`/`happyhorse-t2v` 等）、`ai.rags.datasource.enable`、
+  `ai.mcp-server.api.enable`、`i2f.springboot.ops.limited.*`（14 项：开关/挂载范围/三层规则）、`ai.tts.qwen.*`、`ai.openai.*`。
+  本模块 metadata 不登记由 ai-starter 装配的键：`i2f.springboot.ai.rags.enable`、
+  `i2f.springboot.ai.tools.recycle.enable`、`i2f.springboot.ai.tools.dynamic-tool-loader.enable`（均见 ai-starter 的
+  metadata）。
 - **【一致性】`AppOpsController`/`AppEvalOpsController` 每个端点重复 `if(!canAcceptHostId){ if(isProxyHostId) proxy }` + `assertHostId` 样板**，未抽公共拦截器，漏写风险高；`SpringHolder` 以静态字段持有 context（多上下文/测试串扰风险）；自动配置类/`@Component` 普遍叠加 `@Data`+`@NoArgsConstructor`（暴露 setter、本组通病）。
 
-### 新增问题（本轮重构引入）
+### 重构相关遗留问题
 
 - **【高危·弱鉴权】`/mcp/api` 的令牌可自助发放且无主体绑定**：`mcp_api_token`
   只要被任意已接入的模型/客户端调用就返回新的 `msk-<uuid>`，不记录来源、不区分权限、不与 hostId/SM 信封关联；`verifyToken`
@@ -369,9 +383,8 @@ ai:
 - **【缺陷·空壳】`WebjsTools` 所有 `@Tool` 方法均 `throw getUnSupportException()`（L48/L62）**：`nashorn`
   依赖被注释后未删除工具类，仍带 `@ConditionalOnExpression("${ai.tools.webjs.enable:true}")`
   与工具清单注册，模型调用必得 `UnsupportedOperationException`（现靠 `@McpServerExpose(false)` 才未暴露成 MCP 工具）。
-- **【装配·重复登记】`i2f.springboot.ai.skills.GroovySkillScriptRunner`（清单 L34/L33）是 ai-starter 的类**，被同时写进
-  ops-starter 与 ai-starter 两份 `EnableAutoConfiguration` 清单。Boot 会按类名去重，功能无损，但两模块版本不一致时极易出现「以为是
-  ops 的类」或清单漂移，属跨模块清单耦合。
+- **【装配·重复登记】~~`i2f.springboot.ai.skills.GroovySkillScriptRunner` 被同时写进 ops-starter 与 ai-starter 两份
+  `EnableAutoConfiguration` 清单~~（已解除）**：ops-starter 现已不再登记 ai-starter 的任何类，双清单仅包含本模块 79 个组件。
 - **【缺陷·异常静默】`RagDataSourceCollector.collect()`** 三段各自 `catch (Exception e) { /* ignore */ }`（L47/L60/L73）：RAG
   库未初始化、连接失效等问题一律无日志，表现为「数据源列表里莫名少了 `rag_*`」。
 - **【缺陷·IO 放大】`RagEmbeddingCache.run()`**：守护线程每 30s 把整张 8192 项 `LruMap` 全量 JSON
@@ -383,7 +396,7 @@ ai:
   `localFileTools.getFile(...)` 做沙箱，而该字段同为 `@Autowired(required=false)`；宿主关闭 `ai.tools.file.enable`
   后工具仍在清单内，调用返回 `local_file_disabled`（已由 `SshOutcome` 结构化兜底、不再抛 NPE），但上传/下载能力实际不可用。
 
-### 请求限流（本轮新增）
+### 请求限流
 
 - **【缺陷·配置漂移】`every-ip-rule` 由平铺结构收拢为 `EveryIpLimitRule{lruMaxSize, rule}`**：旧键
   `every-ip-rule.enable/rate-per-second/capacity` 在 Boot `ignoreUnknownFields=true` 下被**静默忽略**
@@ -404,8 +417,8 @@ ai:
   **：`i2f-springboot-xproc4j-starter`（`XProc4jOpsController`）、`i2f-springboot-ssh-tunnel-starter`（`SftpUtil`）、`i2f-sm-crypto`、`i2f-extension-groovy`、`i2f-extension-sftp`、`i2f-image-impl`
   等模块文档均把本模块标注为**消费方**；本模块自身一般不被其它库依赖。
 - 与 `i2f-springboot-ai-starter` 形成**双向关系**
-  ：编译期是它的消费者（RAG/技能/工具管理器），运行期又通过 `RagDataSourceCollector`、`McpServerAdditionalToolProvider` 反向给它的
-  RAG 与 MCP 通道供料，二者须同版本演进（`GroovySkillScriptRunner` 双清单登记即为耦合证据）。
+  ：编译期是它的消费者（RAG/技能/工具管理器，recycle 与 dynamic-tool-loader 的装配也在 ai-starter），运行期又通过
+  `RagDataSourceCollector`、`McpServerAdditionalToolProvider` 反向给它的 RAG 与 MCP 通道供料，二者须同版本演进。
 - 典型适用场景：内网/自管理型应用需要「一个 jar 换来全套在线运维 + AI 调试台 + 可被 Agent 调用的工具面」；因其默认开启
   eval/SQL/SSH 与 `/mcp/api` 自助发令牌等强能力，生产环境务必显式关闭对应 `ops.*.enable`/`ai.tools.*`
   、配置固定 `secure.cert`，并在网关层限制 `/ops/mcp/api/**` 的访问来源。

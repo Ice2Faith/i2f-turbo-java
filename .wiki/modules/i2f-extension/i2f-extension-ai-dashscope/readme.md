@@ -23,12 +23,12 @@
 
 ### 消费方与聚合
 
-| 消费模块 | 关系 | 说明 |
-| --- | --- | --- |
-| `i2f-extension/i2f-extension-all` | 聚合引入 | 汇总进扩展全家桶（无版本号，走根 POM 管理） |
-| `i2f-springboot/i2f-springboot-ai-starter` | 直接引用 | `SpringAiServiceAutoConfiguration`：`i2f.springboot.ai.model.dashscope.enable`（默认 `false`）时用 `DashScopeModel().apiKey().model()` 注册全局 `AiModel` Bean（`@ConditionalOnMissingBean(AiModel.class)`，默认优先的 `HttpOpenAiAiModel` 开时互斥）；属性前缀 `i2f.springboot.ai.model.dashscope` |
+| 消费模块                                            | 关系   | 说明                                                                                                                                                                                                                                                                                                                      |
+|-------------------------------------------------|------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `i2f-extension/i2f-extension-all`               | 聚合引入 | 汇总进扩展全家桶（无版本号，走根 POM 管理）                                                                                                                                                                                                                                                                                                |
+| `i2f-springboot/i2f-springboot-ai-starter`      | 直接引用 | `AiModelAutoConfiguration`：`i2f.springboot.ai.model.dashscope.enable`（默认 `false`）时用 `DashScopeModel().apiKey().model()` 注册全局 `AiModel` Bean（`@ConditionalOnMissingBean(AiModel.class)`，默认优先的 `HttpOpenAiAiModel` 开时互斥）；属性前缀 `i2f.springboot.ai.model.dashscope`                                                         |
 | `i2f-springboot/i2f-springboot-xproc4j-starter` | 直接引用 | `DashScopeAiAutoConfiguration`（`@ConditionalOnClass(Generation.class)`、`dashscope.ai.enable` 默认 `true`）：注册 `DashScopeChatAiProvider`/`DashScopeRoleChatAiProvider` Bean——apiKey 经 `DashScopeAi.getPossibleApiKey` 回退环境变量、`SpringContext` 作为工具上下文；另有 `dashscope.ai.chat-ai.enable`/`dashscope.ai.role-chat-ai.enable` 开关 |
-| `test` 包（main 源码树） | 自测 | `TestDashScopeAi`（Provider + 工具 + 技能提示词）与 `TestDashScopeAgent`（AiAgent + `DashScopeModel` 全链路） |
+| `test` 包（main 源码树）                              | 自测   | `TestDashScopeAi`（Provider + 工具 + 技能提示词）                                                                                                                                                                                                                                                                                |
 
 > `DashScopeRagEmbeddingModel`/`DashScopeAiRerankModel`/`DashScopeJsonSerializer`/`DashScopeToolHelper` 全仓仅在本模块内被引用；`i2f-extension-ai-langchain4j8`、`i2f-extension-ai-openai` 中的 `DASHSCOPE_BASE_URL`/`DASHSCOPE_AI_API_KEY` 字符串属于「OpenAI 兼容模式」并列实现，与本模块无代码依赖。
 
@@ -82,7 +82,6 @@ classDiagram
     class DashScopeRoleChatAi
     class DashScopeRoleChatAiProvider
     class DashScopeModel {
-        +agent(model) AiAgent$
         +generate(req) AssistantMessage
     }
     class DashScopeJsonSerializer {
@@ -126,8 +125,8 @@ flowchart TD
         C1 --> A1["DashScopeAi.call：单次通话 + 内置工具循环"]
     end
     subgraph 统一模型["统一模型（AiModel + Re-Act）"]
-        AG["AiAgent.generate"] --> M1["DashScopeModel.generate"]
-        M1 --> SR1["DashScopeJsonSerializer 供 AiAgent 结构化输出"]
+        AG["HitlAgent 会话驱动"] --> M1["DashScopeModel.generate"]
+        M1 --> SR1["DashScopeJsonSerializer 供 HitlRuntimeContext 结构化输出"]
     end
     subgraph 检索增强["RAG"]
         E1["DashScopeRagEmbeddingModel.embedAsVector / embedAllAsVector"]
@@ -140,7 +139,8 @@ flowchart TD
 ```
 
 - **极简对话**：`chat(question)` 每次新建 `DashScopeAi` 实例装配字段后 `callAsString()`，实例级状态（历史、计数器）天然隔离；`RoleChatAi` 把 `role` 映射为 system 消息。
-- **统一模型**：`DashScopeModel` 实现 `AiModel.generate(AiRequest)`，在 `AiAgent` 的 Re-Act 循环中承接「消息转换 + 工具声明 + 结果解析」，tools 由 `AiAgent` 过滤/合并后下发。
+- **统一模型**：`DashScopeModel` 实现 `AiModel.generate(AiRequest)`，在 `HitlAgent` 的 Re-Act 会话循环中承接「消息转换 +
+  工具声明 + 结果解析」，tools 由 `HitlAgent` 过滤/合并后下发。
 - **RAG**：向量化（`text-embedding-v4`，默认 1024 维，`embedAllAsVector` 按 10 条/批自动切分）与重排序（`gte-rerank-v2`）均为独立小类，契合 `i2f-ai-std` 的 `RagWorker` 编排契约。
 
 ### 3. `DashScopeAi` 的 function-calling 自循环（ChatAi 路径）
@@ -192,35 +192,35 @@ flowchart TD
 
 ### 6. 包结构
 
-| 包 | 类 | 职责 |
-| --- | --- | --- |
-| `impl` | `DashScopeAi`、`DashScopeChatAi`、`DashScopeChatAiProvider`、`DashScopeRoleChatAi`、`DashScopeRoleChatAiProvider` | 底层通话 + 内置工具循环；极简对话契约与 Provider 装配 |
-| `model` | `DashScopeModel`、`DashScopeJsonSerializer` | `AiModel`/`IJsonSerializer` 契约实现（对接 AiAgent） |
-| `rag` / `rag.rerank` | `DashScopeRagEmbeddingModel`、`DashScopeAiRerankModel` | 文本向量化与重排序 |
-| `tool` | `DashScopeToolDefinition`、`DashScopeToolHelper` | `@Tool` 注解桥接为 DashScope 工具声明 |
-| `test` | `TestDashScopeAi`、`TestDashScopeAgent` | 可运行示例（位于 main 源码树，随 jar 打包） |
+| 包                    | 类                                                                                                             | 职责                                             |
+|----------------------|---------------------------------------------------------------------------------------------------------------|------------------------------------------------|
+| `impl`               | `DashScopeAi`、`DashScopeChatAi`、`DashScopeChatAiProvider`、`DashScopeRoleChatAi`、`DashScopeRoleChatAiProvider` | 底层通话 + 内置工具循环；极简对话契约与 Provider 装配              |
+| `model`              | `DashScopeModel`、`DashScopeJsonSerializer`                                                                    | `AiModel`/`IJsonSerializer` 契约实现（对接 HitlAgent） |
+| `rag` / `rag.rerank` | `DashScopeRagEmbeddingModel`、`DashScopeAiRerankModel`                                                         | 文本向量化与重排序                                      |
+| `tool`               | `DashScopeToolDefinition`、`DashScopeToolHelper`                                                               | `@Tool` 注解桥接为 DashScope 工具声明                   |
+| `test`               | `TestDashScopeAi`                                                                                             | 可运行示例（位于 main 源码树，随 jar 打包）                    |
 
 ## 模块目的
 
 - **为 DashScope/通义千问落地统一契约**：让百炼模型与 `i2f-ai-rest-openai`（自研 HTTP）、`i2f-extension-ai-langchain4j8`、`i2f-extension-ai-openai` 等实现站在同一抽象面（`ChatAi`/`AiModel`/RAG），按需插拔。
-- **三种粒度开箱即用**：一句话对话（`ChatAi`）、完整 Re-Act Agent（`AiModel` + `AiAgent`）、RAG 组件（Embedding/Rerank），覆盖从脚本到生产集成的不同场景。
+- **三种粒度开箱即用**：一句话对话（`ChatAi`）、完整 Re-Act Agent（`AiModel` + `HitlAgent`）、RAG
+  组件（Embedding/Rerank），覆盖从脚本到生产集成的不同场景。
 - **补齐 SDK 缺失的编排**：DashScope SDK 只提供单次调用，本模块在 `DashScopeAi` 内补齐 function-calling 循环、错误回填、同参限流、历史裁剪。
 - **默认值友好**：`qwen-plus`、`text-embedding-v4`（1024 维）、`gte-rerank-v2` 开箱可用；API Key 支持 `DASHSCOPE_AI_API_KEY` 环境变量/系统属性兜底（`DashScopeAi.getPossibleApiKey`）。
 
 ## 模块功能
 
-| 功能 | 入口 | 说明 |
-| --- | --- | --- |
-| 极简对话 | `DashScopeChatAi` / `DashScopeChatAiProvider` | `chat(question)`，可选 system 提示词 |
-| 角色对话 | `DashScopeRoleChatAi` / `DashScopeRoleChatAiProvider` | `chat(role, question)`，role 即 system |
-| 统一模型 | `DashScopeModel`（implements `AiModel`） | 对接 `AiAgent` Re-Act：多轮消息、工具声明、`TOOL_CALL`/`STOP` 归一 |
-| Agent 便捷装配 | `DashScopeModel.agent(model)` | 返回已装配 `DashScopeJsonSerializer` 的 `AiAgent` |
-| JSON 输出模式 | `GenResultFormat`（TEXT/MESSAGE）× `GenResponseFormat`（TEXT/JSON） | JSON 模式自动追加"仅输出 JSON"约束提示词 |
-| function-calling | `DashScopeAi` 自循环 + `DashScopeToolHelper` | `@Tool` 桥接、反射调用、异常回填、同参 10 次限流 |
-| JSON 序列化 | `DashScopeJsonSerializer`（implements `IJsonSerializer`） | 基于 SDK `JsonUtils`（Gson），单例 `INSTANCE` |
-| 文本向量化 | `DashScopeRagEmbeddingModel` | 单条/批量（10 条/批自动分批） |
-| 重排序 | `DashScopeAiRerankModel` | `rerank(question, contents, topN)` → `RagRerankDocument{text,index,score}` |
-| API Key 兜底 | `DashScopeAi.getPossibleApiKey` / `getPossibleApiKey(apiKey)` | 空值时回退环境变量/系统属性 `DASHSCOPE_AI_API_KEY` |
+| 功能               | 入口                                                              | 说明                                                                         |
+|------------------|-----------------------------------------------------------------|----------------------------------------------------------------------------|
+| 极简对话             | `DashScopeChatAi` / `DashScopeChatAiProvider`                   | `chat(question)`，可选 system 提示词                                             |
+| 角色对话             | `DashScopeRoleChatAi` / `DashScopeRoleChatAiProvider`           | `chat(role, question)`，role 即 system                                       |
+| 统一模型             | `DashScopeModel`（implements `AiModel`）                          | 对接 `HitlAgent` Re-Act：多轮消息、工具声明、`TOOL_CALL`/`STOP` 归一                      |
+| JSON 输出模式        | `GenResultFormat`（TEXT/MESSAGE）× `GenResponseFormat`（TEXT/JSON） | JSON 模式自动追加"仅输出 JSON"约束提示词                                                 |
+| function-calling | `DashScopeAi` 自循环 + `DashScopeToolHelper`                       | `@Tool` 桥接、反射调用、异常回填、同参 10 次限流                                             |
+| JSON 序列化         | `DashScopeJsonSerializer`（implements `IJsonSerializer`）         | 基于 SDK `JsonUtils`（Gson），单例 `INSTANCE`                                     |
+| 文本向量化            | `DashScopeRagEmbeddingModel`                                    | 单条/批量（10 条/批自动分批）                                                          |
+| 重排序              | `DashScopeAiRerankModel`                                        | `rerank(question, contents, topN)` → `RagRerankDocument{text,index,score}` |
+| API Key 兜底       | `DashScopeAi.getPossibleApiKey` / `getPossibleApiKey(apiKey)`   | 空值时回退环境变量/系统属性 `DASHSCOPE_AI_API_KEY`                                      |
 
 ## 模块主要使用方法
 
@@ -244,20 +244,23 @@ ChatAi chatAi = provider.getChatAi();
 String ret = chatAi.chat("北京的今天的天气怎么样，并且给出今天的日期");
 ```
 
-### 2. AiAgent + DashScopeModel（对齐 `TestDashScopeAgent`）
+### 2. HitlAgent + DashScopeModel
 
 ```java
-AiAgent agent = new AiAgent()
-        .model(new DashScopeModel()
-                .apiKey(System.getenv("DASHSCOPE_AI_API_KEY"))
-                .model(DashScopeAi.DEFAULT_MODEL))
-        .jsonSerializer(DashScopeJsonSerializer.INSTANCE);
-// 等价便捷写法：AiAgent agent = DashScopeModel.agent(dashScopeModel);
+DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
+runtime.setModel(new DashScopeModel()
+        .apiKey(System.getenv("DASHSCOPE_AI_API_KEY"))
+        .model(DashScopeAi.DEFAULT_MODEL));
+runtime.setJsonSerializer(DashScopeJsonSerializer.INSTANCE);
+// 工具由 ToolManager 提供（如 ContextAppToolManager 装配 @Tool Bean）
+runtime.setToolManager(toolManager);
 
-AiAgentResponse resp = agent.generate(new AiRequest()
-                .user("北京的今天的天气怎么样？")
-                .tools(ToolRawHelper.parseTools(JsonSchemaAnnotationResolver.INSTANCE, new TestToolComponent())),
-        new AiAgentContext());
+HitlAgent agent = new HitlAgent();
+agent.setRuntimeContext(runtime);
+HitlAgentSession session = agent.complete(
+        new HitlRequest().user("北京的今天的天气怎么样？"),
+        new HitlAgentContext());
+System.out.println(session.last());
 ```
 
 ### 3. JSON 输出模式
@@ -306,12 +309,14 @@ chatAi.setToolDefinitionMap(tools);
 ## 模块特性总结
 
 - **三组契约全落地**：对话（ChatAi/RoleChatAi + Provider）、统一模型（AiModel + IJsonSerializer）、RAG（Embedding + Rerank），与其它 AI 实现模块可互换。
-- **内建工具循环**：`DashScopeAi` 单类完成「调用 → 工具执行 → 回填 → 再调用」全链路，含异常回填与同参限流，不依赖上游 `AiAgent`。
-- **双路径 JSON**：`DashScopeJsonSerializer` 服务 `AiAgent` 结构化输出；SDK `JsonUtils` 服务工具参数/返回值直转。
-- **双形态装配**：同一底层能力既可从 `ChatAi`（简单实例字段）进入，也可从 `AiModel`（AiAgent）进入，默认值一致（qwen-plus）。
+- **内建工具循环**：`DashScopeAi` 单类完成「调用 → 工具执行 → 回填 → 再调用」全链路，含异常回填与同参限流，不依赖上游
+  `HitlAgent`。
+- **双路径 JSON**：`DashScopeJsonSerializer` 服务 `HitlAgent`（`HitlRuntimeContext`）结构化输出；SDK `JsonUtils`
+  服务工具参数/返回值直转。
+- **双形态装配**：同一底层能力既可从 `ChatAi`（简单实例字段）进入，也可从 `AiModel`（HitlAgent）进入，默认值一致（qwen-plus）。
 - **默认值齐全**：模型、维度、批大小、重排序模型均有合理默认；API Key 可环境变量兜底。
 - **集成就绪**：SpringBoot 两个 starter 直接接线（AiModel Bean / ChatAiProvider Bean），并已在 `i2f-extension-all` 聚合。
-- **示例齐备**：`test` 包两条可运行示例覆盖 Provider/Agent 两条主链路。
+- **示例齐备**：`test` 包提供可运行示例覆盖 Provider 主链路。
 
 ## 模块瑕疵或错误
 
@@ -325,7 +330,9 @@ chatAi.setToolDefinitionMap(tools);
 
 4. **工具限流策略的副作用**：`toolCallCounter` 以 `name#arguments` 计数，**成功调用同样计入**，阈值 10 硬编码且无配置出口；对大参数字符串直接拼 key（长期高频时注意内存）。
 
-5. **`DashScopeModel.generate` 不判空 `req.getToolMap()`**：`AiRequest` 未调用过 `.tools(...)` 时 `toolMap` 为 `null`，`toolRawMap.entrySet()` 直接 NPE。经 `AiAgent` 调用不受影响（其内部以 `TreeMap` 兜底），把 `DashScopeModel` 当作独立 `AiModel` 直接使用时须自行装配工具。
+5. **`DashScopeModel.generate` 不判空 `req.getToolList()`**：`AiRequest` 未调用过 `.tools(...)` 时 `toolList` 为 `null`
+   ，遍历工具列表直接 NPE。经 `HitlAgent` 调用不受影响（其会装配工具列表），把 `DashScopeModel` 当作独立 `AiModel`
+   直接使用时须自行装配工具。
 
 6. **`DashScopeModel` 消息转换静默丢弃未知消息**：消息转换是 `instanceof` 四分支链（User/System/Tool/Assistant），自定义 `AiMessage` 实现不会进入请求且无任何告警。
 

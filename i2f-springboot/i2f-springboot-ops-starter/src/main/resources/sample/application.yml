@@ -48,6 +48,9 @@ i2f:
         enable: true
       host:
         enable: true
+      # agent ops ui (chat/tts), disabled by default
+      agent:
+        enable: false
       datasource:
         enable: true
         # kebab-case of DatasourceAutoConfiguration#datasourceMap

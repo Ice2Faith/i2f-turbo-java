@@ -25,14 +25,14 @@ i2f-jdk/
 ├── i2f-ai-std/                        -- AI 工具链标准定义（接口层）
 │   └── i2f.ai.std
 │       ├── ChatAi / RoleChatAi         -- 基础聊天接口
-│       ├── agent/                       -- Agent 智能体（Re-Act 循环）
+│       ├── agent/hitl/                  -- HITL 会话式 Agent（HitlAgent）与声明式服务代理
 │       ├── model/                       -- 模型抽象与消息定义
 │       ├── tool/                        -- 工具（Function Calling）体系
 │       ├── skill/                       -- 技能系统
 │       ├── rag/                         -- RAG 检索增强生成
 │       ├── memory/                      -- 对话记忆
 │       ├── mcp/                         -- MCP 工具提供者
-│       ├── service/                     -- AI Service 声明式代理
+│       ├── service/                     -- @AiService 声明式服务注解
 │       └── tags/                        -- 工具标签体系
 │
 └── i2f-ai-rest-openai/                -- OpenAI 兼容协议 REST 实现
@@ -177,65 +177,68 @@ AiModel model = Langchain4j8Model.openai()
         .build();
 ```
 
-### 3. Agent 智能体（agent 包）
+### 3. Agent 智能体（agent.hitl 包）
 
-`AiAgent` 是框架的核心，实现了完整的 **Re-Act（Reasoning + Acting）循环**：
+`HitlAgent` 是框架的核心，实现了支持人在回路（Human-in-the-Loop）的**会话式 Re-Act（Reasoning + Acting）循环**：
 
 #### 执行流程
 
 ```
-用户输入 → 构建 AiRequest
+createSession(HitlRequest, HitlAgentContext) → append(session, HitlRequest)
     ↓
-工具标签过滤 → 结构化输出注入 → 技能注入 → RAG 被动检索 → RAG 主动工具注入
+插件管线装配（提示词/技能/RAG/工具裁剪） → 调用 AiModel.generate()
     ↓
-┌─→ Re-Act 循环 ─────────────────────────────────┐
-│  1. 历史消息压缩/截断                              │
-│  2. 调用 AiModel.generate()                       │
-│  3. 检查中断标志                                    │
-│  4. 如果是 TOOL_CALL → 并行/串行执行工具调用         │
-│     - 调用次数限制检查（全局/单工具/同参数失败）       │
-│     - 工具拦截器支持                                │
-│     - 结果封装为 ToolMessage                        │
-│  5. 如果是 STOP → 返回结果                          │
-│  6. 继续循环 ──────────────────────────────────────┘
-└──→ 返回 AiAgentResponse
+┌─→ 会话驱动循环 ────────────────────────────────┐
+│  1. 检查中断开关（interrupt / Thread.interrupt）    │
+│  2. 调用 AiModel.generate()（或 StreamAiModel 分片）│
+│  3. 如为 TOOL_CALL → 审批判定 + 并发/串行执行工具    │
+│     - 限额检查（全局/单工具/同参数失败）              │
+│     - 工具拦截器（toolCallInterceptor）            │
+│     - 需审批则暂停为 runStatus=approval            │
+│  4. 历史达到阈值 → 插入 summary 轮压缩，默认暂停     │
+│  5. 如为 STOP → runStatus=finish                  │
+│  6. 继续循环 ─────────────────────────────────────┘
+    ↓
+读取 session.last() / session.structureResult()，按 runStatus 审批或恢复
 ```
 
-#### AiAgent 核心能力
+#### HitlAgent 核心能力
 
-| 能力               | 说明                                    |
-|------------------|---------------------------------------|
-| Re-Act 循环        | 自动推理-行动循环，直到模型返回最终答案                  |
-| Function Calling | 完整的工具调用链路，支持并行/串行执行                   |
-| 工具调用限制           | 全局上限（默认100）、单工具上限（默认10）、同参数失败上限（默认2）  |
-| 历史消息管理           | 最大消息数限制（默认20）、自动压缩（默认16条触发）、保留首条用户消息  |
-| 结构化输出            | 自动注入 JSON Schema 约束提示词，确保输出符合指定类型     |
-| RAG 被动检索         | 自动将用户问题做向量检索，注入相关参考资料                 |
-| RAG 主动检索         | 将 RAG 作为工具注入，由模型自主决定何时检索              |
-| 技能系统             | 文件系统扫描技能，注入技能提示词和工具                   |
-| 工具标签过滤           | 通过标签过滤链控制可用工具集                        |
-| 中断控制             | 支持异步中断 Agent 执行                       |
-| 工具拦截器            | 支持 `IProxyInvocationHandler` 拦截工具调用   |
-| ThreadLocal 上下文  | `AiAgentContext.CONTEXT` 支持在线程中获取用户信息 |
+| 能力               | 说明                                                                                               |
+|------------------|--------------------------------------------------------------------------------------------------|
+| 会话式 Re-Act 循环    | `createSession`/`append`/`resume`/`resolveApproval`/`complete`/`completeAutoContinue`，支持多轮与运行中插话 |
+| Function Calling | 完整的工具调用链路，支持并行/串行执行与调用结果顺序对齐                                                                     |
+| 工具审批（HITL）       | 默认 `AnyTagAllowHitlToolCallApprovalStrategy`（`auto` tag 放行，其余需审批，fail-closed）                    |
+| 工具调用限制           | 单工具上限（默认20）、同参数失败上限（默认3）、全局推理/工具调用各 300                                                          |
+| 历史消息管理           | 阈值（默认30）触发 summary 压缩，丢弃消息归档到 `historyList`（`enableKeepHistoryList` 可关闭）                         |
+| 结构化输出            | 模型调用临时工具 `result_store_<uuid>` 回填，结果存于 `session.structureResult()`                               |
+| RAG / 技能         | 提示词注入与语义推荐，工具未提供时由声明式服务自动补齐                                                                      |
+| 工具标签过滤           | 通过标签过滤链控制可用工具/技能集                                                                                |
+| 中断控制             | `HitlAgentContext.interrupt`（volatile）或线程中断，以 `interrupted` 退出                                   |
+| 插件管线             | `HitlAgentPlugin` 提示词/审批/压缩/模型/工具/消息阶段扩展，四级注册                                                    |
+| 事件流              | `session.onEvent` 订阅 `echo_progress`/`echo_assistant_delta`/`action_approval_required` 等         |
+| 运行期上下文           | `HitlRuntimeContext`（`Default`/`Context`/`Delegating`）承载模型、工具、RAG、技能、插件、线程池                      |
+| 会话持久化            | `HitlAgentSessionStore` / `DefaultHitlAgentSessionStore` 保存与恢复 JSON 会话快照                         |
+| 线程态上下文           | `ToolCallContextHolder` 提供 `HitlAgent.HOLDER_KEY_SESSION` / `HOLDER_KEY_CTX`                     |
 
-#### AiAgentContext 配置项
+#### HitlAgentContext 常用配置项
 
-| 配置项                                     | 默认值     | 说明            |
-|-----------------------------------------|---------|---------------|
-| `enableSkills`                          | `true`  | 是否启用技能系统      |
-| `enableRag`                             | `true`  | 是否启用被动 RAG    |
-| `ragTopCount`                           | `5`     | RAG 检索返回条数    |
-| `enableRagAct`                          | `true`  | 是否启用主动 RAG 工具 |
-| `enableStructOutput`                    | `false` | 是否启用结构化输出     |
-| `maxKeepMessageCount`                   | `20`    | 最大保留消息数       |
-| `keepFirstUserMessage`                  | `true`  | 截断时保留首条用户消息   |
-| `compressHistoryMessage`                | `true`  | 启用历史消息压缩      |
-| `compressHistoryCount`                  | `16`    | 触发压缩的消息数阈值    |
-| `maxAllToolCallCount`                   | `100`   | 全局工具调用上限      |
-| `maxSingleToolCallCount`                | `10`    | 单工具调用上限       |
-| `maxSingleToolSameArgumentFailureCount` | `2`     | 同参数失败上限       |
-| `enableParallelToolCall`                | `true`  | 启用并行工具调用      |
-| `toolInterceptor`                       | `null`  | 工具调用拦截器       |
+| 配置项                                         | 默认值           | 说明                                  |
+|---------------------------------------------|---------------|-------------------------------------|
+| `enableTools`                               | `true`        | 是否启用工具调用与注入                         |
+| `enableSkills`                              | `true`        | 是否启用技能系统                            |
+| `enableRags`                                | `true`        | 是否启用 RAG 提示词注入                      |
+| `enablePositiveRag`                         | `false`       | 是否启用主动 RAG 工具                       |
+| `enableStructureResult`                     | `false`       | 是否启用结构化输出（配合 `structureResultType`） |
+| `enableTruncateHistory` / `maxHistoryCount` | `true` / `30` | 历史截断与总结阈值                           |
+| `enableAutoContinueSummary`                 | `false`       | 总结完成后自动继续（不暂停 `summary_done`）       |
+| `maxInferCount` / `maxToolCallCount`        | `300` / `300` | 全局推理/工具调用上限                         |
+| `maxSingleToolCallCount`                    | `20`          | 单工具调用上限                             |
+| `maxSingleToolSameArgumentFailureCount`     | `3`           | 同参数失败上限                             |
+| `enableParallelToolCalls`                   | `true`        | 启用并行工具调用                            |
+| `toolCallApprovalStrategy`                  | `null`        | 工具审批策略（默认 `AnyTagAllow(auto)`）      |
+| `toolCallInterceptor`                       | `null`        | 工具调用拦截器（`HitlToolCallInterceptor`）  |
+| `interrupt`                                 | `false`       | 控制面中断开关（volatile，每次驱动前自动复位）         |
 
 ### 4. 工具体系（tool 包）
 
@@ -335,16 +338,16 @@ author: 作者
 | `DelegateToolsMcpToolProvider` | 委托工具 MCP 提供者                                         |
 | `ListableToolsMcpToolProvider` | 可列举工具 MCP 提供者                                        |
 
-### 9. AI Service 声明式代理（service 包）
+### 9. AI Service 声明式代理（service 注解 + agent.hitl.service 代理）
 
-通过注解 + 动态代理，将接口方法声明为 AI 服务调用，类似 Feign 的声明式 HTTP 客户端。
+通过注解 + 动态代理，将接口方法声明为 AI 服务调用，底层由 `HitlAgent` 驱动，类似 Feign 的声明式 HTTP 客户端。
 
 #### 注解体系
 
 | 注解           | 目标    | 说明                                           |
 |--------------|-------|----------------------------------------------|
 | `@AiService` | 类     | AI 服务声明，属性：`enable`、`agent`、`tools`、`skills` |
-| `@AiAgents`  | 方法/参数 | 指定使用的 AiAgent（按名称或类型）                        |
+| `@AiAgents`  | 方法/参数 | 指定使用的 HitlAgent（按 `value` 名称或 `clazz` 类型）    |
 | `@AiTools`   | 方法/参数 | 指定使用的工具（按名称、类型或标签）                           |
 | `@AiSkills`  | 方法    | 技能配置（`enable`、`tags`）                        |
 | `@AiSystem`  | 方法/参数 | 系统提示词（支持 `${param}` 格式化）                     |
@@ -353,24 +356,27 @@ author: 作者
 
 #### 代理处理器
 
-`AiServiceDynamicProxyHandler` 核心逻辑：
+`HitlServiceDynamicProxyHandler`（工厂 `HitlServices.create`）核心逻辑：
 
-1. 解析方法参数（AiAgent、AiAgentContext、AiRequest 自动识别）
-2. 查找 AiAgent（方法注解 → 类注解 → 上下文查找）
+1. 解析方法参数（`HitlAgent`、`HitlAgentContext`、`HitlRequest`、`HitlRuntimeContext`、审批策略、工具拦截器、
+   `HitlPromptInjector`、事件消费者、会话改写器等自动注入）
+2. 查找 `HitlAgent`（方法注解 → 类注解 → 上下文按类型查找）
 3. 处理 `@AiSystem` / `@AiUser` 提示词模板（支持 `${param}` 变量替换）
-4. 注册 Tools（类注解 → 方法注解 → 接口默认方法 → 参数注入）
-5. 处理 Skills 标签过滤
-6. 自动判断结构化输出（返回类型非 String/AiMessage/AiAgentResponse 时启用）
-7. 调用 `agent.generate()` 并根据返回类型转换结果
+4. 注册 Tools（类注解 → 方法注解 → 接口默认方法 → 参数注入），技能/RAG 工具自动补齐
+5. 处理 Skills 标签过滤与请求级 `HitlServiceToolManager`
+6. 自动判断结构化输出（返回类型非 `CharSequence/HitlMessage/HitlAgentSession/HitlStructureResult/Object/Void` 时启用）
+7. 调用 `HitlAgent`（`createSession` + `append`）并根据返回类型转换结果；`approval`/`summary_done`/`interrupted`/`limited`/
+   `error` 统一抛 `HitlServiceException`
 
 #### 返回类型策略
 
-| 返回类型                      | 行为                      |
-|---------------------------|-------------------------|
-| `String` / `CharSequence` | 返回最后一条消息的文本             |
-| `AiMessage`               | 返回最后一条消息对象              |
-| `AiAgentResponse`         | 返回完整响应（含消息列表、工具Map、上下文） |
-| 其他 POJO 类型                | 启用结构化输出，自动反序列化为目标类型     |
+| 返回类型                          | 行为                         |
+|-------------------------------|----------------------------|
+| `String` / `CharSequence`     | 返回最后一条消息的文本                |
+| `HitlMessage`                 | 返回最后一条消息对象                 |
+| `HitlAgentSession` / `Object` | 返回完整会话（含消息列表、事件、审批表、结构化结果） |
+| `HitlStructureResult`         | 返回结构化输出结果                  |
+| 其他 POJO 类型                    | 启用结构化输出，自动反序列化为目标类型        |
 
 ### 10. 工具标签体系（tags 包）
 
@@ -458,7 +464,7 @@ OpenAI、DashScope、Ollama、vLLM 等所有兼容 OpenAI 协议的服务。
 
 ## 源文件清单
 
-### i2f-ai-std（61 个文件）
+### i2f-ai-std
 
 ```
 i2f.ai.std/
@@ -467,9 +473,20 @@ i2f.ai.std/
 ├── RoleChatAi.java                          -- 角色聊天接口
 ├── RoleChatAiProvider.java                  -- 角色聊天提供者
 ├── agent/
-│   ├── AiAgent.java (470行)                 -- Agent 核心（Re-Act 循环）
-│   ├── AiAgentContext.java (229行)          -- Agent 上下文配置
-│   └── AiAgentResponse.java                 -- Agent 响应
+│   └── hitl/                                -- HITL 会话式 Agent
+│       ├── HitlAgent.java                   -- Agent 核心（会话式 Re-Act 循环）
+│       ├── HitlAgentContext.java            -- 控制面配置
+│       ├── HitlAgentSession.java            -- 会话数据面
+│       ├── HitlRequest.java / HitlMessage.java / HitlStructureResult.java
+│       ├── HitlPromptInjector.java / HitlAgentBuilder.java
+│       ├── runtime/                         -- HitlRuntimeContext（Default/Context/Delegating）
+│       ├── plugin/                          -- HitlAgentPlugin 插件管线与适配器
+│       ├── event/                           -- 事件与事件类型
+│       ├── internal/                        -- 模型调用/工具执行/历史压缩等内部协作
+│       ├── tool/                            -- 审批策略/拦截器
+│       ├── service/                         -- HitlServices / HitlServiceDynamicProxyHandler 等
+│       ├── store/                           -- 会话持久化
+│       └── docs/                            -- 设计文档
 ├── model/
 │   ├── AiModel.java                         -- 模型接口
 │   ├── AiRequest.java                       -- 请求封装
@@ -531,10 +548,7 @@ i2f.ai.std/
 │   │   ├── AiSystem.java                    -- @AiSystem
 │   │   ├── AiUser.java                      -- @AiUser
 │   │   └── AiParam.java                     -- @AiParam
-│   ├── proxy/
-│   │   ├── AiServiceDynamicProxyHandler.java (499行) -- 动态代理
-│   │   └── AiServices.java                  -- 服务创建
-│   └── test/                                -- 测试用例
+│   └── test/                                -- 示例（代理实现见 agent/hitl/service）
 └── tags/
     ├── AiTags.java                          -- 标准标签枚举
     └── AiTagValues.java                     -- 标签值接口
@@ -608,7 +622,7 @@ user("你好");
 AssistantMessage resp = model.generate(req);
 ```
 
-### Agent + 工具调用
+### HitlAgent + 工具调用
 
 ```java
 // 定义工具类
@@ -619,23 +633,26 @@ public class MyTools {
     }
 }
 
-// 构建 Agent
-AiAgent agent = new AiAgent()
-    .model(model)
-    .jsonSerializer(jsonSerializer);
+// 工具管理器（工具类注册为上下文 Bean）
+ContextAppToolManager toolManager = new ContextAppToolManager();
+toolManager.setContext(context);
+toolManager.setAnnotationResolver(new JsonSchemaAnnotationResolver());
+toolManager.setJsonSerializer(new Json2Serializer());
+context.addBean("myTools", new MyTools());
 
-// 构建上下文
-AiAgentContext ctx = new AiAgentContext()
-    .maxAllToolCallCount(20)
-    .enableParallelToolCall(true);
+// 运行期依赖与 Agent
+DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
+runtime.setModel(model);
+runtime.setToolManager(toolManager);
+HitlAgent agent = new HitlAgent();
+agent.setRuntimeContext(runtime);
 
-// 注册工具
-Map<String, ToolRawDefinition> tools = ToolRawHelper.parseTools(null, new MyTools());
-AiRequest req = new AiRequest().user("北京今天天气如何？").tools(tools);
-
-// 执行
-AiAgentResponse resp = agent.generate(req, ctx);
-String answer = resp.last().text();
+// 执行（可多轮 append；遇审批暂停则 resolveApproval 后继续）
+HitlAgentSession session = agent.complete(
+        new HitlRequest().user("北京今天天气如何？"),
+        new HitlAgentContext()
+);
+String answer = session.last().toAiMessage().text();
 ```
 
 ### 声明式 AI Service
@@ -658,21 +675,26 @@ public interface MyAiService {
 
 ```java
 // 构建 RAG 工作器
-RagWorker ragWorker = new RagWorker(embeddingModel, embeddingStore);
+RagWorker ragWorker = new RagWorker();
+ragWorker.setModel(embeddingModel);
+ragWorker.setStore(new InMemoryRagEmbeddingStore());
+ragWorker.setDocumentsStore(new InMemoryRagDocumentsStore());
 
 // 存储文档
-ragWorker.
-
-store("文档内容...");
+ragWorker.store("文档内容...");
 
 // 相似检索
 List<RagEmbedding> results = ragWorker.similar("查询内容", 5);
 
 // Agent 中使用（被动 RAG + 主动 RAG）
-AiAgent agent = new AiAgent().model(model).ragWorker(ragWorker);
-AiAgentContext ctx = new AiAgentContext()
-        .enableRag(true)        // 被动：自动注入参考资料
-        .enableRagAct(true);    // 主动：注入 RAG 工具由模型决定
+DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
+runtime.setModel(model);
+runtime.setRagWorker(ragWorker);
+HitlAgent agent = new HitlAgent();
+agent.setRuntimeContext(runtime);
+HitlAgentContext ctx = new HitlAgentContext();
+ctx.setEnableRags(true);         // 被动：RAG 提示词与技能注入
+ctx.setEnablePositiveRag(true);  // 主动：注入 RagTools 由模型决定
 ```
 
 ## 交叉引用

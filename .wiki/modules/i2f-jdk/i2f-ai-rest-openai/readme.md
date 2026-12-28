@@ -205,7 +205,7 @@ HttpOpenAiAiModel model = HttpOpenAiAiModel.builder()
         .apiKey("sk-xxxx")
         .model("gpt-4o-mini")
         .build();
-// model 即 i2f.ai.std.model.AiModel，可交给 AiAgent / @AiService 使用
+// model 即 i2f.ai.std.model.AiModel，可交给 HitlAgent（经 HitlRuntimeContext）/ @AiService 使用
 ```
 
 **2. 流式对话**
@@ -282,7 +282,8 @@ McpToolProvider remote = HttpSimpleMcpClientToolProvider.builder()
 
 - **OpenAI 协议兼容**：对话、Embedding、Rerank、Models 四类端点，`baseUrl` 可切换到 OpenAI/Ollama/One-API/SiliconFlow 等任意兼容服务。
 - **零第三方 SDK**：完全基于 `i2f-network`（`HttpURLConnection`/REST）+ `i2f-serialize`（`Json2Serializer`），无官方 SDK 依赖。
-- **实现 `i2f-ai-std` 契约**：`AiModel`/`RagEmbeddingModel`/`RagRerankModel`/`McpToolProvider`，可无缝注入 `AiAgent` 与 `@AiService`。
+- **实现 `i2f-ai-std` 契约**：`AiModel`/`RagEmbeddingModel`/`RagRerankModel`/`McpToolProvider`，可无缝注入
+  `HitlRuntimeContext`（供 `HitlAgent` 使用）与 `@AiService`。
 - **消息双向多态映射**：统一处理 4 类角色、`tool_calls`、深度思考 `reasoning_content`、原始报文回填；原生 DTO
   层另有 `OpenAiRichUserMessage` 多模态图文内容（`image_url`），须经 `completion` 直发、不参与自动转换。
 - **协议坑规避**：反射剥离空字段满足 OpenAI 严格校验；SSE 分片按 index 增量合并含 usage 累加。
@@ -319,5 +320,5 @@ McpToolProvider remote = HttpSimpleMcpClientToolProvider.builder()
     ，错误信息不指向根因）。旧版内聚的 `IContext`+`ToolRawHelper` 路径已移除，升级时需同步迁移注入方式。
 14. **多模态 DTO 与自动转换脱节**：`OpenAiRichUserMessage`/`OpenAiUserContent*`/`OpenAiImageUrl` 已具备 `image_url`
     图文结构，但 `OpenAiMessageHelper` 的 `toOpenAiUserMessage` 只映射文本、`fromOpenAi*` 亦不回读多模态内容；经 `
-    AiAgent`/`@AiService` 走标准 `AiRequest` 时无法传图，只有直接构造原生 `OpenAiCompletionReqDto`
+    HitlAgent`/`@AiService` 走标准 `AiRequest` 时无法传图，只有直接构造原生 `OpenAiCompletionReqDto`
     调 `completion` 才生效——易被误认为「全链路支持多模态」，且 `i2f-ai-std` 侧缺少可映射的多模态消息字段。

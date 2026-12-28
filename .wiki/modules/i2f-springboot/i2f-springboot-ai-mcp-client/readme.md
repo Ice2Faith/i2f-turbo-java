@@ -235,7 +235,9 @@ i2f.springboot.ai.mcp.client.official
 3. **多实例批量接入**：以配置列表方式声明多个远程 MCP 服务（不同地址、认证、命名），每个实例独立注册 Bean、独立缓存与独立会话。
 4. **零侵入自动装配**：四种模式默认开启、无 `instances` 时零副作用；solon 模式通过 `@ConditionalOnClass` 在缺少依赖时自动跳过；stdio
    两套不参与自动装配，不引入即无任何影响，应用只需引入依赖并写配置。
-5. **与 AI 工具网关开箱配合**：注册的 Bean 可被 `i2f-springboot-ops-starter` 的 `ContextMcpToolGatewayManager` 自动聚合，经 `McpProviderTools` 以「动态发现 → 列举 → 搜索 → 加载」流程暴露给 AI 模型。
+5. **与 AI 工具网关开箱配合**：注册的 Bean 可被 `i2f-springboot-ai-starter` 的 `AiToolsAutoConfiguration`（
+   `ContextMcpToolGatewayManager`）自动聚合，经 `DynamicToolLoaderTools` 以「动态发现 → 列举 → 搜索 → 加载」流程暴露给 AI
+   模型。
 
 ## 模块功能
 
@@ -357,7 +359,9 @@ i2f:
 
 ### 3. 在 AI 工具链中使用
 
-实例 Bean 无需手工注入，`i2f-springboot-ops-starter` 的 `SpringContextToolAutoConfiguration` 会注册 `ContextMcpToolGatewayManager`（从容器检索全部 `McpToolProvider`）与 `McpProviderTools`（四个管理工具），远程工具以 `{实例名}.{工具名}` 前缀形式存在，AI 侧典型流程：
+实例 Bean 无需手工注入，`i2f-springboot-ai-starter` 的 `AiToolsAutoConfiguration` 会注册 `ContextMcpToolGatewayManager`
+（从容器检索全部 `McpToolProvider`）与 `DynamicToolLoaderTools`（四个管理工具），远程工具以 `{实例名}.{工具名}` 前缀形式存在，AI
+侧典型流程：
 
 1. `tools_provider_list`：列出所有工具供应商（每个实例是其中之一）
 2. `list_tools_from_providers` / `search_tools`：按供应商列举或按正则搜索工具（如 `demo.get_weather`）
@@ -575,7 +579,8 @@ i2f.springboot.ai.mcp.client.official.v2026.stream.StreamMcpClientV2026AutoConfi
   服务端 `official.v2024.stream`（`POST /v2024/mcp`）；v2026 stream ↔ 服务端 `official.v2026.stream`（`POST /v2026/mcp`）。服务端
   Spring MVC 模式的 `/mcp/tool/call` 方法不一致缺陷会影响 simple 配套调用；stdio 两套不依赖本服务端，对端是任意本地可执行
   MCP Server（如 `npx` 拉起的官方示例 Server）。
-- **`i2f-springboot-ops-starter`**：消费方。`SpringContextToolAutoConfiguration` 注册 `ContextMcpToolGatewayManager`（聚合容器内全部 `McpToolProvider`）与 `McpProviderTools`（AI 侧动态工具发现四件套），本模块注册的实例 Bean 由此接入 AI 工具链。
+- **`i2f-springboot-ai-starter`**：消费方。`AiToolsAutoConfiguration` 注册 `ContextMcpToolGatewayManager`（聚合容器内全部
+  `McpToolProvider`）与 `DynamicToolLoaderTools`（AI 侧动态工具发现四件套），本模块注册的实例 Bean 由此接入 AI 工具链。
 - **`i2f-tools-ops`**：仓库内唯一显式依赖本模块的宿主应用（`i2f.springboot.ai.tools.dynamic-tool-loader.enable: true`
   ），通过配置文件接入远程
   MCP 服务。

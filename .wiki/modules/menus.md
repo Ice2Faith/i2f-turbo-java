@@ -466,7 +466,8 @@
 
 ### i2f-environment-std
 
-> 环境配置标准契约层：`IEnvironment` 只读契约（getProperty + 4 组类型安全 default getter）与 `IWritableEnvironment` 写入契约（setProperty + 4 setter）。
+> 环境配置标准契约层：`IEnvironment` 只读契约（getProperty + getPropertyNames 枚举 + 4 组类型安全 default getter）与
+`IWritableEnvironment` 写入契约（setProperty + 4 setter）。
 
 - 详细文档：[i2f-environment-std](./i2f-jdk/i2f-environment-std/readme.md)
 
@@ -478,7 +479,10 @@
 
 ### i2f-environment-impl
 
-> 环境配置契约的默认实现层：`SystemAdditionalEnvironment` 采集 15 项 JVM 运行时/编译/OS 信息快照并支持写覆盖，`ListableDelegateEnvironment` 提供多环境委托链（首个非空胜出）。
+> 环境配置契约的默认实现层：`SystemAdditionalEnvironment` 单例整合实例 map / 系统属性 / 环境变量 / 15 项运行时快照 / SPI
+> 与 JSON 环境并支持写覆盖，`ListableDelegateEnvironment` 多环境委托链（首个非空胜出），`ObjectEnvironment` 点路径对象环境（含宽松
+> JSON 装载），`IEnvironmentProvider` SPI 扩展点，`Binder` 提供多风格键名回退 + 点分/对象/POJO 类型化绑定。瑕疵：getEnvJsonFile
+> 无扩展名越界崩溃、快照冻结、空 catch。
 
 - 详细文档：[i2f-environment-impl](./i2f-jdk/i2f-environment-impl/readme.md)
 
@@ -565,6 +569,16 @@
 > 图像处理标准接口与工具集：`ImageUtil` 图片 I/O + `FontUtil` 字体加载注册 + 三层过滤器接口体系（IImageFilter/PixelFilter/RgbaFilter）及双向桥接适配器。
 
 - 详细文档：[i2f-image-std](./i2f-jdk/i2f-image-std/readme.md)
+
+### i2f-injector
+
+> 框架无关的通用依赖注入器：`Injector` 支持构造器（最大参数 public 构造器）/ setter / 字段三类对象注入与参数列表注入（
+`injectParameters`/`prepareParameterArgs`），统一从 `IContext`（Bean）与 `IEnvironment`（经 `Binder` 绑定）取值，提供
+`@CtxInject`/`@CtxQualifier`/`@EnvValue` 与 `@PostConstruct`/`@PreDestroy` 生命周期回调，被
+`i2f-spring-core.SpringInjector` 继承适配 `@Autowired`/`@Value`/`InitializingBean`。瑕疵：注解包 `annotaions` 拼写错误、
+`@Resource(name)` 被忽略、未注解字段隐式回填、绑定异常空 catch。
+
+- 详细文档：[i2f-injector](./i2f-jdk/i2f-injector/readme.md)
 
 ### i2f-invokable
 
@@ -954,7 +968,10 @@
 
 ### i2f-spring-core
 
-> Spring 基础能力到 i2f 契约的桥接基座（22 主源）：SpringContext/SpringEnvironment/CglibProxyProvider/AntPathMatcher 落地四大契约，附 SpringUtil、事务、SpEL、扫描等工具，被 10+ starter 消费，核心装配 SpringCoreAutoConfiguration。瑕疵：Event source 自赋值恒 null、双发布、事务超时二次提交冲突。
+> Spring 基础能力到 i2f 契约的桥接基座（25 主源）：SpringContext/SpringEnvironment/CglibProxyProvider/AntPathMatcher
+> 落地四大契约，SpringInjector 将 Spring 注解与 Bean 生命周期适配到 `Injector`，附 SpringUtil、AOP
+> 工具（ProxyUtils/SpringAopUtils）、事务、SpEL、扫描等工具，被 10+ starter 消费，核心装配 SpringCoreAutoConfiguration。瑕疵：Event
+> source 自赋值恒 null、双发布、事务超时二次提交冲突。
 
 - 详细文档：[i2f-spring-core](./i2f-spring/i2f-spring-core/readme.md)
 
@@ -1542,9 +1559,11 @@
 
 ### i2f-springboot-ai-starter
 
-> AI 能力总装 Starter：三选一注册 `AiModel`、`IJsonSerializer`、`AiAgent`；容器 `@Tools` Bean 收成 `app_context` 工具供应商与
-> MCP 网关，`./tools/*.groovy` 15s 热插拔、`./skills` 30s 热加载、sqlite-vec 向量库装 RAG；`@AiService` 接口扫描代理为声明式
-> AI 服务。
+> AI 能力总装 Starter：三选一注册 `AiModel`、`HitlRuntimeContext`（`ContextHitlRuntimeContext`，自动收集 `HitlAgentPlugin`
+> Bean）、
+> `HitlAgent`；容器 `@Tools` Bean 收成 `app_context` 工具供应商与 MCP 网关，`DynamicToolLoaderTools` 做 4 个工具发现/加载、
+> `RecycleTools` 做 `ref://` 上下文回收，`./tools/*.groovy` 15s 热插拔、`./skills` 30s 热加载、sqlite-vec 向量库装 RAG；
+> `@AiService` 接口扫描代理为声明式 AI 服务（`HitlServiceDynamicProxyHandler` 驱动 `HitlAgent` 会话）。
 
 - 详细文档：[i2f-springboot-ai-starter](./i2f-springboot/i2f-springboot-ai-starter/readme.md)
 
@@ -1661,7 +1680,8 @@
 
 ### i2f-springboot-security-starter
 
-> Spring Security 无状态 token 认证自动装配 Starter：继承 WebSecurityConfigurerAdapter 以布尔开关驱动 STATELESS 安全链，过滤器分流 JSON/表单登录，TokenHolder 以 UUID token 缓存 UserDetails 支持单点互踢，失败经 forward 统一 ApiResp 输出。瑕疵含【高危】spring.factories 注册不存在的类致启动 ClassNotFound、默认弱口令。
+> Spring Security 无状态 token 认证自动装配 Starter：继承 WebSecurityConfigurerAdapter 以布尔开关驱动 STATELESS 安全链，过滤器分流
+> JSON/表单登录，TokenHolder 以 UUID token 缓存 UserDetails 支持单点互踢，失败经 forward 统一 ApiResp 输出。瑕疵含【高危】默认弱口令。
 
 - 详细文档：[i2f-springboot-security-starter](./i2f-springboot/i2f-springboot-security-starter/readme.md)
 

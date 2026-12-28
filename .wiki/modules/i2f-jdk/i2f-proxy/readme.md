@@ -60,7 +60,8 @@ flowchart TB
 ```
 
 - 两适配器的 `invoke` 均为 `final public`（封闭不可覆写），且每次调用现场构造 `new JdkMethod(method)`（无缓存）。
-- 该 target 语义差异是下游 handler 的直接依赖面：AiServices/RestClientProvider/ProxySqlExecuteGenerator 等 interfaces 形态消费方均采用「纯函数式 handler 自行实现逻辑」（不回转发 target），而 AspectjUtil 采用 normal 形态（见消费方一览）。
+- 该 target 语义差异是下游 handler 的直接依赖面：HitlServices/RestClientProvider/ProxySqlExecuteGenerator 等 interfaces
+  形态消费方均采用「纯函数式 handler 自行实现逻辑」（不回转发 target），而 AspectjUtil 采用 normal 形态（见消费方一览）。
 
 ### 3. 五阶段在双形态下的行为分叉（组合陷阱）
 
@@ -129,7 +130,7 @@ proxy.add(1, 2);   // 3
 ### 2. 接口代理（interfaces，handler 自定义逻辑）
 
 ```java
-// 声明式接口工具模式（AiServices / RestClientProvider 同款）：
+// 声明式接口工具模式（HitlServices / RestClientProvider 同款）：
 // target=proxy 自身，handler 不转发，完全自行实现响应逻辑
 MyApi api = JdkProxyUtil.proxy(MyApi.class, handler);
 
@@ -180,14 +181,14 @@ Calc proxy = JdkProxyUtil.proxy(src, (InvocationHandler) (p, m, a) -> m.invoke(n
 
 ## 下游消费方一览
 
-| 消费方 | 形态 | 说明 |
-| --- | --- | --- |
-| i2f-ai-std | POM 直接依赖 | `AiServices.create(type, handler)` → `JdkProxyUtil.proxy(type, handler)`（interfaces）+ `AiServiceDynamicProxyHandler implements IProxyInvocationHandler`（@AiService 声明式接口动态代理） |
-| i2f-http-proxy | POM 直接依赖 | `RestClientProvider.getClient(interfaces, handler)` → `proxy(interfaces, handler)`（interfaces）+ `RestClientProxyHandler`（REST 声明式客户端） |
-| i2f-jdbc-proxy | POM 直接依赖 | `ProxySqlExecuteGenerator.proxy(clazz, sqlHandler)` → `proxy(clazz, handler)`（interfaces）+ `ProxyRenderSqlHandler`（DAO 接口 → 动态 SQL 执行） |
-| i2f-extension-aspectj | POM 直接依赖 | `AspectjUtil.proxy(pjp, handler)`——normal 形态（pjp 声明类型为 ProceedingJoinPoint 接口），lambda 内对 `proceed` 特判走 aop，其余 `invokable.invoke(ivkObj, args)` 转发（normal target=原 pjp） |
-| i2f-springboot-xproc4j-starter | 经传递依赖 | `SpringJdbcProcedureProxyMapperFactoryBean` → `proxy(mapperClass, handler)`（interfaces）；传递链：i2f-extension-xproc4j → i2f-jdbc-procedure → i2f-jdbc-proxy-xml → i2f-jdbc-proxy |
-| i2f-jdk-all / 根 POM | 聚合 | i2f-jdk-all L469 聚合、根 POM L686 版本注册 |
+| 消费方                            | 形态       | 说明                                                                                                                                                                                                 |
+|--------------------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| i2f-ai-std                     | POM 直接依赖 | `HitlServices.create(type, handler)` → `JdkProxyUtil.proxy(type, handler)`（interfaces）+ `HitlServiceDynamicProxyHandler implements IProxyInvocationHandler`（基于 `HitlAgent` 的 @AiService 声明式接口动态代理） |
+| i2f-http-proxy                 | POM 直接依赖 | `RestClientProvider.getClient(interfaces, handler)` → `proxy(interfaces, handler)`（interfaces）+ `RestClientProxyHandler`（REST 声明式客户端）                                                              |
+| i2f-jdbc-proxy                 | POM 直接依赖 | `ProxySqlExecuteGenerator.proxy(clazz, sqlHandler)` → `proxy(clazz, handler)`（interfaces）+ `ProxyRenderSqlHandler`（DAO 接口 → 动态 SQL 执行）                                                             |
+| i2f-extension-aspectj          | POM 直接依赖 | `AspectjUtil.proxy(pjp, handler)`——normal 形态（pjp 声明类型为 ProceedingJoinPoint 接口），lambda 内对 `proceed` 特判走 aop，其余 `invokable.invoke(ivkObj, args)` 转发（normal target=原 pjp）                             |
+| i2f-springboot-xproc4j-starter | 经传递依赖    | `SpringJdbcProcedureProxyMapperFactoryBean` → `proxy(mapperClass, handler)`（interfaces）；传递链：i2f-extension-xproc4j → i2f-jdbc-procedure → i2f-jdbc-proxy-xml → i2f-jdbc-proxy                       |
+| i2f-jdk-all / 根 POM            | 聚合       | i2f-jdk-all L469 聚合、根 POM L686 版本注册                                                                                                                                                                |
 
 - 消费哲学：**全部消费方都走「三参函数式 IProxyInvocationHandler」通道**（interfaces 形态为主、AspectjUtil 为 normal）；五阶段能力无外部消费（仅框架内桥接）；`JdkProxyProvider`/`JdkDynamicProxyProvider`/`BasicDynamicProxyHandler` 全仓暂无消费方（面向 IProxyProvider 编程的备用实现与示范骨架）。
 

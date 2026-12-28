@@ -1,6 +1,18 @@
 # i2f-serialize-std
 
-> **序列化标准契约层**（`std` 契约与实现分离，延续 `i2f-codec-std`/`i2f-crypto-std`/`i2f-compress-std` 的「接口稳定、实现可换」范式）。全模块仅 **15 个类型、约 384 行**（9 接口 + 4 异常 + 2 适配器）：以根接口 `ISerializer<E,D>` 用 `serialize/deserialize` 双动词抽象「对象 ↔ 编码结果」的双向转换，并通过 `default encode/decode` 与上游 `i2f-codec-std` 的 `ICodec<E,D>` 无缝统一（序列化即编解码）；`ITypeSerializer` 叠加类型化反序列化三级重载（`deserialize(enc)` / `deserialize(enc, Class)` / `deserialize(enc, Object type)`）与 `deserializeAsMap`；沿**数据通道**固定泛型派生 4 个子接口——`IBytesObjectSerializer`/`IBytesStringSerializer`（byte[] 通道）与 `IStringObjectSerializer`/`IStringTypeSerializer`（String 通道），byte[] 通道再叠加 `serializeAsBase64/deserializeByBase64`；领域契约 `IJsonSerializer`（+`map2Bean/bean2Map`）与 `IXmlSerializer`（标记组合）；两通道间以 `asStringSerializer()/asBytesSerializer()` + 两个镜像适配器（默认 UTF-8）互相桥接；`SerializeException`（继承编解码 `CodecException`）与 Json/Xml/FormatText 三子异常构成异常族。它不与任何序列化框架绑定，被 **26 个外部模块 77 个源文件**消费（`IJsonSerializer` 53 处 import，为全仓最大契约面之一）：AI 栈（`AiAgent` 字段注入 + MCP 工具参数 `deserializeAsMap`）、HTTP 网络栈（`HttpProcessorProvider` 的 processor 参数 + `HttpResponse.getContentAsObject`）、SWL 加密传输族、i2f-hash 字节契约与 jackson/fastjson/fastjson2/gson 适配器实现；配套官方实现下沉于 `i2f-serialize-impl`（JdkBytes/Json2/Xml2/FormatText/Charset）。
+> **序列化标准契约层**（`std` 契约与实现分离，延续 `i2f-codec-std`/`i2f-crypto-std`/`i2f-compress-std`
+> 的「接口稳定、实现可换」范式）。全模块仅 **15 个类型、约 384 行**（9 接口 + 4 异常 + 2 适配器）：以根接口 `ISerializer<E,D>` 用
+`serialize/deserialize` 双动词抽象「对象 ↔ 编码结果」的双向转换，并通过 `default encode/decode` 与上游 `i2f-codec-std` 的
+`ICodec<E,D>` 无缝统一（序列化即编解码）；`ITypeSerializer` 叠加类型化反序列化三级重载（`deserialize(enc)` /
+`deserialize(enc, Class)` / `deserialize(enc, Object type)`）与 `deserializeAsMap`；沿**数据通道**固定泛型派生 4 个子接口——
+`IBytesObjectSerializer`/`IBytesStringSerializer`（byte[] 通道）与 `IStringObjectSerializer`/`IStringTypeSerializer`
+> （String 通道），byte[] 通道再叠加 `serializeAsBase64/deserializeByBase64`；领域契约 `IJsonSerializer`（+`map2Bean/bean2Map`
+> ）与 `IXmlSerializer`（标记组合）；两通道间以 `asStringSerializer()/asBytesSerializer()` + 两个镜像适配器（默认 UTF-8）互相桥接；
+`SerializeException`（继承编解码 `CodecException`）与 Json/Xml/FormatText 三子异常构成异常族。它不与任何序列化框架绑定，被 *
+*26 个外部模块 77 个源文件**消费（`IJsonSerializer` 53 处 import，为全仓最大契约面之一）：AI 栈（`HitlAgent` 经
+`HitlRuntimeContext` 注入 + MCP 工具参数 `deserializeAsMap`）、HTTP 网络栈（`HttpProcessorProvider` 的 processor 参数 +
+`HttpResponse.getContentAsObject`）、SWL 加密传输族、i2f-hash 字节契约与 jackson/fastjson/fastjson2/gson 适配器实现；配套官方实现下沉于
+`i2f-serialize-impl`（JdkBytes/Json2/Xml2/FormatText/Charset）。
 
 ## 模块路径
 
@@ -181,9 +193,9 @@ HttpProcessorProvider provider = new HttpUrlConnectProcessor();
 Map<String, Object> resp = provider.getForObject(
         "http://host/api", params, "UTF-8", Map.class, new Json2Serializer());
 
-// AI 栈：字段级注入 + 运行时替换
-AiAgent agent = new AiAgent();
-agent.jsonSerializer(new JacksonJsonSerializer(new ObjectMapper()));
+// AI 栈：HitlRuntimeContext 注入 + 运行时替换
+DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
+runtime.setJsonSerializer(new JacksonJsonSerializer(new ObjectMapper()));
 ```
 
 ### 2. JSON 契约（IJsonSerializer）核心四件事
@@ -265,29 +277,30 @@ public class MyBytesSerializer implements IBytesObjectSerializer {
 
 按场景分布：
 
-| 消费场景 | 模块（文件数） | 典型用法 |
-|----------|----------------|----------|
-| AI 栈 | i2f-ai-std(7)、i2f-ai-rest-openai(3)、springboot-ai-starter(1)、springboot-ai-mcp-client(1)、springboot-ai-mcp-server(2)、springboot-ops-starter(2)、ai-rag-sqlite(2)、ai-dashscope(1)、ai-langchain4j8(1) | `AiAgent.jsonSerializer(IJsonSerializer)` 注入 + MCP 工具参数 `deserializeAsMap` 9 处 |
-| HTTP 网络栈 | i2f-network(8)、i2f-http-proxy(2)、httpclient(3)、okhttp(3)、netty(6) | `HttpProcessorProvider` processor 参数、`HttpResponse.getContentAsObject(...)`、`RestClientProvider.getClient(interfaces, processor)` |
-| SWL 安全传输族 | jdk-ext-swl(1)、jdk-ext-web(1)、spring-swl(2)、springboot-swl-starter(3)、springcloud-gateway-swl-starter(3) | 握手/加解密报文的 JSON 编解码（`SwlWebFilter`/`SwlSpringController` 构造注入） |
-| 字节契约/存储 | i2f-hash(13)、extension-zookeeper(1) | 对象先序列化再哈希；Zookeeper 数据持久化 |
-| JSON 库适配族 | jackson(3)、fastjson(1)、fastjson2(1)、gson(1) | `implements IJsonSerializer` / `implements IStringObjectSerializer` 适配器 |
-| 官方实现 | i2f-serialize-impl(5) | JdkBytes/Json2/Xml2/FormatText 实现 std 契约 |
+| 消费场景      | 模块（文件数）                                                                                                                                                                                            | 典型用法                                                                                                                              |
+|-----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|
+| AI 栈      | i2f-ai-std(7)、i2f-ai-rest-openai(3)、springboot-ai-starter(1)、springboot-ai-mcp-client(1)、springboot-ai-mcp-server(2)、springboot-ops-starter(2)、ai-rag-sqlite(2)、ai-dashscope(1)、ai-langchain4j8(1) | `HitlRuntimeContext.jsonSerializer()` 注入 + 模型/工具参数 `deserializeAsMap`（如 `HitlServiceToolManager`/`HitlHistoryCompactor`）          |
+| HTTP 网络栈  | i2f-network(8)、i2f-http-proxy(2)、httpclient(3)、okhttp(3)、netty(6)                                                                                                                                  | `HttpProcessorProvider` processor 参数、`HttpResponse.getContentAsObject(...)`、`RestClientProvider.getClient(interfaces, processor)` |
+| SWL 安全传输族 | jdk-ext-swl(1)、jdk-ext-web(1)、spring-swl(2)、springboot-swl-starter(3)、springcloud-gateway-swl-starter(3)                                                                                           | 握手/加解密报文的 JSON 编解码（`SwlWebFilter`/`SwlSpringController` 构造注入）                                                                     |
+| 字节契约/存储   | i2f-hash(13)、extension-zookeeper(1)                                                                                                                                                                | 对象先序列化再哈希；Zookeeper 数据持久化                                                                                                         |
+| JSON 库适配族 | jackson(3)、fastjson(1)、fastjson2(1)、gson(1)                                                                                                                                                        | `implements IJsonSerializer` / `implements IStringObjectSerializer` 适配器                                                           |
+| 官方实现      | i2f-serialize-impl(5)                                                                                                                                                                              | JdkBytes/Json2/Xml2/FormatText 实现 std 契约                                                                                          |
 
 源码证据行：
 
-| 证据 | 位置 |
-|------|------|
-| `public <T> T getContentAsObject(IStringObjectSerializer processor, Class<T> clazz)` | `i2f-network/.../HttpResponse.java:77` |
-| `public <T> T getClient(Class<T> interfaces, IStringObjectSerializer processor, IEnvironment environment)` | `i2f-http-proxy/.../RestClientProvider.java:15` |
-| `<T> T postFormForObject(HttpRequest request, String charset, Class<T> clazz, IJsonSerializer processor)` | `i2f-network/.../HttpProcessorProvider.java:17` |
-| `protected IBytesObjectSerializer serializer;`（`hash()` 中 `serializer.serialize(obj)`） | `i2f-hash/.../IByteArrayHashProvider.java:13,24` |
-| `private IBytesObjectSerializer serializer;` | `i2f-extension-zookeeper/.../ZookeeperManager.java:29` |
-| `protected volatile IJsonSerializer jsonSerializer;` / `public AiAgent jsonSerializer(IJsonSerializer jsonSerializer)` | `i2f-ai-std/.../AiAgent.java:46,60` |
-| `public abstract class AbsJacksonSerializer implements IStringObjectSerializer` | `i2f-extension-jackson/.../AbsJacksonSerializer.java:13` |
-| `Map<String, Object> argumentsMap = jsonSerializer.deserializeAsMap(arguments);` | `i2f-ai-std/.../AiAgent.java:286` |
+| 证据                                                                                                                           | 位置                                                                |
+|------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------|
+| `public <T> T getContentAsObject(IStringObjectSerializer processor, Class<T> clazz)`                                         | `i2f-network/.../HttpResponse.java:77`                            |
+| `public <T> T getClient(Class<T> interfaces, IStringObjectSerializer processor, IEnvironment environment)`                   | `i2f-http-proxy/.../RestClientProvider.java:15`                   |
+| `<T> T postFormForObject(HttpRequest request, String charset, Class<T> clazz, IJsonSerializer processor)`                    | `i2f-network/.../HttpProcessorProvider.java:17`                   |
+| `protected IBytesObjectSerializer serializer;`（`hash()` 中 `serializer.serialize(obj)`）                                       | `i2f-hash/.../IByteArrayHashProvider.java:13,24`                  |
+| `private IBytesObjectSerializer serializer;`                                                                                 | `i2f-extension-zookeeper/.../ZookeeperManager.java:29`            |
+| `protected IJsonSerializer jsonSerializer = new Json2Serializer();` / `public IJsonSerializer jsonSerializer()`              | `i2f-ai-std/.../DefaultHitlRuntimeContext.java:53,90`             |
+| `public abstract class AbsJacksonSerializer implements IStringObjectSerializer`                                              | `i2f-extension-jackson/.../AbsJacksonSerializer.java:13`          |
+| `Map<String, Object> parsed = jsonSerializer.deserializeAsMap(arguments);`                                                   | `i2f-ai-std/.../HitlServiceToolManager.java:319`                  |
+| `Map<String, Object> argsMap = runtime.jsonSerializer().deserializeAsMap(arguments);`                                        | `i2f-ai-std/.../HitlHistoryCompactor.java:355`                    |
 | `protected IJsonSerializer jsonSerializer = new Json2Serializer();`（+ `IXmlSerializer xmlSerializer = new Xml2Serializer()`） | `i2f-extension-httpclient/.../HttpClientHttpProcessor.java:40-41` |
-| `jsonSerializer.deserialize(reqJson, SwlData.class)` / `jsonSerializer.serialize(respHandleShake)` | `i2f-springboot-swl-starter/.../SwlSpringController.java:47,70` |
+| `jsonSerializer.deserialize(reqJson, SwlData.class)` / `jsonSerializer.serialize(respHandleShake)`                           | `i2f-springboot-swl-starter/.../SwlSpringController.java:47,70`   |
 
 消费分层全景：
 

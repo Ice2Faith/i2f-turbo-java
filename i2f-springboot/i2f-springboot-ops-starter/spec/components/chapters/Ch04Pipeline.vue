@@ -37,7 +37,7 @@
       </Step>
       <Step title="工具集动态裁剪">
         <p>依据 <code>enableMemories / enableTruth / enableSkills / enableRags / enableLruTools</code>
-          五开关，按绑定类（<code>MemoryTools / TruthStoreTools / SkillsTools / RagTools / McpProviderTools</code>）过滤工具列表——功能开关即工具可见性。
+          五开关，按绑定类（<code>MemoryTools / TruthStoreTools / SkillsTools / RagTools / DynamicToolLoaderTools</code>）过滤工具列表——功能开关即工具可见性。
         </p>
       </Step>
       <Step title="工具契约执行 <code>HITL 审批</code>">
