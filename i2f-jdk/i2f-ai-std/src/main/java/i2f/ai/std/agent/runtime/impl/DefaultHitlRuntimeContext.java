@@ -2,6 +2,7 @@ package i2f.ai.std.agent.runtime.impl;
 
 import i2f.ai.std.agent.HitlAgent;
 import i2f.ai.std.agent.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.rag.RagEmbeddingCache;
@@ -62,9 +63,9 @@ public class DefaultHitlRuntimeContext implements HitlRuntimeContext, BaseMutato
     protected RagEmbeddingCache embeddingCache;
 
     /**
-     * 插件注册表（默认为空，可由 Agent / Session 编程式追加）
+     * 插件注册表（默认为空，可由容器 / Agent / Session 编程式提供）
      */
-    protected HitlPluginRegistry plugins = HitlPluginRegistry.EMPTY;
+    protected IHitlPluginRegistry plugins = HitlPluginRegistry.EMPTY;
 
     @Override
     public AiModel model() {
@@ -109,7 +110,7 @@ public class DefaultHitlRuntimeContext implements HitlRuntimeContext, BaseMutato
     }
 
     @Override
-    public HitlPluginRegistry plugins() {
+    public IHitlPluginRegistry plugins() {
         return this.plugins == null ? HitlPluginRegistry.EMPTY : this.plugins;
     }
 }

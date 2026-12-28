@@ -56,7 +56,7 @@
 ```
 HitlAgent（无状态引擎 / 对外门面）
   ├─ runtimeContext：运行期依赖上下文（默认 DefaultHitlRuntimeContext，Session 级可覆盖）
-  ├─ plugins：Agent 级插件注册表（HitlPluginRegistry，默认 EMPTY）
+  ├─ plugins：Agent 级插件注册表（IHitlPluginRegistry，默认 EMPTY）
   ├─ 对外 API：createSession / append / appendMessage / resume / resolveApproval / complete / resolveRuntime
   │           + 插件入口与管线方法（plugins / addPlugin / buildPipeline / resolvePipeline / createTurnContext /
   │             injectContext / invokeToolCallAround / toAiMessage / fromAiMessage / copyMessage / fireMessageStage /
@@ -66,7 +66,7 @@ HitlAgent（无状态引擎 / 对外门面）
 
 HitlRuntimeContext（运行期依赖上下文）
   ├─ DefaultHitlRuntimeContext：字段式默认实现
-  ├─ ContextHitlRuntimeContext：基于 IContext 按类型解析（含 HitlAgentPlugin Bean 收集）
+  ├─ ContextHitlRuntimeContext：基于 IContext 按类型解析（含 HitlAgentPlugin Bean 收集，plugins() 返回 ContextHitlPluginRegistry 动态注册表）
   └─ DelegatingHitlRuntimeContext：委托包装器（非空覆盖，否则委托父上下文，含 withPlugins）
 
 HitlAgentContext（控制面，会话创建时注入）
@@ -82,7 +82,7 @@ HitlAgentSession（单会话数据面）
   └─ 事件消费者：List<Consumer<HitlAgentEvent>>（transient，运行时接线）
 
 plugin/（插件机制，完整包结构见 §2.2 与 plugin.md）
-  ├─ 核心：HitlAgentPlugin / HitlPluginRegistry / HitlPipeline / HitlTurnContext / HitlPluginSupport
+  ├─ 核心：HitlAgentPlugin / IHitlPluginRegistry / HitlPluginRegistry / ContextHitlPluginRegistry / HitlPipeline / HitlTurnContext / HitlPluginSupport
   ├─ 能力：prompt（PromptContributor / PromptSection / PromptSlot）、message（MessageLifecycleHook / MessageCodec）、
   │        compress（HistoryCompressPolicy / CompressDecision / SummaryGenerator）、
   │        model（ModelCallHook / ModelCallAround / ModelCallChain）、
@@ -114,7 +114,9 @@ i2f.ai.std.agent
 │       └─ ContextHitlRuntimeContext      基于 IContext 的按类型解析实现（收集 HitlAgentPlugin Bean）
 ├─ plugin/                              插件机制（接口按功用子包含 impl 实现子包）
 │   ├─ HitlAgentPlugin                  插件标识接口（name / order / enabled / failOpen）
-│   ├─ HitlPluginRegistry               不可变插件注册表（of / merge / pluginsOf / messageCodec 来源）
+│   ├─ IHitlPluginRegistry              插件注册表接口（plugins/pluginsOf/pluginOfName/contains/isEmpty/enabled；静态工厂 of 返回 HitlPluginRegistry 或 ContextHitlPluginRegistry，merge 合并多个接口注册表返回不可变 HitlPluginRegistry）
+│   ├─ HitlPluginRegistry               不可变插件注册表实现（含 EMPTY；messageCodec 来源）
+│   ├─ registry/ContextHitlPluginRegistry 基于 IContext 的动态插件注册表实现（每次 plugins() 查询容器并稳定排序）
 │   ├─ HitlPipeline                     不可变管线快照（各能力列表 + messageCodec 映射 + enabledSummaryGenerator）
 │   ├─ HitlTurnContext                  每轮推理上下文（session/agentContext/runtime/modelReq/turnIndex/extensions/pipeline）
 │   ├─ HitlPluginSupport                异常分级（handleOrThrow / isolateError / isEnabled / toRuntime）
@@ -161,7 +163,8 @@ transient 的 `plugins` / `pluginPipeline` / `pluginPipelineDirty` 维护会话�
 
 ### 3.1 接口 `HitlRuntimeContext`
 
-全部为无参获取方法，承载 Agent 运行所需的依赖（含默认方法 `plugins()`：默认返回 `HitlPluginRegistry.EMPTY`）：
+全部为无参获取方法，承载 Agent 运行所需的依赖（含默认方法 `plugins()`：返回 `IHitlPluginRegistry`
+，默认返回 `HitlPluginRegistry.EMPTY`）：
 
 | 方法                 | 返回类型                | 说明                       |
 |--------------------|---------------------|--------------------------|
@@ -175,11 +178,11 @@ transient 的 `plugins` / `pluginPipeline` / `pluginPipelineDirty` 维护会话�
 
 ### 3.2 实现类
 
-| 实现类                            | 行为与默认值                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-|--------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `DefaultHitlRuntimeContext`    | 字段式实现；`jsonSerializer` 默认 `new Json2Serializer()`；`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`；`embeddingCache` 为 null 时 `embeddingCache()` 回退 `RagEmbeddingCache.sharedEmbeddingCache()`；`plugins` 字段默认 `HitlPluginRegistry.EMPTY`（getter null 安全）                                                                                                                                                                                                                        |
-| `ContextHitlRuntimeContext`    | 字段 `context`（默认 `new ListableNamingContext()`）、`toolPool`（默认 `HitlAgent.SHARED_TOOL_POOL`）与固定回退 `fallbackJsonSerializer = new Json2Serializer()`；model / toolManager / ragWorker / skillsTools / IJsonSerializer / RagEmbeddingCache 通过 `context.getBean(类型)` 获取；jsonSerializer 未注册时返回 `fallbackJsonSerializer`；embeddingCache 未注册时返回 `RagEmbeddingCache.sharedEmbeddingCache()`；`plugins()` 从 `context.getBeans(HitlAgentPlugin.class)` 收集插件（context 为 null 返回 `EMPTY`） |
-| `DelegatingHitlRuntimeContext` | 构造要求非空 parent；7 个可空覆盖字段 + `plugins` 覆盖注册表，非空时返回本类字段值，否则委托 parent；`withPlugins(HitlPluginRegistry)` 直接设置（null 恢复委托父），`withPlugins(HitlAgentPlugin...)` 以 `HitlPluginRegistry.of(plugins)` 覆盖子注册表；`plugins()` 子非 null 时返回 `merge(parent.plugins(), 子)`，否则委托 parent；提供链式 `withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache`                                                               |
+| 实现类                            | 行为与默认值                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+|--------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DefaultHitlRuntimeContext`    | 字段式实现；`jsonSerializer` 默认 `new Json2Serializer()`；`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`；`embeddingCache` 为 null 时 `embeddingCache()` 回退 `RagEmbeddingCache.sharedEmbeddingCache()`；`plugins` 字段类型 `IHitlPluginRegistry`，默认 `HitlPluginRegistry.EMPTY`（getter null 安全）                                                                                                                                                                                                                                |
+| `ContextHitlRuntimeContext`    | 字段 `context`（默认 `new ListableNamingContext()`）、`toolPool`（默认 `HitlAgent.SHARED_TOOL_POOL`）与固定回退 `fallbackJsonSerializer = new Json2Serializer()`；model / toolManager / ragWorker / skillsTools / IJsonSerializer / RagEmbeddingCache 通过 `context.getBean(类型)` 获取；jsonSerializer 未注册时返回 `fallbackJsonSerializer`；embeddingCache 未注册时返回 `RagEmbeddingCache.sharedEmbeddingCache()`；`plugins()` 返回 `new ContextHitlPluginRegistry(context)` 动态注册表（每次查询 `getBeans(HitlAgentPlugin.class)`，context 为 null 时为空） |
+| `DelegatingHitlRuntimeContext` | 构造要求非空 parent；7 个可空覆盖字段 + `plugins` 覆盖注册表，非空时返回本类字段值，否则委托 parent；`withPlugins(IHitlPluginRegistry)` 直接设置（null 恢复委托父），`withPlugins(HitlAgentPlugin...)` 以 `IHitlPluginRegistry.of(plugins)` 覆盖子注册表；`plugins()` 子非 null 时返回 `IHitlPluginRegistry.merge(parent.plugins(), 子)`，否则委托 parent；提供链式 `withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache`                                                                          |
 
 ### 3.3 解析规则与两级覆盖
 
@@ -317,7 +320,7 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 | `eventConsumers`          | `transient List<Consumer<HitlAgentEvent>>` | 事件消费者列表（懒创建 `CopyOnWriteArrayList`；由 `eventConsumers()` 提供懒初始化访问）                                                                                         |
 | `promptInjector`          | `transient HitlPromptInjector`             | 会话级额外系统提示注入器（每轮推理构建请求时回调返回 `List<String>`，由 `PromptInjectorPluginAdapter` 适配为 `PromptContributor`（`DYNAMIC_TURN` 槽位）并发射 `echo_system_inject`，不写入历史、不参与快照） |
 | `pendingMessageActionMap` | `transient Map<HitlMessage, String>`       | 待投递消息对应的 action（`IdentityHashMap`，按消息实例关联，入列时写入、投递时消费；仅运行时，不参与快照）                                                                                         |
-| `plugins`                 | `transient HitlPluginRegistry`             | 会话级插件注册表（默认 `HitlPluginRegistry.EMPTY`；`setPlugins` 置脏，提供 `pluginRegistry()` / `plugins(...)` / `addPlugin(...)`）                                         |
+| `plugins`                 | `transient IHitlPluginRegistry`            | 会话级插件注册表（默认 `HitlPluginRegistry.EMPTY`；`setPlugins` 置脏，提供 `pluginRegistry()` / `plugins(...)` / `addPlugin(...)`）                                         |
 | `pluginPipeline`          | `transient HitlPipeline`                   | 解析后的不可变插件管线快照（各能力列表 + `messageCodec` 映射）；不参与快照，脏或为空时双检重建                                                                                                  |
 | `pluginPipelineDirty`     | `transient volatile boolean`               | 管线脏标记（默认 `true`）；`setPlugins` 置为 `true`，`drive` 开头强制置为 `true`                                                                                             |
 
@@ -413,7 +416,7 @@ public HitlAgentSession completeAutoContinue(HitlRequest request)
 public HitlAgentSession completeAutoContinue(HitlRequest request, HitlAgentContext ctx)
 
 // 插件编程式入口（覆盖式设置 / 合并追加）
-public HitlAgent plugins(HitlPluginRegistry plugins)
+public HitlAgent plugins(IHitlPluginRegistry plugins)
 
 public HitlAgent plugins(HitlAgentPlugin... plugins)
 

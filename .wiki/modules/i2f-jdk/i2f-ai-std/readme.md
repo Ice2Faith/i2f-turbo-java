@@ -128,7 +128,10 @@ flowchart TD
 - **插件管线（`agent.plugin`）**：`HitlAgentPlugin` 汇总提示词贡献（`PromptContributor`/`PromptSlot`）、消息阶段钩子与编解码（
   `MessageLifecycleHook`/`MessageCodec`）、模型调用钩子与环绕（`ModelCallHook`/`ModelCallAround`）、工具贡献/过滤与调用环绕（
   `ToolContributor`/`ToolFilter`/`ToolCallAround`）、审批策略（`ApprovalPolicy`）、历史压缩策略（`HistoryCompressPolicy`）；按
-  `plugin.name()` 合并，同名后者覆盖，同能力按 `order()` 稳定排序。可在内置插件、容器级（`runtime.plugins()`，Spring 中自动收集
+  `plugin.name()` 合并，同名后者覆盖，同能力按 `order()` 稳定排序。插件注册表统一接口 `IHitlPluginRegistry`
+  （静态工厂 `of(...)` 按参数返回不可变 `HitlPluginRegistry` 或容器动态 `ContextHitlPluginRegistry`，`merge(...)`
+  同样作为接口静态方法合并接口参数并产出不可变集合）。可在内置插件、容器级（`runtime.plugins()`，`ContextHitlRuntimeContext`
+  返回 `ContextHitlPluginRegistry`，Spring 中自动收集
   `HitlAgentPlugin` Bean）、Agent 级（`agent.addPlugin`/`plugins`）、Session 级（`session.addPlugin`/`plugins`）四级注册，优先级由低到高。旧
   API（`HitlPromptInjector`、`toolCallInterceptor`、`toolCallApprovalStrategy`）由 `HitlLegacyAdapterPlugins` 适配进管线。
 - **历史压缩与总结暂停**：达到 `maxHistoryCount`（默认 30）后插入 `summary` 消息，由 `DefaultHistoryCompressPolicy`
@@ -247,23 +250,23 @@ flowchart TD
 
 ## 模块功能
 
-| 能力             | 入口                                                                                                 | 说明                                                                       |
-|----------------|----------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
-| 一句话对话契约        | `ChatAi` / `RoleChatAi` + `*Provider`                                                              | 最小函数式接口，供轻量场景                                                            |
-| 模型调用契约         | `AiModel.generate(AiRequest)`                                                                      | 返回 `AssistantMessage`，含 `text/thinking/finishReason/toolCallRequestList` |
-| 请求体构建          | `AiRequest`                                                                                        | `user/system/tool/tools` 流式装配消息与工具                                       |
-| HITL Agent 引擎  | `HitlAgent`（`createSession`/`append`/`resume`/`resolveApproval`/`complete`/`completeAutoContinue`） | 会话式推理-行动循环、并发工具执行、审批暂停/恢复、总结暂停/自动继续、中断、限流、结构化输出                          |
-| 运行时配置与运行期依赖    | `HitlAgentContext` / `HitlRuntimeContext`（`Default`/`Context`/`Delegating`）                        | 开关与阈值、审批策略/工具拦截器、`interrupt`、模型/工具/RAG/技能/插件依赖                           |
-| 插件管线           | `HitlAgentPlugin` + `HitlPluginRegistry` + `HitlLegacyAdapterPlugins`                              | 四级注册（内置/容器/Agent/Session）与合并排序，提示词/审批/压缩/模型/工具/消息阶段扩展                    |
-| 会话持久化          | `HitlAgentSessionStore` + `DefaultHitlAgentSessionStore`                                           | JSON 序列化保存/恢复会话，跨进程继续驱动                                                  |
-| 工具解析与调用        | `ToolRawHelper` + `@Tool`/`@ToolParam`                                                             | 反射转 JSON Schema、参数智能转换、拦截式调用                                             |
-| 声明式服务          | `@AiService` + `HitlServices.create()` / `HitlServiceDynamicProxyHandler`                          | 接口方法→HitlAgent 会话调用，default 方法即工具，结构化返回                                  |
-| 检索增强 RAG       | `RagWorker` + `RagHelper`                                                                          | 向量化、存储、相似检索、rerank、多格式文档加载                                               |
-| 技能系统           | `SkillsHelper` + `SkillsTools` + `SkillScriptRunner`                                               | 文件系统技能扫描、技能文档/资源/脚本三工具、按后缀可插拔脚本执行器                                       |
-| MCP 工具网关（消费侧）  | `McpToolProvider` + `AbstractMcpToolGatewayManager`                                                | 前缀路由聚合多来源外部工具                                                            |
-| MCP 服务端暴露（生产侧） | `McpServerProvider` + `BasicMcpServerProvider` / `McpServerExposer` / `@McpServerExpose`           | 按规则→注解→默认三级策略把本应用工具选择性开放为 MCP 工具                                         |
-| 对话记忆           | `AiChatMemory`（`InMemoryAiChatMemory`）                                                             | 按 `conversationId` 存取消息                                                  |
-| 安全/边界标签        | `AiTags` + `AiTagRule`/`AiTagRuleHelper`                                                           | 只读/可写/敏感/联网/成本等标签，配合过滤链；按工具名 ant 模式批量赋标签（供下游为远程工具打标签）                    |
+| 能力             | 入口                                                                                                                         | 说明                                                                       |
+|----------------|----------------------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------|
+| 一句话对话契约        | `ChatAi` / `RoleChatAi` + `*Provider`                                                                                      | 最小函数式接口，供轻量场景                                                            |
+| 模型调用契约         | `AiModel.generate(AiRequest)`                                                                                              | 返回 `AssistantMessage`，含 `text/thinking/finishReason/toolCallRequestList` |
+| 请求体构建          | `AiRequest`                                                                                                                | `user/system/tool/tools` 流式装配消息与工具                                       |
+| HITL Agent 引擎  | `HitlAgent`（`createSession`/`append`/`resume`/`resolveApproval`/`complete`/`completeAutoContinue`）                         | 会话式推理-行动循环、并发工具执行、审批暂停/恢复、总结暂停/自动继续、中断、限流、结构化输出                          |
+| 运行时配置与运行期依赖    | `HitlAgentContext` / `HitlRuntimeContext`（`Default`/`Context`/`Delegating`）                                                | 开关与阈值、审批策略/工具拦截器、`interrupt`、模型/工具/RAG/技能/插件依赖                           |
+| 插件管线           | `HitlAgentPlugin` + `IHitlPluginRegistry`（`HitlPluginRegistry` / `ContextHitlPluginRegistry`） + `HitlLegacyAdapterPlugins` | 四级注册（内置/容器/Agent/Session）与合并排序，提示词/审批/压缩/模型/工具/消息阶段扩展                    |
+| 会话持久化          | `HitlAgentSessionStore` + `DefaultHitlAgentSessionStore`                                                                   | JSON 序列化保存/恢复会话，跨进程继续驱动                                                  |
+| 工具解析与调用        | `ToolRawHelper` + `@Tool`/`@ToolParam`                                                                                     | 反射转 JSON Schema、参数智能转换、拦截式调用                                             |
+| 声明式服务          | `@AiService` + `HitlServices.create()` / `HitlServiceDynamicProxyHandler`                                                  | 接口方法→HitlAgent 会话调用，default 方法即工具，结构化返回                                  |
+| 检索增强 RAG       | `RagWorker` + `RagHelper`                                                                                                  | 向量化、存储、相似检索、rerank、多格式文档加载                                               |
+| 技能系统           | `SkillsHelper` + `SkillsTools` + `SkillScriptRunner`                                                                       | 文件系统技能扫描、技能文档/资源/脚本三工具、按后缀可插拔脚本执行器                                       |
+| MCP 工具网关（消费侧）  | `McpToolProvider` + `AbstractMcpToolGatewayManager`                                                                        | 前缀路由聚合多来源外部工具                                                            |
+| MCP 服务端暴露（生产侧） | `McpServerProvider` + `BasicMcpServerProvider` / `McpServerExposer` / `@McpServerExpose`                                   | 按规则→注解→默认三级策略把本应用工具选择性开放为 MCP 工具                                         |
+| 对话记忆           | `AiChatMemory`（`InMemoryAiChatMemory`）                                                                                     | 按 `conversationId` 存取消息                                                  |
+| 安全/边界标签        | `AiTags` + `AiTagRule`/`AiTagRuleHelper`                                                                                   | 只读/可写/敏感/联网/成本等标签，配合过滤链；按工具名 ant 模式批量赋标签（供下游为远程工具打标签）                    |
 
 ## 模块主要使用方法
 

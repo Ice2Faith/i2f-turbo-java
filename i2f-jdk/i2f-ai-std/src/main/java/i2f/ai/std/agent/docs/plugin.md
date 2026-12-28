@@ -123,9 +123,19 @@ public interface HitlAgentPlugin {
 
 ### 3.3 排序、启用与合并
 
+-
+插件注册表统一接口 `IHitlPluginRegistry`：`plugins()`、`pluginsOf(Class)`、`pluginOfName`、`contains`、`isEmpty`、`enabled(plugin, session)`
+；静态工厂均上提到接口：`of(Collection)` / `of(HitlAgentPlugin...)` 返回不可变实现 `HitlPluginRegistry`
+（空集合返回 `HitlPluginRegistry.EMPTY`），`of(IContext)` 返回容器动态实现 `ContextHitlPluginRegistry`；
 - `HitlPluginRegistry` 构造时过滤 `null`，按 `order` 升序稳定排序（`Collections.sort` 稳定，`order`
   相同保持注册顺序），`plugins()` 返回不可变列表；
-- `HitlPluginRegistry.merge(registries...)` 按优先级从低到高合并：同名 `name()`（为 null 时以类名兜底）后者覆盖前者，并从原位置移除后追加到尾部；
+- `ContextHitlPluginRegistry` 基于 `IContext` 动态获取插件：每次 `plugins()` 查询 `getBeans(HitlAgentPlugin.class)`
+  ，过滤 `null`
+  后按 `order` 稳定排序（`List.sort` 稳定，同 `order` 保持容器返回顺序），context 为 null
+  时为空（默认构造使用 `ListableNamingContext`）；
+- `IHitlPluginRegistry.merge(IHitlPluginRegistry... registries)` 按优先级从低到高合并：同名 `name()`（为 null
+  时以类名兜底）后者覆盖前者，并从原位置移除后追加到尾部；
+  合并结果始终为不可变 `HitlPluginRegistry`，遇到动态注册表时按调用时的 `plugins()` 结果一次性快照；
   无“追加”配置项（追加需通过 `agent.addPlugin(...)` / `session.addPlugin(...)` 对当前注册表做 `merge`）；
 - 插件集合确定后由 `HitlPipeline`
   解析出各能力列表（`promptContributors` / `messageLifecycleHooks` / `messageCodecs` / `historyCompressPolicies` /
@@ -324,7 +334,8 @@ public interface MessageCodec extends HitlAgentPlugin {
 
 - 插件状态不放在插件字段里（插件实例跨会话共享），统一写入 `session.extensions`（随快照保存）或 `session.cache`
   （仅内存，transient）；
-- `HitlAgentSession` 中与插件相关的运行时接线字段：`promptInjector`、`plugins`（默认 `HitlPluginRegistry.EMPTY`）、
+- `HitlAgentSession` 中与插件相关的运行时接线字段：`promptInjector`、`plugins`（`IHitlPluginRegistry`
+  ，默认 `HitlPluginRegistry.EMPTY`）、
   `pluginPipeline`（默认 null）、`pluginPipelineDirty`（默认 true 的 volatile 标记），均为 `transient` + Lombok
   `@EqualsAndHashCode.Exclude @ToString.Exclude`；`setPlugins` 会置 `pluginPipelineDirty = true`；
 - 快照恢复后，不随快照恢复的插件由使用方重新装配（与现有控制面接口字段一致）；会话级 `plugins` 与 `promptInjector` 同样不随快照恢复。
@@ -518,21 +529,22 @@ public interface ToolCallAround extends HitlAgentPlugin {
 ```java
 public interface HitlRuntimeContext {
     // ... 现有 7 项依赖 ...
-    default HitlPluginRegistry plugins() {
+    default IHitlPluginRegistry plugins() {
         return HitlPluginRegistry.EMPTY;
     }
 }
 ```
 
-- `ContextHitlRuntimeContext.plugins()`：`context == null` 返回 `EMPTY`，否则取 `context.getBeans(HitlAgentPlugin.class)`
-  并构造 `HitlPluginRegistry.of(beans)`；
-- `DefaultHitlRuntimeContext`：字段 `plugins` 默认 `HitlPluginRegistry.EMPTY`，`plugins()` 返回非空值（为 null 回退 EMPTY）；
-- `DelegatingHitlRuntimeContext`：字段 `plugins` 默认 null，提供 `withPlugins(HitlPluginRegistry)`（直接赋值，传 null
+- `ContextHitlRuntimeContext.plugins()`：返回 `new ContextHitlPluginRegistry(context)` 动态注册表（每次 `plugins()` 查询
+  `context.getBeans(HitlAgentPlugin.class)` 并过滤 null、按 order 稳定排序；context 为 null 时为空）；
+- `DefaultHitlRuntimeContext`：字段 `plugins` 类型 `IHitlPluginRegistry`，默认 `HitlPluginRegistry.EMPTY`，`plugins()`
+  返回非空值（为 null 回退 EMPTY）；
+- `DelegatingHitlRuntimeContext`：字段 `plugins` 默认 null，提供 `withPlugins(IHitlPluginRegistry)`（直接赋值，传 null
   恢复委托父）与
-  `withPlugins(HitlAgentPlugin...)`（`HitlPluginRegistry.of(plugins)`）；`plugins()` 子为 null
+  `withPlugins(HitlAgentPlugin...)`（`IHitlPluginRegistry.of(plugins)`）；`plugins()` 子为 null
   时直接委托 `parent.plugins()`，
-  否则返回 `HitlPluginRegistry.merge(parent.plugins(), plugins)` 合并视图；
-- `HitlAgent` 提供 `plugins(HitlPluginRegistry)` / `plugins(HitlAgentPlugin...)`
+  否则返回 `IHitlPluginRegistry.merge(parent.plugins(), plugins)` 合并视图；
+- `HitlAgent` 提供 `plugins(IHitlPluginRegistry)` / `plugins(HitlAgentPlugin...)`
   （覆盖式）与 `addPlugin(HitlAgentPlugin...)`（对当前注册表
   `merge` 追加）；`HitlAgentSession`
   提供 `setPlugins` / `pluginRegistry()` / `plugins(...)` / `addPlugin(...)`（`setPlugins` 置脏
@@ -552,8 +564,9 @@ public interface HitlRuntimeContext {
 
 合并规则：
 
-- `HitlPluginRegistry.merge` 按上述顺序逐个合并，同名 `name()`（为 null 时取类名）后者覆盖前者并移至尾部；无“追加”配置项；
-- 注册表内部按 `order()` 稳定排序（`order` 相同保持注册顺序）；各能力接口通过 `pluginsOf(type)` 取出各自列表；
+- `IHitlPluginRegistry.merge(IHitlPluginRegistry...)` 按上述顺序逐个合并，同名 `name()`（为 null
+  时取类名）后者覆盖前者并移至尾部，对动态注册表按调用时快照合并；无“追加”配置项；
+- 注册表内部按 `order()` 稳定排序（`order` 相同保持注册顺序）；各能力接口通过 `IHitlPluginRegistry.pluginsOf(type)` 取出各自列表；
 - `HitlPipeline` 作为不可变快照缓存在 `session.pluginPipeline`，`pluginPipelineDirty=true` 或快照为空时在 `ensureRuntime`
   中以会话锁双检重建；`drive` 开头强制置脏（运行时上下文/插件可能已变），`setPlugins` 置脏。
 
@@ -569,12 +582,14 @@ public interface HitlRuntimeContext {
 
 ### 11.1 `HitlPipeline`
 
-- `HitlPipeline` 由合并后的 `HitlPluginRegistry`
+- `HitlPipeline` 由合并后的 `IHitlPluginRegistry`
   解析出各能力接口列表（`promptContributors` / `messageLifecycleHooks` / `messageCodecs` /
   `historyCompressPolicies` / `summaryGenerators` / `modelCallHooks` / `modelCallArounds` / `toolFilters` / `toolContributors` /
   `toolCallArounds` / `approvalPolicies`）与 `messageCodec` 映射（按 `type()` 精确查，重复后者覆盖），并提供
   `enabledSummaryGenerator(session)`（取首个启用摘要生成器）；
 - 快照缓存于 `session.pluginPipeline`（`transient`），`pluginPipelineDirty`（`transient volatile`）为脏标记；
+  构造时若传入的是动态注册表（非 `HitlPluginRegistry`），先通过 `IHitlPluginRegistry.of(registry.plugins())`
+  一次性快照，避免各能力列表重复查询容器；
   `ensureRuntime` / `ensurePipeline` 在脏或为空时以会话锁双检重建，`drive` 开头强制置脏，`setPlugins` 置脏；
 - 每轮 `createTurnContext` 将快照写入 `turn.pipeline`，单轮内不再变化，`inferRound` 只按骨架调用对应阶段；
 - `HitlPipeline` 属于运行时接线，不参与 Session 快照（与 `runtimeContext` 同级别处理）。
@@ -651,14 +666,29 @@ public interface HitlAgentPlugin {
     }
 }
 
-// 注册表与管线（不可变）
-public class HitlPluginRegistry {
-    public static HitlPluginRegistry of(Collection<? extends HitlAgentPlugin> plugins) { ... }
-    public static HitlPluginRegistry of(HitlAgentPlugin... plugins) { ... }
-    public static HitlPluginRegistry merge(HitlPluginRegistry... registries) { ... } // 同名后者覆盖并移尾
-    public List<HitlAgentPlugin> plugins() { ... }
-    public <T extends HitlAgentPlugin> List<T> pluginsOf(Class<T> type) { ... }
-    public boolean enabled(HitlAgentPlugin plugin, HitlAgentSession session) { ... }
+// 插件注册表接口与实现
+public interface IHitlPluginRegistry {
+    List<HitlAgentPlugin> plugins();
+    default <T extends HitlAgentPlugin> List<T> pluginsOf(Class<T> type) { ... }
+    default HitlAgentPlugin pluginOfName(String name) { ... }
+    default boolean contains(HitlAgentPlugin plugin) { ... }
+    default boolean isEmpty() { ... }
+    default boolean enabled(HitlAgentPlugin plugin, HitlAgentSession session) { ... }
+    static HitlPluginRegistry of(Collection<? extends HitlAgentPlugin> plugins) { ... }
+    static HitlPluginRegistry of(HitlAgentPlugin... plugins) { ... }
+    static ContextHitlPluginRegistry of(IContext context) { ... }
+    static HitlPluginRegistry merge(IHitlPluginRegistry... registries) { ... } // 同名后者覆盖并移尾
+}
+
+// 不可变插件注册表（含 EMPTY）
+public class HitlPluginRegistry implements IHitlPluginRegistry {
+    public static final HitlPluginRegistry EMPTY = ...;
+}
+
+// 容器动态插件注册表
+public class ContextHitlPluginRegistry implements IHitlPluginRegistry {
+    protected IContext context = new ListableNamingContext();
+    public ContextHitlPluginRegistry(IContext context) { ... }
 }
 
 // 提示词注入
@@ -812,7 +842,9 @@ public interface HitlRuntimeContext {
 ### 16.1 落地文件
 
 - 新增 `plugin` 包，按功用拆分子包且接口实现分离（接口与数据模型在功能子包，实现放对应 `impl` 子包）：
-    - 根包（核心骨架）：`HitlAgentPlugin`、`HitlPluginRegistry`、`HitlPipeline`、`HitlTurnContext`、`HitlPluginSupport`；
+    -
+    根包（核心骨架）：`HitlAgentPlugin`、`IHitlPluginRegistry`、`HitlPluginRegistry`、`HitlPipeline`、`HitlTurnContext`、`HitlPluginSupport`；
+    - `plugin.registry`：`ContextHitlPluginRegistry`（基于 `IContext` 的动态注册表实现）；
     - `plugin.prompt`：`PromptContributor`、`PromptSection`、`PromptSlot`；
       `plugin.prompt.impl`：`DynamicToolPromptContributor`（`builtin:prompt:dynamic-tool-loader`, 100）、
       `SkillListPromptContributor`（`builtin:prompt:skill-list`, 200）、
@@ -867,8 +899,9 @@ public interface HitlRuntimeContext {
   `structure`、`persist`（输出 `persist regression PASS`）、`stream`（`deltaCount=27 stepHistory=[think, content]`）均退出码
   0；
   `gui` 仅编译验证未运行。
-- 插件机制单元测试：`HitlPluginMechanismTest` 运行输出 `ALL PASS: 17 assertions groups` 与
-  `HitlPluginMechanismTest PASS`（退出码 0），覆盖：注册表合并/覆盖/稳定排序、管线快照与内置插件、
+- 插件机制单元测试：`HitlPluginMechanismTest` 运行输出 `ALL PASS: 18 assertions groups` 与
+  `HitlPluginMechanismTest PASS`（退出码 0），覆盖：注册表合并/覆盖/稳定排序、`ContextHitlPluginRegistry`
+  动态查询/排序/按名查找/类型过滤与 `merge` 快照语义、管线快照与内置插件、
   提示词槽位与事件、模型钩子路由/归约与流式 `onChunk` 隔离、模型 around 链/短路/重试、
   工具过滤链与保护名单、工具调用 around 与旧拦截器最内层顺序、消息阶段钩子隔离、
   压缩决策与归档、默认压缩策略、审批策略与旧策略回退、自定义消息编解码、

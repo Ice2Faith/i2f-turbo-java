@@ -5,10 +5,7 @@ import i2f.ai.std.agent.HitlAgentContext;
 import i2f.ai.std.agent.HitlAgentSession;
 import i2f.ai.std.agent.HitlMessage;
 import i2f.ai.std.agent.event.HitlAgentEventType;
-import i2f.ai.std.agent.plugin.HitlPipeline;
-import i2f.ai.std.agent.plugin.HitlPluginRegistry;
-import i2f.ai.std.agent.plugin.HitlPluginSupport;
-import i2f.ai.std.agent.plugin.HitlTurnContext;
+import i2f.ai.std.agent.plugin.*;
 import i2f.ai.std.agent.plugin.compress.CompressDecision;
 import i2f.ai.std.agent.plugin.compress.HistoryCompressPolicy;
 import i2f.ai.std.agent.plugin.impl.HitlBuiltinPlugins;
@@ -57,10 +54,10 @@ public class HitlPluginCoordinator {
      */
     public HitlPipeline buildPipeline(HitlAgentSession session) {
         HitlRuntimeContext runtime = agent.resolveRuntime(session);
-        HitlPluginRegistry containerPlugins = runtime.plugins();
-        HitlPluginRegistry agentPlugins = agent.getPlugins() == null ? HitlPluginRegistry.EMPTY : agent.getPlugins();
-        HitlPluginRegistry sessionPlugins = session == null ? HitlPluginRegistry.EMPTY : session.pluginRegistry();
-        HitlPluginRegistry merged = HitlPluginRegistry.merge(
+        IHitlPluginRegistry containerPlugins = runtime.plugins();
+        IHitlPluginRegistry agentPlugins = agent.getPlugins() == null ? HitlPluginRegistry.EMPTY : agent.getPlugins();
+        IHitlPluginRegistry sessionPlugins = session == null ? HitlPluginRegistry.EMPTY : session.pluginRegistry();
+        HitlPluginRegistry merged = IHitlPluginRegistry.merge(
                 HitlBuiltinPlugins.registry(),
                 HitlLegacyAdapterPlugins.registry(),
                 containerPlugins == null ? HitlPluginRegistry.EMPTY : containerPlugins,

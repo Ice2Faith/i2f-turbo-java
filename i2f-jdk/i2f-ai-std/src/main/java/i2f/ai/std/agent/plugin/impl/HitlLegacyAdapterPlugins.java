@@ -1,6 +1,7 @@
 package i2f.ai.std.agent.plugin.impl;
 
 import i2f.ai.std.agent.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.approval.impl.ApprovalStrategyPluginAdapter;
 import i2f.ai.std.agent.plugin.prompt.impl.PromptInjectorPluginAdapter;
 import i2f.ai.std.agent.plugin.tool.impl.ToolCallInterceptorPluginAdapter;
@@ -17,7 +18,7 @@ import i2f.ai.std.agent.plugin.tool.impl.ToolCallInterceptorPluginAdapter;
  */
 public class HitlLegacyAdapterPlugins {
 
-    protected static final HitlPluginRegistry REGISTRY = HitlPluginRegistry.of(
+    protected static final HitlPluginRegistry REGISTRY = IHitlPluginRegistry.of(
             new ApprovalStrategyPluginAdapter(),
             new PromptInjectorPluginAdapter(),
             new ToolCallInterceptorPluginAdapter()

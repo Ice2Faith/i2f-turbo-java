@@ -1,6 +1,7 @@
 package i2f.ai.std.agent.plugin.impl;
 
 import i2f.ai.std.agent.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.compress.impl.DefaultHistoryCompressPolicy;
 import i2f.ai.std.agent.plugin.prompt.impl.DynamicToolPromptContributor;
 import i2f.ai.std.agent.plugin.prompt.impl.PositiveRagPromptContributor;
@@ -20,7 +21,7 @@ import i2f.ai.std.agent.plugin.tool.impl.LruToolFilter;
  */
 public class HitlBuiltinPlugins {
 
-    protected static final HitlPluginRegistry REGISTRY = HitlPluginRegistry.of(
+    protected static final HitlPluginRegistry REGISTRY = IHitlPluginRegistry.of(
             new DynamicToolPromptContributor(),
             new SkillListPromptContributor(),
             new SkillRecommendPromptContributor(),

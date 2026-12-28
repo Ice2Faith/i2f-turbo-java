@@ -12,6 +12,7 @@ import i2f.ai.std.agent.plugin.model.ModelCallHook;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
 import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.registry.ContextHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.tool.ToolContributor;
 import i2f.ai.std.agent.plugin.tool.ToolFilter;
 import i2f.ai.std.agent.tool.HitlToolCallInterceptor;
@@ -27,6 +28,7 @@ import i2f.ai.std.model.stream.data.AssistantMessageChunk;
 import i2f.ai.std.tool.ToolBaseCallRequest;
 import i2f.ai.std.tool.ToolManagerContract;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.context.impl.ListableNamingContext;
 import i2f.reference.Reference;
 
 import java.util.*;
@@ -55,6 +57,7 @@ public class HitlPluginMechanismTest {
 
     public static void main(String[] args) throws Throwable {
         testRegistryMergeAndOrder();
+        testContextPluginRegistry();
         testPipelineSnapshotAndBuiltins();
         testPromptSlotOrderAndEvents();
         testModelHooksRouteAndReduce();
@@ -78,13 +81,13 @@ public class HitlPluginMechanismTest {
         NamedPlugin c = new NamedPlugin("c", 5);
         NamedPlugin b2 = new NamedPlugin("b", 20);
 
-        HitlPluginRegistry r1 = HitlPluginRegistry.of(a, b);
+        HitlPluginRegistry r1 = IHitlPluginRegistry.of(a, b);
         List<HitlAgentPlugin> list1 = r1.plugins();
         eq(2, list1.size(), "registry size");
         same(b, list1.get(0), "stable order asc first");
         same(a, list1.get(1), "stable order asc second");
 
-        HitlPluginRegistry merged = HitlPluginRegistry.merge(r1, HitlPluginRegistry.of(c, b2));
+        HitlPluginRegistry merged = IHitlPluginRegistry.merge(r1, IHitlPluginRegistry.of(c, b2));
         List<HitlAgentPlugin> mergedList = merged.plugins();
         eq(3, mergedList.size(), "merged size");
         same(c, mergedList.get(0), "merged order 0");
@@ -95,9 +98,40 @@ public class HitlPluginMechanismTest {
         check(merged.contains(b2), "contains plugin");
         check(!merged.contains(b), "overridden plugin removed");
 
-        check(HitlPluginRegistry.merge().isEmpty(), "merge empty");
-        check(HitlPluginRegistry.of((HitlAgentPlugin[]) null).isEmpty(), "of null empty");
-        check(HitlPluginRegistry.of(new HitlAgentPlugin[0]).isEmpty(), "of empty");
+        check(IHitlPluginRegistry.merge().isEmpty(), "merge empty");
+        check(IHitlPluginRegistry.of((HitlAgentPlugin[]) null).isEmpty(), "of null empty");
+        check(IHitlPluginRegistry.of(new HitlAgentPlugin[0]).isEmpty(), "of empty");
+        pass();
+    }
+
+    private static void testContextPluginRegistry() {
+        // 默认构造：空容器不抛异常
+        ContextHitlPluginRegistry empty = new ContextHitlPluginRegistry();
+        check(empty.isEmpty(), "default context registry empty");
+        check(new ContextHitlPluginRegistry(null).isEmpty(), "null context registry empty");
+
+        // 容器动态注册表：每次 plugins() 查询容器最新内容并稳定排序
+        ListableNamingContext naming = new ListableNamingContext();
+        IHitlPluginRegistry registry = IHitlPluginRegistry.of(naming);
+        check(registry.isEmpty(), "context registry empty initially");
+
+        NamedPlugin p1 = new NamedPlugin("ctx-1", 20);
+        NamedPlugin p2 = new NamedPlugin("ctx-2", 10);
+        naming.addBean("ctx-1-bean", p1);
+        naming.addBean("ctx-2-bean", p2);
+        List<HitlAgentPlugin> plugins = registry.plugins();
+        eq(2, plugins.size(), "context registry dynamic grows");
+        same(p2, plugins.get(0), "context registry sorted by order 0");
+        same(p1, plugins.get(1), "context registry sorted by order 1");
+        same(p1, registry.pluginOfName("ctx-1"), "context registry lookup by name");
+        eq(2, registry.pluginsOf(NamedPlugin.class).size(), "context registry filter by type");
+
+        // merge 时对动态注册表做快照，后续容器变化不影响快照
+        HitlPluginRegistry merged = IHitlPluginRegistry.merge(registry);
+        eq(2, merged.plugins().size(), "merge dynamic registry snapshot size");
+        naming.addBean("ctx-3-bean", new NamedPlugin("ctx-3", 30));
+        eq(2, merged.plugins().size(), "merge result remains snapshot");
+        eq(3, registry.plugins().size(), "context registry sees new bean");
         pass();
     }
 

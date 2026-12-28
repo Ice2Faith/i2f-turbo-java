@@ -21,7 +21,7 @@ import java.util.Map;
 /**
  * HitlAgent 插件管线（不可变快照）
  * <p>
- * 由合并后的 {@link HitlPluginRegistry} 解析出各扩展点能力列表，单轮推理过程中不再变化。
+ * 由 {@link IHitlPluginRegistry} 解析出各扩展点能力列表，构造时一次性快照，单轮推理过程中不再变化。
  *
  * @author Ice2Faith
  * @date 2026/12/20
@@ -43,8 +43,15 @@ public class HitlPipeline {
     protected final List<ApprovalPolicy> approvalPolicies;
     protected final Map<String, MessageCodec> messageCodecMap;
 
-    public HitlPipeline(HitlPluginRegistry registry) {
-        this.registry = registry == null ? HitlPluginRegistry.EMPTY : registry;
+    public HitlPipeline(IHitlPluginRegistry registry) {
+        if (registry == null) {
+            this.registry = HitlPluginRegistry.EMPTY;
+        } else if (registry instanceof HitlPluginRegistry) {
+            this.registry = (HitlPluginRegistry) registry;
+        } else {
+            // 动态注册表：构造时一次性快照为不可变集合，避免各能力列表重复查询容器
+            this.registry = IHitlPluginRegistry.of(registry.plugins());
+        }
         this.promptContributors = this.registry.pluginsOf(PromptContributor.class);
         this.messageLifecycleHooks = this.registry.pluginsOf(MessageLifecycleHook.class);
         this.messageCodecs = this.registry.pluginsOf(MessageCodec.class);
@@ -66,7 +73,7 @@ public class HitlPipeline {
         this.messageCodecMap = Collections.unmodifiableMap(codecMap);
     }
 
-    public HitlPluginRegistry registry() {
+    public IHitlPluginRegistry registry() {
         return registry;
     }
 

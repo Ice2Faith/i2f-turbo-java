@@ -1,8 +1,8 @@
 package i2f.ai.std.agent.runtime.impl;
 
 import i2f.ai.std.agent.HitlAgent;
-import i2f.ai.std.agent.plugin.HitlAgentPlugin;
-import i2f.ai.std.agent.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
+import i2f.ai.std.agent.plugin.registry.ContextHitlPluginRegistry;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.rag.RagEmbeddingCache;
@@ -16,7 +16,6 @@ import i2f.serialize.str.json.impl.Json2Serializer;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 
 /**
@@ -25,7 +24,8 @@ import java.util.concurrent.ExecutorService;
  * model / toolManager / ragWorker / skillsTools 通过 {@code context.getBean(类型)} 获取（容器中不存在时返回 null）；
  * jsonSerializer 容器中未注册时回退 {@link Json2Serializer}；
  * embeddingCache 容器中未注册时回退 {@link RagEmbeddingCache#sharedEmbeddingCache()}；
- * toolPool 默认使用 {@link HitlAgent#SHARED_TOOL_POOL}，可显式替换。
+ * toolPool 默认使用 {@link HitlAgent#SHARED_TOOL_POOL}，可显式替换；
+ * plugins 返回基于容器的动态注册表 {@link ContextHitlPluginRegistry}。
  *
  * @author Ice2Faith
  * @date 2026/12/18 14:59
@@ -100,11 +100,7 @@ public class ContextHitlRuntimeContext implements HitlRuntimeContext {
     }
 
     @Override
-    public HitlPluginRegistry plugins() {
-        if (context == null) {
-            return HitlPluginRegistry.EMPTY;
-        }
-        List<HitlAgentPlugin> beans = context.getBeans(HitlAgentPlugin.class);
-        return HitlPluginRegistry.of(beans);
+    public IHitlPluginRegistry plugins() {
+        return new ContextHitlPluginRegistry(context);
     }
 }

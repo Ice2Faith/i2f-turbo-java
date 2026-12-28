@@ -153,11 +153,11 @@ addBean("dynamicToolLoaderTools",new DynamicToolLoaderTools(toolManager));
 
 ### 2.1 运行期上下文实现与解析规则
 
-| 实现类                            | 说明                                                                                                                                                                                                                                                                                                                                                 |
-|--------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `DefaultHitlRuntimeContext`    | 字段式实现：`setModel` / `setToolManager` / `setRagWorker` / `setSkillsTools` / `setJsonSerializer` / `setToolPool` / `setEmbeddingCache` / `setPlugins`；`jsonSerializer` 默认 `Json2Serializer`，`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`，`embeddingCache` 为 null 时回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`plugins` 默认 `HitlPluginRegistry.EMPTY` |
-| `ContextHitlRuntimeContext`    | 按类型从 `IContext` 解析依赖（`plugins()` 收集容器中全部 `HitlAgentPlugin` Bean，`context` 为 null 时返回空注册表）；`jsonSerializer` 未注册回退 `Json2Serializer`，`embeddingCache` 未注册回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`toolPool` 默认共享线程池                                                                                                                            |
-| `DelegatingHitlRuntimeContext` | 委托包装器：以父上下文为基础，仅覆盖非空字段；提供链式 `withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache` / `withPlugins`；`plugins()` 返回父注册表与子注册表按 `HitlPluginRegistry.merge` 合并后的视图（子注册表为 null 时直接委托父）                                                                                     |
+| 实现类                            | 说明                                                                                                                                                                                                                                                                                                                                                                       |
+|--------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `DefaultHitlRuntimeContext`    | 字段式实现：`setModel` / `setToolManager` / `setRagWorker` / `setSkillsTools` / `setJsonSerializer` / `setToolPool` / `setEmbeddingCache` / `setPlugins`；`jsonSerializer` 默认 `Json2Serializer`，`toolPool` 默认 `HitlAgent.SHARED_TOOL_POOL`，`embeddingCache` 为 null 时回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`plugins`（`IHitlPluginRegistry`）默认 `HitlPluginRegistry.EMPTY` |
+| `ContextHitlRuntimeContext`    | 按类型从 `IContext` 解析依赖（`plugins()` 返回 `ContextHitlPluginRegistry` 动态注册表，每次查询容器中全部 `HitlAgentPlugin` Bean，`context` 为 null 时为空注册表）；`jsonSerializer` 未注册回退 `Json2Serializer`，`embeddingCache` 未注册回退 `RagEmbeddingCache.sharedEmbeddingCache()`，`toolPool` 默认共享线程池                                                                                                            |
+| `DelegatingHitlRuntimeContext` | 委托包装器：以父上下文为基础，仅覆盖非空字段；提供链式 `withModel` / `withToolManager` / `withRagWorker` / `withSkillsTools` / `withJsonSerializer` / `withToolPool` / `withEmbeddingCache` / `withPlugins`；`plugins()` 返回父注册表与子注册表按 `IHitlPluginRegistry.merge`（参数为 `IHitlPluginRegistry...`）合并后的不可变注册表（子注册表为 null 时直接委托父）                                                                         |
 
 解析规则：`agent.resolveRuntime(session)` 优先返回 `session.getRuntimeContext()`，为空则返回 `agent.getRuntimeContext()`（为
 null 时懒创建 `DefaultHitlRuntimeContext`）。
@@ -199,7 +199,7 @@ HitlAgent
 ，环绕链中越小越靠外层）；`enabled(session)` 默认 `true`，返回 `false` 时本轮跳过。
 
 ```java
-import i2f.ai.std.agent.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.approval.ApprovalPolicy;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
@@ -227,7 +227,7 @@ agent.
 
 addPlugin(customPrompt);                 // Agent 级追加（对本 Agent 的所有会话生效）
 // 或：session.addPlugin(customPrompt);       // Session 级，仅本会话生效（优先级最高）
-// 或：runtime.setPlugins(HitlPluginRegistry.of(customPrompt)); // 容器级（DefaultHitlRuntimeContext）
+// 或：runtime.setPlugins(IHitlPluginRegistry.of(customPrompt)); // 容器级（DefaultHitlRuntimeContext）
 
 // 示例 2：审批策略插件（任意策略返回 true 即需要审批，只能收紧不能放宽）
 ApprovalPolicy denyShell = new ApprovalPolicy() {
