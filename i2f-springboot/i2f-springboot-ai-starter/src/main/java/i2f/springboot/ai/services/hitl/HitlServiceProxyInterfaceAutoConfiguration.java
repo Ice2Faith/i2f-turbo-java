@@ -1,7 +1,7 @@
 package i2f.springboot.ai.services.hitl;
 
-import i2f.ai.std.agent.service.HitlServiceDynamicProxyHandler;
 import i2f.ai.std.service.annotations.AiService;
+import i2f.ai.std.service.proxy.HitlServiceDynamicProxyHandler;
 import i2f.spring.core.SpringContext;
 import i2f.springboot.ai.agent.AiAgentAutoConfiguration;
 import i2f.springboot.ai.common.AiCommonAutoConfiguration;

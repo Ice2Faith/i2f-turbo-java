@@ -1,4 +1,4 @@
-package i2f.ai.std.agent.service;
+package i2f.ai.std.service.proxy;
 
 import i2f.ai.std.agent.*;
 import i2f.ai.std.agent.event.HitlAgentEvent;
@@ -10,6 +10,10 @@ import i2f.ai.std.agent.tool.HitlToolCallInterceptor;
 import i2f.ai.std.rag.RagTools;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.service.annotations.*;
+import i2f.ai.std.service.core.HitlServiceEventConsumer;
+import i2f.ai.std.service.core.HitlServiceSessionMutator;
+import i2f.ai.std.service.core.HitlServiceToolManager;
+import i2f.ai.std.service.exception.HitlServiceException;
 import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolManager;

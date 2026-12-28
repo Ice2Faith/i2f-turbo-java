@@ -1,6 +1,8 @@
-package i2f.ai.std.agent.service;
+package i2f.ai.std.service.exception;
 
 import i2f.ai.std.agent.HitlAgentSession;
+import i2f.ai.std.service.core.HitlServiceToolManager;
+import i2f.ai.std.service.proxy.HitlServiceDynamicProxyHandler;
 
 /**
  * Hitl 声明式服务异常

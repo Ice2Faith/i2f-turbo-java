@@ -1,4 +1,4 @@
-package i2f.ai.std.agent.service;
+package i2f.ai.std.service.core;
 
 import i2f.ai.std.agent.HitlAgentSession;
 

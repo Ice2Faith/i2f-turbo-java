@@ -1,5 +1,6 @@
-package i2f.ai.std.agent.service;
+package i2f.ai.std.service;
 
+import i2f.ai.std.service.proxy.HitlServiceDynamicProxyHandler;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.context.std.INamingContext;
 import i2f.proxy.JdkProxyUtil;
