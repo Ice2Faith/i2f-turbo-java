@@ -31,18 +31,25 @@ import java.util.Set;
 public class HitlContextInjector {
 
     protected static final List<String> SKILL_FIXED_TOOL_SUFFIXES = Collections.unmodifiableList(Arrays.asList(
-            SkillsTools.SKILL_SEARCH,
-            SkillsTools.GET_SKILL_DOCUMENT,
-            SkillsTools.GET_SKILL_RESOURCE,
-            SkillsTools.RUN_SKILL_SCRIPT
+            SkillsTools.SKILL_SEARCH
+            , SkillsTools.GET_SKILL_DOCUMENT
+            // 下面的，没有必要一开始就暴露，模型根据自身需要，查找加载就行
+            // , SkillsTools.GET_SKILL_RESOURCE
+            // , SkillsTools.RUN_SKILL_SCRIPT
     ));
 
     protected static final List<String> RAG_FIXED_TOOL_SUFFIXES = Collections.unmodifiableList(Arrays.asList(
-            RagTools.RAG_SEARCH,
-            RagTools.RAG_NEARBY
+            RagTools.RAG_SEARCH
+            , RagTools.RAG_NEARBY
     ));
 
-    protected static final Set<String> DYNAMIC_LOADER_TOOL_SUFFIXES = DynamicToolLoaderTools.toolNames();
+    protected static final List<String> DYNAMIC_LOADER_TOOL_SUFFIXES = Collections.unmodifiableList(Arrays.asList(
+            DynamicToolLoaderTools.NAME_SEARCH_TOOLS
+            , DynamicToolLoaderTools.NAME_LOAD_TOOLS
+            // 下面的，没有必要一开始就暴露，模型根据自身需要，查找加载就行
+            // ,DynamicToolLoaderTools.NAME_LIST_PROVIDER
+            // ,DynamicToolLoaderTools.NAME_LIST_TOOLS
+    ));
     protected static final Set<String> RECYCLE_TOOL_SUFFIXES = RecycleTools.toolNames();
 
     protected final HitlAgent agent;

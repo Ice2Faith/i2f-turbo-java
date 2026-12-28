@@ -17,10 +17,8 @@ import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.tags.AiTags;
-import i2f.ai.std.tool.ToolBaseCallRequest;
-import i2f.ai.std.tool.ToolCallContextHolder;
-import i2f.ai.std.tool.ToolManagerContract;
-import i2f.ai.std.tool.ToolRawDefinition;
+import i2f.ai.std.tool.*;
+import i2f.ai.std.tool.definition.ToolDefinition;
 import i2f.mutator.BaseMutator;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -572,6 +570,43 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
         if (!needApproval) {
             return msg;
         }
+
+        Map<String, ToolDefinition> tools = new HashMap<>();
+        ToolManager toolManager = resolveRuntime(session).toolManager();
+        if (toolManager != null) {
+            List<ToolDefinition> list = toolManager.listTools();
+            if (list != null) {
+                for (ToolDefinition def : list) {
+                    if (def != null) {
+                        tools.put(def.getName(), def);
+                    }
+                }
+            }
+        }
+
+        AiRequest req = turn.getModelReq();
+        Map<String, ToolDefinition> emitedToolsMap = new HashMap<>();
+        if (req != null) {
+            List<ToolDefinition> toolList = req.getToolList();
+            if (toolList != null) {
+                for (ToolDefinition def : toolList) {
+                    if (def != null) {
+                        emitedToolsMap.put(def.getName(), def);
+                    }
+                }
+            }
+        }
+
+        // 边界情况，本次推理未暴露给模型，但是历史暴露过，从而引发模型直接调用的情况
+        // 这时候，需要补充发送工具定义事件，配合给UI审批时显示
+        for (ToolCallRequest call : toolCalls) {
+            String name = call.getName();
+            ToolDefinition def = tools.get(name);
+            if (def != null && !emitedToolsMap.containsKey(name)) {
+                HitlEventEmitter.emit(session, HitlAgentEventType.DEFINITION_TOOL, def);
+            }
+        }
+
         session.setRunStatus(HitlAgentSession.RunStatus.approval);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("toolCalls", new ArrayList<>(toolCalls));
