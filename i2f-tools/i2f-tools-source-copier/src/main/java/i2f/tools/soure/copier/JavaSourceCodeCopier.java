@@ -103,13 +103,70 @@ public class JavaSourceCodeCopier {
     }
 
     public static void saveToDir(File saveDir, Map<String, File> map) throws IOException {
+        Set<String> resourceDirs = new LinkedHashSet<>();
+        File saveJavaDir = new File(saveDir, "java");
         for (Map.Entry<String, File> entry : map.entrySet()) {
             String key = entry.getKey();
             key = key.replaceAll("\\.", "/");
             key = key + ".java";
-            File saveFile = new File(saveDir, key);
+            File saveFile = new File(saveJavaDir, key);
             File srcFile = entry.getValue();
             FileUtil.copy(saveFile, srcFile);
+            String srcFullPath = new File(srcFile.getAbsolutePath()).getAbsolutePath();
+            srcFullPath = srcFullPath.replace("\\", "/");
+            int idx = srcFullPath.lastIndexOf("/src/main/java/");
+            if (idx >= 0) {
+                srcFullPath = srcFullPath.substring(0, idx);
+                String resourcePath = srcFullPath + "/src/main/resources";
+                resourceDirs.add(resourcePath);
+            }
+        }
+
+        // 保存资源文件，主要是SPI文件
+        File saveResourcesDir = new File(saveDir, "resources");
+        saveResourceToDir(resourceDirs, saveResourcesDir);
+    }
+
+    public static void saveResourceToDir(Collection<String> srcPaths, File saveDir) throws IOException {
+        for (String srcPath : srcPaths) {
+            File srcFile = new File(srcPath);
+            saveResourceToDirNext(srcFile, "/", saveDir);
+        }
+    }
+
+    public static void saveResourceToDirNext(File srcFile, String prefix, File saveDir) throws IOException {
+        if (!srcFile.exists()) {
+            return;
+        }
+        if (srcFile.isDirectory()) {
+            File[] files = srcFile.listFiles();
+            if (files == null) {
+                return;
+            }
+            for (File file : files) {
+                saveResourceToDirNext(file, prefix + "/" + file.getName(), saveDir);
+            }
+        }
+        if (srcFile.isFile()) {
+            File saveFile = new File(saveDir, prefix + "/" + srcFile.getName());
+            if (saveFile.exists()) {
+                // 文件已存在，直接重命名
+                int count = 1;
+                while (count >= 0) {
+                    saveFile = new File(saveDir, prefix + "/" + srcFile.getName() + "." + count);
+                    if (!saveFile.exists()) {
+                        FileUtil.copy(saveFile, srcFile);
+                        break;
+                    }
+                    count++;
+                    if (count >= 10000) {
+                        System.err.println("fail copy src file: " + srcFile.getAbsolutePath());
+                        break;
+                    }
+                }
+            } else {
+                FileUtil.copy(saveFile, srcFile);
+            }
         }
     }
 
