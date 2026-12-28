@@ -1,6 +1,8 @@
 <template>
     <div>
-        <LeadText>标准层 <code>i2f.ai.std.agent.AiAgent</code>（471 行）实现了完整的 <b>Reasoning + Acting</b> 循环。Ops 子系统虽由前端驱动循环节奏，但后端 <code>i2f-ai-std</code> 提供的这套 Agent 引擎是同一套设计哲学的程序化表达，二者共享工具解析（<code>ToolRawHelper</code>）与消息模型。</LeadText>
+      <LeadText>标准层 <code>i2f.ai.std.agent.hitl.HitlAgent</code>（471 行）实现了完整的 <b>Reasoning + Acting</b> 循环。Ops
+        子系统虽由前端驱动循环节奏，但后端 <code>i2f-ai-std</code> 提供的这套 Agent 引擎是同一套设计哲学的程序化表达，二者共享工具解析（<code>ToolRawHelper</code>）与消息模型。
+      </LeadText>
 
         <DiagramPanel src="assets/diagrams/ch05-react-loop.svg" caption="AiAgent Re-Act 循环 — 直至模型返回 STOP 或触发护栏" />
 

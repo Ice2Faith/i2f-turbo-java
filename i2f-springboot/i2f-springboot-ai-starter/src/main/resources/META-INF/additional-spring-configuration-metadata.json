@@ -49,11 +49,6 @@
       "name": "i2f.springboot.ai.tools",
       "type": "i2f.springboot.ai.tools.AiToolsAutoConfiguration",
       "sourceType": "i2f.springboot.ai.tools.AiToolsAutoConfiguration"
-    },
-    {
-      "name": "i2f.springboot.ai.proxy",
-      "type": "i2f.springboot.ai.services.AiServiceProxyInterfaceAutoConfiguration",
-      "sourceType": "i2f.springboot.ai.services.AiServiceProxyInterfaceAutoConfiguration"
     }
   ],
   "properties": [
@@ -76,13 +71,6 @@
       "type": "java.lang.Boolean",
       "description": "create the JsonSchemaAnnotationResolver bean when missing.",
       "sourceType": "i2f.springboot.ai.common.AiCommonAutoConfiguration",
-      "defaultValue": true
-    },
-    {
-      "name": "i2f.springboot.ai.agent.enable",
-      "type": "java.lang.Boolean",
-      "description": "enable ai agent auto configuration and create the AiAgent bean when missing.",
-      "sourceType": "i2f.springboot.ai.agent.AiAgentAutoConfiguration",
       "defaultValue": true
     },
     {
@@ -366,20 +354,6 @@
       "type": "java.lang.Boolean",
       "description": "enable the groovy dynamic tool provider component.",
       "sourceType": "i2f.springboot.ai.tools.GroovyDynamicToolProvider",
-      "defaultValue": true
-    },
-    {
-      "name": "i2f.springboot.ai.proxy.enable",
-      "type": "java.lang.Boolean",
-      "description": "enable ai service (@AiService) dynamic proxy auto configuration.",
-      "sourceType": "i2f.springboot.ai.services.AiServiceProxyInterfaceAutoConfiguration",
-      "defaultValue": true
-    },
-    {
-      "name": "i2f.springboot.ai.proxy.handler.enable",
-      "type": "java.lang.Boolean",
-      "description": "create the AiServiceDynamicProxyHandler bean when missing.",
-      "sourceType": "i2f.springboot.ai.services.AiServiceProxyInterfaceAutoConfiguration",
       "defaultValue": true
     },
     {

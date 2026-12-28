@@ -8,6 +8,7 @@ import i2f.ai.std.rag.RagEmbeddingCache;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolManager;
+import i2f.mutator.BaseMutator;
 import i2f.serialize.std.str.json.IJsonSerializer;
 import i2f.serialize.str.json.impl.Json2Serializer;
 import lombok.Data;
@@ -28,7 +29,7 @@ import java.util.concurrent.ExecutorService;
  */
 @Data
 @NoArgsConstructor
-public class DefaultHitlRuntimeContext implements HitlRuntimeContext {
+public class DefaultHitlRuntimeContext implements HitlRuntimeContext, BaseMutator<DefaultHitlRuntimeContext> {
 
     /**
      * 模型实例

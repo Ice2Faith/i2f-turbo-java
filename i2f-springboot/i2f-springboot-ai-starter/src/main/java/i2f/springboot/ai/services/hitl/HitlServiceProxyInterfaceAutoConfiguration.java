@@ -46,7 +46,7 @@ import java.util.*;
  * @desc Hitl 声明式服务代理接口自动装配
  */
 @AutoConfigureAfter({AiCommonAutoConfiguration.class, AiAgentAutoConfiguration.class})
-@ConditionalOnExpression("${i2f.springboot.ai.proxy.enable:true} and ${i2f.springboot.ai.proxy.hitl.enable:false}")
+@ConditionalOnExpression("${i2f.springboot.ai.proxy.enable:true}")
 @Configuration
 @Slf4j
 @Data

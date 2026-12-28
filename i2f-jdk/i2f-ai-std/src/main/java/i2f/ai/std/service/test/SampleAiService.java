@@ -1,6 +1,6 @@
 package i2f.ai.std.service.test;
 
-import i2f.ai.std.agent.AiAgent;
+import i2f.ai.std.agent.hitl.HitlAgent;
 import i2f.ai.std.service.annotations.*;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.annotations.Tool;
@@ -14,7 +14,7 @@ import i2f.ai.std.tool.annotations.ToolParam;
 @AiService(
         enable = false,
         agent = {
-                @AiAgents(clazz = AiAgent.class)
+                @AiAgents(clazz = HitlAgent.class)
         },
         tools = {
                 @AiTools(value = {"datetimeTools"})
