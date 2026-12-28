@@ -14,7 +14,7 @@ import java.util.*;
  * @date 2026/12/20
  * @desc 插件注册表
  */
-public class HitlPluginRegistry {
+public class HitlPluginRegistry implements IHitlPluginRegistry {
 
     /**
      * 空注册表
@@ -36,12 +36,7 @@ public class HitlPluginRegistry {
             }
         }
         // List.sort 为稳定排序，order 相同保持注册顺序
-        Collections.sort(list, new Comparator<HitlAgentPlugin>() {
-            @Override
-            public int compare(HitlAgentPlugin o1, HitlAgentPlugin o2) {
-                return Integer.compare(o1.order(), o2.order());
-            }
-        });
+        list.sort(Comparator.comparing(HitlAgentPlugin::order));
         this.plugins = Collections.unmodifiableList(list);
     }
 
@@ -99,53 +94,17 @@ public class HitlPluginRegistry {
     /**
      * 获取全部不可变插件列表
      */
+    @Override
     public List<HitlAgentPlugin> plugins() {
-        return plugins;
-    }
-
-    /**
-     * 按能力接口筛选插件（保持注册表顺序）
-     */
-    public <T extends HitlAgentPlugin> List<T> pluginsOf(Class<T> type) {
-        if (type == null || plugins.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<T> ret = new ArrayList<>();
-        for (HitlAgentPlugin plugin : plugins) {
-            if (type.isInstance(plugin)) {
-                ret.add(type.cast(plugin));
-            }
-        }
-        return Collections.unmodifiableList(ret);
+        return new ArrayList<>(plugins);
     }
 
     /**
      * 是否为空注册表
      */
+    @Override
     public boolean isEmpty() {
         return plugins.isEmpty();
-    }
-
-    /**
-     * 查找指定名称的插件
-     */
-    public HitlAgentPlugin pluginOfName(String name) {
-        if (name == null) {
-            return null;
-        }
-        for (HitlAgentPlugin plugin : plugins) {
-            if (name.equals(plugin.name())) {
-                return plugin;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 当前注册表是否包含指定插件实例
-     */
-    public boolean contains(HitlAgentPlugin plugin) {
-        return plugin != null && plugins.contains(plugin);
     }
 
     /**
