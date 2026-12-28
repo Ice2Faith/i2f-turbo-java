@@ -1,14 +1,14 @@
-package i2f.ai.std.agent.hitl.plugin;
+package i2f.ai.std.agent.plugin;
 
-import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlMessage;
-import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
-import i2f.ai.std.agent.hitl.plugin.model.ModelCallAround;
-import i2f.ai.std.agent.hitl.plugin.model.ModelCallChain;
-import i2f.ai.std.agent.hitl.plugin.tool.ToolCallAround;
-import i2f.ai.std.agent.hitl.plugin.tool.ToolCallChain;
-import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
+import i2f.ai.std.agent.HitlAgent;
+import i2f.ai.std.agent.HitlAgentContext;
+import i2f.ai.std.agent.HitlMessage;
+import i2f.ai.std.agent.event.HitlAgentEvent;
+import i2f.ai.std.agent.plugin.model.ModelCallAround;
+import i2f.ai.std.agent.plugin.model.ModelCallChain;
+import i2f.ai.std.agent.plugin.tool.ToolCallAround;
+import i2f.ai.std.agent.plugin.tool.ToolCallChain;
+import i2f.ai.std.agent.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;

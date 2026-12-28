@@ -1,7 +1,7 @@
 package i2f.springboot.ops.agent.support;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.ai.std.agent.HitlMessage;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.file.AiFile;

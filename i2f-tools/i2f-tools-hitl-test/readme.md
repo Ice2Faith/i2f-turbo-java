@@ -1,6 +1,6 @@
 # i2f-tools-hitl-test
 
-`HitlAgent` 独立测试工程：用于验证 `i2f-ai-std` 中 `i2f.ai.std.agent.hitl` 的编译与真实模型运行效果。
+`HitlAgent` 独立测试工程：用于验证 `i2f-ai-std` 中 `i2f.ai.std.agent` 的编译与真实模型运行效果。
 
 ## 依赖边界说明
 
@@ -47,10 +47,10 @@ java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar stream
 java -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar gui
 
 # 也可直接通过主类启动 GUI
-java -cp i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar i2f.ai.std.agent.hitl.test.gui.HitlGuiApp
+java -cp i2f-tools\i2f-tools-hitl-test\target\i2f-tools-hitl-test.jar i2f.ai.std.agent.test.gui.HitlGuiApp
 
 # 原始交互演示（控制台/弹窗）
-java -cp target\classes;<fat jars> i2f.ai.std.agent.hitl.test.TestAgent
+java -cp target\classes;<fat jars> i2f.ai.std.agent.test.TestAgent
 ```
 
 环境变量（需提前在系统中配置）：

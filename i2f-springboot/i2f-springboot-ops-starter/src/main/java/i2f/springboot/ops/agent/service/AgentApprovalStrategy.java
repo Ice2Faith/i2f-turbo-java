@@ -1,7 +1,7 @@
 package i2f.springboot.ops.agent.service;
 
-import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.HitlAgentContext;
+import i2f.ai.std.agent.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.definition.ToolDefinition;

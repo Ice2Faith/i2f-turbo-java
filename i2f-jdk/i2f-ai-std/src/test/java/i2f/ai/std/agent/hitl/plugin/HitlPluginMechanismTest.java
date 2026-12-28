@@ -1,20 +1,20 @@
-package i2f.ai.std.agent.hitl.plugin;
+package i2f.ai.std.agent.plugin;
 
-import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentSession;
-import i2f.ai.std.agent.hitl.HitlRequest;
-import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
-import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
-import i2f.ai.std.agent.hitl.plugin.model.ModelCallAround;
-import i2f.ai.std.agent.hitl.plugin.model.ModelCallChain;
-import i2f.ai.std.agent.hitl.plugin.model.ModelCallHook;
-import i2f.ai.std.agent.hitl.plugin.prompt.PromptContributor;
-import i2f.ai.std.agent.hitl.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.hitl.plugin.prompt.PromptSlot;
-import i2f.ai.std.agent.hitl.plugin.tool.ToolContributor;
-import i2f.ai.std.agent.hitl.plugin.tool.ToolFilter;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
+import i2f.ai.std.agent.HitlAgent;
+import i2f.ai.std.agent.HitlAgentContext;
+import i2f.ai.std.agent.HitlAgentSession;
+import i2f.ai.std.agent.HitlRequest;
+import i2f.ai.std.agent.event.HitlAgentEvent;
+import i2f.ai.std.agent.event.HitlAgentEventType;
+import i2f.ai.std.agent.plugin.model.ModelCallAround;
+import i2f.ai.std.agent.plugin.model.ModelCallChain;
+import i2f.ai.std.agent.plugin.model.ModelCallHook;
+import i2f.ai.std.agent.plugin.prompt.PromptContributor;
+import i2f.ai.std.agent.plugin.prompt.PromptSection;
+import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.tool.ToolContributor;
+import i2f.ai.std.agent.plugin.tool.ToolFilter;
+import i2f.ai.std.agent.tool.HitlToolCallInterceptor;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.AiMessage;
@@ -33,7 +33,7 @@ import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
-import static i2f.ai.std.agent.hitl.plugin.HitlPluginTestSupport.*;
+import static i2f.ai.std.agent.plugin.HitlPluginTestSupport.*;
 
 /**
  * HitlAgent 插件机制单元测试（plain main 风格，无网络依赖）

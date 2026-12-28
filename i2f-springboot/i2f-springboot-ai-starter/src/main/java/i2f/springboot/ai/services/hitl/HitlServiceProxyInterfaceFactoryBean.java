@@ -1,7 +1,7 @@
 package i2f.springboot.ai.services.hitl;
 
-import i2f.ai.std.agent.hitl.service.HitlServiceDynamicProxyHandler;
-import i2f.ai.std.agent.hitl.service.HitlServices;
+import i2f.ai.std.agent.service.HitlServiceDynamicProxyHandler;
+import i2f.ai.std.agent.service.HitlServices;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.beans.factory.FactoryBean;

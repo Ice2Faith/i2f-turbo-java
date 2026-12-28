@@ -1,6 +1,6 @@
 <template>
     <div>
-      <LeadText>标准层 <code>i2f.ai.std.agent.hitl.HitlAgent</code>（471 行）实现了完整的 <b>Reasoning + Acting</b> 循环。Ops
+      <LeadText>标准层 <code>i2f.ai.std.agent.HitlAgent</code>（471 行）实现了完整的 <b>Reasoning + Acting</b> 循环。Ops
         子系统虽由前端驱动循环节奏，但后端 <code>i2f-ai-std</code> 提供的这套 Agent 引擎是同一套设计哲学的程序化表达，二者共享工具解析（<code>ToolRawHelper</code>）与消息模型。
       </LeadText>
 

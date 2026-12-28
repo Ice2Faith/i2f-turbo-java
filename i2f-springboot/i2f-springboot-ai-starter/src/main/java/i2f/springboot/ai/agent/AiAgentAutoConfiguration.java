@@ -1,9 +1,9 @@
 package i2f.springboot.ai.agent;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
-import i2f.ai.std.agent.hitl.runtime.impl.ContextHitlRuntimeContext;
+import i2f.ai.std.agent.HitlAgent;
+import i2f.ai.std.agent.runtime.HitlRuntimeContext;
+import i2f.ai.std.agent.runtime.impl.ContextHitlRuntimeContext;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.extension.jackson.serializer.JacksonJsonSerializer;
 import i2f.serialize.std.str.json.IJsonSerializer;

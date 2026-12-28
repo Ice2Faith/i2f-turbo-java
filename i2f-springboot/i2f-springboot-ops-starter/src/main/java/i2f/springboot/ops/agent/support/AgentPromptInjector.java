@@ -1,9 +1,9 @@
 package i2f.springboot.ops.agent.support;
 
-import i2f.ai.std.agent.hitl.HitlAgentSession;
-import i2f.ai.std.agent.hitl.HitlMessage;
-import i2f.ai.std.agent.hitl.HitlPromptInjector;
-import i2f.ai.std.agent.hitl.internal.HitlContextInjector;
+import i2f.ai.std.agent.HitlAgentSession;
+import i2f.ai.std.agent.HitlMessage;
+import i2f.ai.std.agent.HitlPromptInjector;
+import i2f.ai.std.agent.internal.HitlContextInjector;
 import i2f.ai.std.model.message.impl.SystemMessage;
 import i2f.ai.std.prompts.AgentsPrompt;
 import i2f.ai.std.tools.SessionRecordTools;

@@ -21,7 +21,7 @@
     -->
 
     <properties>
-        <main.class>i2f.ai.std.agent.hitl.test.HitlSmokeTest</main.class>
+        <main.class>i2f.ai.std.agent.test.HitlSmokeTest</main.class>
     </properties>
 
     <dependencies>

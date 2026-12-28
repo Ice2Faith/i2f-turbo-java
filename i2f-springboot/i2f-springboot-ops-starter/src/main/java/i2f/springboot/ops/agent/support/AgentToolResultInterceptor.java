@@ -1,6 +1,6 @@
 package i2f.springboot.ops.agent.support;
 
-import i2f.ai.std.agent.hitl.tool.HitlToolCallInterceptor;
+import i2f.ai.std.agent.tool.HitlToolCallInterceptor;
 import i2f.ai.std.tool.ToolBaseCallRequest;
 import i2f.ai.std.tool.ToolManagerContract;
 import i2f.springboot.ops.agent.service.AgentActiveRun;

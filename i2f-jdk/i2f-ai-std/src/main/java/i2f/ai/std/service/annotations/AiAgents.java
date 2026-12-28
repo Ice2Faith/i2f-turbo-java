@@ -1,7 +1,7 @@
 package i2f.ai.std.service.annotations;
 
 
-import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.HitlAgent;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;

@@ -1,21 +1,21 @@
-package i2f.ai.std.agent.hitl.plugin;
+package i2f.ai.std.agent.plugin;
 
-import i2f.ai.std.agent.hitl.*;
-import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
-import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
-import i2f.ai.std.agent.hitl.plugin.approval.ApprovalPolicy;
-import i2f.ai.std.agent.hitl.plugin.compress.CompressDecision;
-import i2f.ai.std.agent.hitl.plugin.compress.HistoryCompressPolicy;
-import i2f.ai.std.agent.hitl.plugin.message.HitlMessageStage;
-import i2f.ai.std.agent.hitl.plugin.message.MessageCodec;
-import i2f.ai.std.agent.hitl.plugin.message.MessageLifecycleHook;
-import i2f.ai.std.agent.hitl.plugin.prompt.PromptContributor;
-import i2f.ai.std.agent.hitl.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.hitl.runtime.impl.ContextHitlRuntimeContext;
-import i2f.ai.std.agent.hitl.runtime.impl.DefaultHitlRuntimeContext;
-import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.*;
+import i2f.ai.std.agent.event.HitlAgentEvent;
+import i2f.ai.std.agent.event.HitlAgentEventType;
+import i2f.ai.std.agent.plugin.approval.ApprovalPolicy;
+import i2f.ai.std.agent.plugin.compress.CompressDecision;
+import i2f.ai.std.agent.plugin.compress.HistoryCompressPolicy;
+import i2f.ai.std.agent.plugin.message.HitlMessageStage;
+import i2f.ai.std.agent.plugin.message.MessageCodec;
+import i2f.ai.std.agent.plugin.message.MessageLifecycleHook;
+import i2f.ai.std.agent.plugin.prompt.PromptContributor;
+import i2f.ai.std.agent.plugin.prompt.PromptSection;
+import i2f.ai.std.agent.runtime.impl.ContextHitlRuntimeContext;
+import i2f.ai.std.agent.runtime.impl.DefaultHitlRuntimeContext;
+import i2f.ai.std.agent.runtime.impl.DelegatingHitlRuntimeContext;
+import i2f.ai.std.agent.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.tool.HitlToolCallApprovalStrategy;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.impl.UserMessage;
@@ -28,7 +28,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-import static i2f.ai.std.agent.hitl.plugin.HitlPluginTestSupport.*;
+import static i2f.ai.std.agent.plugin.HitlPluginTestSupport.*;
 
 /**
  * HitlAgent 消息阶段与历史压缩/审批插件机制单元测试（plain main 风格，无网络依赖）

@@ -1,9 +1,9 @@
 package i2f.springboot.ops.agent.service;
 
-import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.HitlAgentSession;
-import i2f.ai.std.agent.hitl.HitlMessage;
+import i2f.ai.std.agent.HitlAgent;
+import i2f.ai.std.agent.HitlAgentContext;
+import i2f.ai.std.agent.HitlAgentSession;
+import i2f.ai.std.agent.HitlMessage;
 import i2f.ai.std.tools.LocalFileTools;
 import i2f.ai.std.tools.TruthStoreTools;
 import i2f.springboot.ops.agent.data.AgentEventTypes;

@@ -1,7 +1,7 @@
 package i2f.springboot.ops.agent.service;
 
-import i2f.ai.std.agent.hitl.HitlAgentContext;
-import i2f.ai.std.agent.hitl.tool.impl.FullAccessHitlToolCallApprovalStrategy;
+import i2f.ai.std.agent.HitlAgentContext;
+import i2f.ai.std.agent.tool.impl.FullAccessHitlToolCallApprovalStrategy;
 import i2f.springboot.ops.agent.data.AgentOperateDto;
 
 /**

@@ -1,10 +1,10 @@
 package i2f.springboot.ops.agent.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import i2f.ai.std.agent.hitl.*;
-import i2f.ai.std.agent.hitl.runtime.HitlRuntimeContext;
-import i2f.ai.std.agent.hitl.runtime.impl.DelegatingHitlRuntimeContext;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.*;
+import i2f.ai.std.agent.runtime.HitlRuntimeContext;
+import i2f.ai.std.agent.runtime.impl.DelegatingHitlRuntimeContext;
+import i2f.ai.std.agent.tool.HitlToolCallApproval;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolManager;

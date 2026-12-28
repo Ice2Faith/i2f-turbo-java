@@ -1,8 +1,8 @@
 package i2f.ai.std.service.test;
 
-import i2f.ai.std.agent.hitl.HitlAgent;
-import i2f.ai.std.agent.hitl.service.HitlServiceDynamicProxyHandler;
-import i2f.ai.std.agent.hitl.service.HitlServices;
+import i2f.ai.std.agent.HitlAgent;
+import i2f.ai.std.agent.service.HitlServiceDynamicProxyHandler;
+import i2f.ai.std.agent.service.HitlServices;
 import i2f.context.impl.ListableNamingContext;
 import i2f.context.std.INamingContext;
 

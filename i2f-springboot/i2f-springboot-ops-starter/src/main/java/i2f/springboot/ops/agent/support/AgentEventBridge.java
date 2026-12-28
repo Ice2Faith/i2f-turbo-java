@@ -1,10 +1,10 @@
 package i2f.springboot.ops.agent.support;
 
-import i2f.ai.std.agent.hitl.HitlAgentSession;
-import i2f.ai.std.agent.hitl.HitlMessage;
-import i2f.ai.std.agent.hitl.event.HitlAgentEvent;
-import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
-import i2f.ai.std.agent.hitl.tool.HitlToolCallApproval;
+import i2f.ai.std.agent.HitlAgentSession;
+import i2f.ai.std.agent.HitlMessage;
+import i2f.ai.std.agent.event.HitlAgentEvent;
+import i2f.ai.std.agent.event.HitlAgentEventType;
+import i2f.ai.std.agent.tool.HitlToolCallApproval;
 import i2f.ai.std.model.AiRequest;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.impl.SystemMessage;

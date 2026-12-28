@@ -1,6 +1,6 @@
 package i2f.ai.std.service.test;
 
-import i2f.ai.std.agent.hitl.HitlAgent;
+import i2f.ai.std.agent.HitlAgent;
 import i2f.ai.std.service.annotations.*;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.annotations.Tool;

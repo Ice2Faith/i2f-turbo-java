@@ -1,6 +1,6 @@
 package i2f.springboot.ops.agent.data;
 
-import i2f.ai.std.agent.hitl.event.HitlAgentEventType;
+import i2f.ai.std.agent.event.HitlAgentEventType;
 
 /**
  * Agent 模块 SSE 事件类型常量
