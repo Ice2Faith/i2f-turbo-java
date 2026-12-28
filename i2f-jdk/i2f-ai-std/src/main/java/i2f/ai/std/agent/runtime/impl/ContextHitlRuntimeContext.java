@@ -1,7 +1,7 @@
 package i2f.ai.std.agent.runtime.impl;
 
 import i2f.ai.std.agent.HitlAgent;
-import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
+import i2f.ai.std.agent.plugin.HitlPluginRegistry;
 import i2f.ai.std.agent.plugin.registry.ContextHitlPluginRegistry;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.model.AiModel;
@@ -100,7 +100,7 @@ public class ContextHitlRuntimeContext implements HitlRuntimeContext {
     }
 
     @Override
-    public IHitlPluginRegistry plugins() {
+    public HitlPluginRegistry plugins() {
         return new ContextHitlPluginRegistry(context);
     }
 }

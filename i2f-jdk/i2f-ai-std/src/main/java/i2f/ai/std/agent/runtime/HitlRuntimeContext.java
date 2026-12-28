@@ -1,7 +1,6 @@
 package i2f.ai.std.agent.runtime;
 
 import i2f.ai.std.agent.plugin.HitlPluginRegistry;
-import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.rag.RagEmbeddingCache;
 import i2f.ai.std.rag.RagWorker;
@@ -69,7 +68,7 @@ public interface HitlRuntimeContext {
     /**
      * 插件注册表：默认返回空注册表（可由容器 / Agent / Session 编程式提供）
      */
-    default IHitlPluginRegistry plugins() {
-        return HitlPluginRegistry.EMPTY;
+    default HitlPluginRegistry plugins() {
+        return HitlPluginRegistry.empty();
     }
 }

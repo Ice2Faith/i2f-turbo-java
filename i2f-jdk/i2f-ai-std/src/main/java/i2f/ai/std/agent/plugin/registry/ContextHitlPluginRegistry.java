@@ -1,7 +1,7 @@
 package i2f.ai.std.agent.plugin.registry;
 
 import i2f.ai.std.agent.plugin.HitlAgentPlugin;
-import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
+import i2f.ai.std.agent.plugin.HitlPluginRegistry;
 import i2f.context.impl.ListableNamingContext;
 import i2f.context.std.IContext;
 import lombok.Data;
@@ -23,7 +23,7 @@ import java.util.List;
  */
 @Data
 @NoArgsConstructor
-public class ContextHitlPluginRegistry implements IHitlPluginRegistry {
+public class ContextHitlPluginRegistry implements HitlPluginRegistry {
     /**
      * 依赖容器，默认空容器（未注册任何 Bean）
      */

@@ -9,6 +9,7 @@ import i2f.ai.std.agent.plugin.message.MessageLifecycleHook;
 import i2f.ai.std.agent.plugin.model.ModelCallAround;
 import i2f.ai.std.agent.plugin.model.ModelCallHook;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
+import i2f.ai.std.agent.plugin.registry.UnmodifiableHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.tool.ToolCallAround;
 import i2f.ai.std.agent.plugin.tool.ToolContributor;
 import i2f.ai.std.agent.plugin.tool.ToolFilter;
@@ -21,7 +22,7 @@ import java.util.Map;
 /**
  * HitlAgent 插件管线（不可变快照）
  * <p>
- * 由 {@link IHitlPluginRegistry} 解析出各扩展点能力列表，构造时一次性快照，单轮推理过程中不再变化。
+ * 由 {@link HitlPluginRegistry} 解析出各扩展点能力列表，构造时一次性快照，单轮推理过程中不再变化。
  *
  * @author Ice2Faith
  * @date 2026/12/20
@@ -29,7 +30,7 @@ import java.util.Map;
  */
 public class HitlPipeline {
 
-    protected final HitlPluginRegistry registry;
+    protected final UnmodifiableHitlPluginRegistry registry;
     protected final List<PromptContributor> promptContributors;
     protected final List<MessageLifecycleHook> messageLifecycleHooks;
     protected final List<MessageCodec> messageCodecs;
@@ -43,14 +44,14 @@ public class HitlPipeline {
     protected final List<ApprovalPolicy> approvalPolicies;
     protected final Map<String, MessageCodec> messageCodecMap;
 
-    public HitlPipeline(IHitlPluginRegistry registry) {
+    public HitlPipeline(HitlPluginRegistry registry) {
         if (registry == null) {
-            this.registry = HitlPluginRegistry.EMPTY;
-        } else if (registry instanceof HitlPluginRegistry) {
-            this.registry = (HitlPluginRegistry) registry;
+            this.registry = HitlPluginRegistry.empty();
+        } else if (registry instanceof UnmodifiableHitlPluginRegistry) {
+            this.registry = (UnmodifiableHitlPluginRegistry) registry;
         } else {
             // 动态注册表：构造时一次性快照为不可变集合，避免各能力列表重复查询容器
-            this.registry = IHitlPluginRegistry.of(registry.plugins());
+            this.registry = HitlPluginRegistry.of(registry.plugins());
         }
         this.promptContributors = this.registry.pluginsOf(PromptContributor.class);
         this.messageLifecycleHooks = this.registry.pluginsOf(MessageLifecycleHook.class);
@@ -73,7 +74,7 @@ public class HitlPipeline {
         this.messageCodecMap = Collections.unmodifiableMap(codecMap);
     }
 
-    public IHitlPluginRegistry registry() {
+    public HitlPluginRegistry registry() {
         return registry;
     }
 

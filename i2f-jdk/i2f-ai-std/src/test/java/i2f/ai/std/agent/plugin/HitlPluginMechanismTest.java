@@ -13,6 +13,7 @@ import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
 import i2f.ai.std.agent.plugin.prompt.PromptSlot;
 import i2f.ai.std.agent.plugin.registry.ContextHitlPluginRegistry;
+import i2f.ai.std.agent.plugin.registry.UnmodifiableHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.tool.ToolContributor;
 import i2f.ai.std.agent.plugin.tool.ToolFilter;
 import i2f.ai.std.agent.tool.HitlToolCallInterceptor;
@@ -81,13 +82,13 @@ public class HitlPluginMechanismTest {
         NamedPlugin c = new NamedPlugin("c", 5);
         NamedPlugin b2 = new NamedPlugin("b", 20);
 
-        HitlPluginRegistry r1 = IHitlPluginRegistry.of(a, b);
+        UnmodifiableHitlPluginRegistry r1 = HitlPluginRegistry.of(a, b);
         List<HitlAgentPlugin> list1 = r1.plugins();
         eq(2, list1.size(), "registry size");
         same(b, list1.get(0), "stable order asc first");
         same(a, list1.get(1), "stable order asc second");
 
-        HitlPluginRegistry merged = IHitlPluginRegistry.merge(r1, IHitlPluginRegistry.of(c, b2));
+        UnmodifiableHitlPluginRegistry merged = HitlPluginRegistry.merge(r1, HitlPluginRegistry.of(c, b2));
         List<HitlAgentPlugin> mergedList = merged.plugins();
         eq(3, mergedList.size(), "merged size");
         same(c, mergedList.get(0), "merged order 0");
@@ -98,9 +99,9 @@ public class HitlPluginMechanismTest {
         check(merged.contains(b2), "contains plugin");
         check(!merged.contains(b), "overridden plugin removed");
 
-        check(IHitlPluginRegistry.merge().isEmpty(), "merge empty");
-        check(IHitlPluginRegistry.of((HitlAgentPlugin[]) null).isEmpty(), "of null empty");
-        check(IHitlPluginRegistry.of(new HitlAgentPlugin[0]).isEmpty(), "of empty");
+        check(HitlPluginRegistry.merge().isEmpty(), "merge empty");
+        check(HitlPluginRegistry.of((HitlAgentPlugin[]) null).isEmpty(), "of null empty");
+        check(HitlPluginRegistry.of(new HitlAgentPlugin[0]).isEmpty(), "of empty");
         pass();
     }
 
@@ -112,7 +113,7 @@ public class HitlPluginMechanismTest {
 
         // 容器动态注册表：每次 plugins() 查询容器最新内容并稳定排序
         ListableNamingContext naming = new ListableNamingContext();
-        IHitlPluginRegistry registry = IHitlPluginRegistry.of(naming);
+        HitlPluginRegistry registry = HitlPluginRegistry.of(naming);
         check(registry.isEmpty(), "context registry empty initially");
 
         NamedPlugin p1 = new NamedPlugin("ctx-1", 20);
@@ -127,7 +128,7 @@ public class HitlPluginMechanismTest {
         eq(2, registry.pluginsOf(NamedPlugin.class).size(), "context registry filter by type");
 
         // merge 时对动态注册表做快照，后续容器变化不影响快照
-        HitlPluginRegistry merged = IHitlPluginRegistry.merge(registry);
+        UnmodifiableHitlPluginRegistry merged = HitlPluginRegistry.merge(registry);
         eq(2, merged.plugins().size(), "merge dynamic registry snapshot size");
         naming.addBean("ctx-3-bean", new NamedPlugin("ctx-3", 30));
         eq(2, merged.plugins().size(), "merge result remains snapshot");

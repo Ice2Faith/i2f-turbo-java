@@ -124,9 +124,11 @@ public interface HitlAgentPlugin {
 ### 3.3 排序、启用与合并
 
 -
+
 插件注册表统一接口 `IHitlPluginRegistry`：`plugins()`、`pluginsOf(Class)`、`pluginOfName`、`contains`、`isEmpty`、`enabled(plugin, session)`
 ；静态工厂均上提到接口：`of(Collection)` / `of(HitlAgentPlugin...)` 返回不可变实现 `HitlPluginRegistry`
 （空集合返回 `HitlPluginRegistry.EMPTY`），`of(IContext)` 返回容器动态实现 `ContextHitlPluginRegistry`；
+
 - `HitlPluginRegistry` 构造时过滤 `null`，按 `order` 升序稳定排序（`Collections.sort` 稳定，`order`
   相同保持注册顺序），`plugins()` 返回不可变列表；
 - `ContextHitlPluginRegistry` 基于 `IContext` 动态获取插件：每次 `plugins()` 查询 `getBeans(HitlAgentPlugin.class)`
@@ -842,8 +844,8 @@ public interface HitlRuntimeContext {
 ### 16.1 落地文件
 
 - 新增 `plugin` 包，按功用拆分子包且接口实现分离（接口与数据模型在功能子包，实现放对应 `impl` 子包）：
-    -
-    根包（核心骨架）：`HitlAgentPlugin`、`IHitlPluginRegistry`、`HitlPluginRegistry`、`HitlPipeline`、`HitlTurnContext`、`HitlPluginSupport`；
+  -
+  根包（核心骨架）：`HitlAgentPlugin`、`IHitlPluginRegistry`、`HitlPluginRegistry`、`HitlPipeline`、`HitlTurnContext`、`HitlPluginSupport`；
     - `plugin.registry`：`ContextHitlPluginRegistry`（基于 `IContext` 的动态注册表实现）；
     - `plugin.prompt`：`PromptContributor`、`PromptSection`、`PromptSlot`；
       `plugin.prompt.impl`：`DynamicToolPromptContributor`（`builtin:prompt:dynamic-tool-loader`, 100）、

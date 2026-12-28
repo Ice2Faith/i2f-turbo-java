@@ -369,7 +369,7 @@ class HitlPluginMessageMechanismTest {
         DefaultHitlRuntimeContext runtime = new DefaultHitlRuntimeContext();
         NamedPlugin sharedContainer = new NamedPlugin("shared", 1);
         NamedPlugin containerOnly = new NamedPlugin("containerOnly", 1);
-        runtime.setPlugins(IHitlPluginRegistry.of(sharedContainer, containerOnly));
+        runtime.setPlugins(HitlPluginRegistry.of(sharedContainer, containerOnly));
         runtime.setModel(new FakeModel());
         agent.setRuntimeContext(runtime);
         NamedPlugin sharedAgent = new NamedPlugin("shared", 1);
@@ -400,7 +400,7 @@ class HitlPluginMessageMechanismTest {
         DefaultHitlRuntimeContext parent = new DefaultHitlRuntimeContext();
         NamedPlugin parentShared = new NamedPlugin("shared", 1);
         NamedPlugin parentOnly = new NamedPlugin("parentOnly", 1);
-        parent.setPlugins(IHitlPluginRegistry.of(parentShared, parentOnly));
+        parent.setPlugins(HitlPluginRegistry.of(parentShared, parentOnly));
         parent.setModel(new FakeModel());
         NamedPlugin delegatedShared = new NamedPlugin("shared", 1);
         NamedPlugin delegatedExtra = new NamedPlugin("delegatedExtra", 1);

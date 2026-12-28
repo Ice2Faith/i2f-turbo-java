@@ -2,7 +2,10 @@ package i2f.ai.std.agent;
 
 import i2f.ai.std.agent.event.HitlAgentEventType;
 import i2f.ai.std.agent.internal.*;
-import i2f.ai.std.agent.plugin.*;
+import i2f.ai.std.agent.plugin.HitlAgentPlugin;
+import i2f.ai.std.agent.plugin.HitlPipeline;
+import i2f.ai.std.agent.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.message.HitlMessageStage;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.runtime.impl.DefaultHitlRuntimeContext;
@@ -58,7 +61,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * Agent 级编程式插件注册表（合并优先级高于容器插件、低于 Session 级插件）
      */
-    protected IHitlPluginRegistry plugins = HitlPluginRegistry.EMPTY;
+    protected HitlPluginRegistry plugins = HitlPluginRegistry.empty();
 
     public static ExecutorService createPool(int coreSize, int maxSize, int queueSize) {
         return new ThreadPoolExecutor(coreSize, maxSize,
@@ -72,8 +75,8 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
     /**
      * 编程式设置 Agent 级插件注册表（覆盖式，返回当前 Agent 便于链式）
      */
-    public HitlAgent plugins(IHitlPluginRegistry plugins) {
-        this.plugins = plugins == null ? HitlPluginRegistry.EMPTY : plugins;
+    public HitlAgent plugins(HitlPluginRegistry plugins) {
+        this.plugins = plugins == null ? HitlPluginRegistry.empty() : plugins;
         return this;
     }
 
@@ -81,15 +84,15 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * 编程式设置 Agent 级插件（覆盖式，返回当前 Agent 便于链式）
      */
     public HitlAgent plugins(HitlAgentPlugin... plugins) {
-        return plugins(IHitlPluginRegistry.of(plugins));
+        return plugins(HitlPluginRegistry.of(plugins));
     }
 
     /**
      * 编程式追加 Agent 级插件（按 name 合并，同名后者覆盖前者，返回当前 Agent 便于链式）
      */
     public HitlAgent addPlugin(HitlAgentPlugin... plugins) {
-        IHitlPluginRegistry current = this.plugins == null ? HitlPluginRegistry.EMPTY : this.plugins;
-        this.plugins = IHitlPluginRegistry.merge(current, IHitlPluginRegistry.of(plugins));
+        HitlPluginRegistry current = this.plugins == null ? HitlPluginRegistry.empty() : this.plugins;
+        this.plugins = HitlPluginRegistry.merge(current, HitlPluginRegistry.of(plugins));
         return this;
     }
 

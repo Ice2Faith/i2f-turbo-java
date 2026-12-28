@@ -4,7 +4,6 @@ import i2f.ai.std.agent.event.HitlAgentEvent;
 import i2f.ai.std.agent.plugin.HitlAgentPlugin;
 import i2f.ai.std.agent.plugin.HitlPipeline;
 import i2f.ai.std.agent.plugin.HitlPluginRegistry;
-import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.agent.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.tool.HitlToolPreCalledResult;
@@ -215,7 +214,7 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      */
     @EqualsAndHashCode.Exclude
     @ToString.Exclude
-    protected transient IHitlPluginRegistry plugins = HitlPluginRegistry.EMPTY;
+    protected transient HitlPluginRegistry plugins = HitlPluginRegistry.empty();
 
     /**
      * 会话级解析后的不可变插件管线快照（不参与序列化，懒重建）
@@ -436,29 +435,29 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
     /**
      * 获取会话级插件注册表（非空）
      */
-    public IHitlPluginRegistry getPlugins() {
-        return plugins == null ? HitlPluginRegistry.EMPTY : plugins;
+    public HitlPluginRegistry getPlugins() {
+        return plugins == null ? HitlPluginRegistry.empty() : plugins;
     }
 
     /**
      * 设置会话级插件注册表（覆盖式，置管线脏标记以便下次驱动重建）
      */
-    public void setPlugins(IHitlPluginRegistry plugins) {
-        this.plugins = plugins == null ? HitlPluginRegistry.EMPTY : plugins;
+    public void setPlugins(HitlPluginRegistry plugins) {
+        this.plugins = plugins == null ? HitlPluginRegistry.empty() : plugins;
         this.pluginPipelineDirty = true;
     }
 
     /**
      * 获取会话级插件注册表（{@link #getPlugins()} 的便捷别名）
      */
-    public IHitlPluginRegistry pluginRegistry() {
+    public HitlPluginRegistry pluginRegistry() {
         return getPlugins();
     }
 
     /**
      * 编程式设置会话级插件（覆盖式，返回当前会话便于链式）
      */
-    public HitlAgentSession plugins(IHitlPluginRegistry plugins) {
+    public HitlAgentSession plugins(HitlPluginRegistry plugins) {
         setPlugins(plugins);
         return this;
     }
@@ -467,7 +466,7 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      * 编程式设置会话级插件（覆盖式，返回当前会话便于链式）
      */
     public HitlAgentSession plugins(HitlAgentPlugin... plugins) {
-        setPlugins(IHitlPluginRegistry.of(plugins));
+        setPlugins(HitlPluginRegistry.of(plugins));
         return this;
     }
 
@@ -475,7 +474,7 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
      * 编程式追加会话级插件（按 name 合并，同名后者覆盖前者，返回当前会话便于链式）
      */
     public HitlAgentSession addPlugin(HitlAgentPlugin... plugins) {
-        setPlugins(IHitlPluginRegistry.merge(getPlugins(), IHitlPluginRegistry.of(plugins)));
+        setPlugins(HitlPluginRegistry.merge(getPlugins(), HitlPluginRegistry.of(plugins)));
         return this;
     }
 

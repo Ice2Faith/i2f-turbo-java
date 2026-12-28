@@ -5,7 +5,10 @@ import i2f.ai.std.agent.HitlAgentContext;
 import i2f.ai.std.agent.HitlAgentSession;
 import i2f.ai.std.agent.HitlMessage;
 import i2f.ai.std.agent.event.HitlAgentEventType;
-import i2f.ai.std.agent.plugin.*;
+import i2f.ai.std.agent.plugin.HitlPipeline;
+import i2f.ai.std.agent.plugin.HitlPluginRegistry;
+import i2f.ai.std.agent.plugin.HitlPluginSupport;
+import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.compress.CompressDecision;
 import i2f.ai.std.agent.plugin.compress.HistoryCompressPolicy;
 import i2f.ai.std.agent.plugin.impl.HitlBuiltinPlugins;
@@ -16,6 +19,7 @@ import i2f.ai.std.agent.plugin.message.MessageLifecycleHook;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
 import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.registry.UnmodifiableHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.tool.ToolContributor;
 import i2f.ai.std.agent.plugin.tool.ToolFilter;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
@@ -54,15 +58,15 @@ public class HitlPluginCoordinator {
      */
     public HitlPipeline buildPipeline(HitlAgentSession session) {
         HitlRuntimeContext runtime = agent.resolveRuntime(session);
-        IHitlPluginRegistry containerPlugins = runtime.plugins();
-        IHitlPluginRegistry agentPlugins = agent.getPlugins() == null ? HitlPluginRegistry.EMPTY : agent.getPlugins();
-        IHitlPluginRegistry sessionPlugins = session == null ? HitlPluginRegistry.EMPTY : session.pluginRegistry();
-        HitlPluginRegistry merged = IHitlPluginRegistry.merge(
+        HitlPluginRegistry containerPlugins = runtime.plugins();
+        HitlPluginRegistry agentPlugins = agent.getPlugins() == null ? HitlPluginRegistry.empty() : agent.getPlugins();
+        HitlPluginRegistry sessionPlugins = session == null ? HitlPluginRegistry.empty() : session.pluginRegistry();
+        UnmodifiableHitlPluginRegistry merged = HitlPluginRegistry.merge(
                 HitlBuiltinPlugins.registry(),
                 HitlLegacyAdapterPlugins.registry(),
-                containerPlugins == null ? HitlPluginRegistry.EMPTY : containerPlugins,
+                containerPlugins == null ? HitlPluginRegistry.empty() : containerPlugins,
                 agentPlugins,
-                sessionPlugins == null ? HitlPluginRegistry.EMPTY : sessionPlugins
+                sessionPlugins == null ? HitlPluginRegistry.empty() : sessionPlugins
         );
         return new HitlPipeline(merged);
     }
@@ -87,7 +91,7 @@ public class HitlPluginCoordinator {
             }
         }
         HitlPipeline pipeline = session.getPluginPipeline();
-        return pipeline == null ? new HitlPipeline(HitlPluginRegistry.EMPTY) : pipeline;
+        return pipeline == null ? new HitlPipeline(HitlPluginRegistry.empty()) : pipeline;
     }
 
     /**

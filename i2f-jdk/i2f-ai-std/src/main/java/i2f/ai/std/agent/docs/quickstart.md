@@ -199,7 +199,7 @@ HitlAgent
 ，环绕链中越小越靠外层）；`enabled(session)` 默认 `true`，返回 `false` 时本轮跳过。
 
 ```java
-import i2f.ai.std.agent.plugin.IHitlPluginRegistry;
+
 import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.approval.ApprovalPolicy;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
