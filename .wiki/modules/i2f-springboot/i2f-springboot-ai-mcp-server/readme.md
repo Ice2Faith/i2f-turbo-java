@@ -14,17 +14,17 @@
 
 ## 模块依赖
 
-| GroupId                  | ArtifactId                          | Scope    | Optional | 说明                                                                                                                                                                                                                                                                            |
-|--------------------------|-------------------------------------|----------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| i2f.turbo                | i2f-ai-std                          | compile  | false    | 工具链与 MCP 服务端标准契约：`@Tool`/`@Tools`/`@ToolParam`、`ToolBaseCallRequest`、`ToolManager`/`ContextAppToolManager`，及 `mcp.server` 的 `McpServerProvider`/`BasicMcpServerProvider`/`McpServerExposer`/`BasicMcpServerExposer`/`McpServerExposeRule`（三栈共享的工具暴露/调用内核）                     |
-| i2f.turbo                | i2f-ai-rest-openai                  | compile  | false    | MCP 契约层：`simple` 协议（`HttpSimpleMcpServer`/`Impl`、`HttpSimpleMcpConstants`、`McpCallPayloadDto`）与 `official` 共享协议模型（`v2024`：`OfficialMcpConstants`、`JsonRpcRequest/Response`、`JsonRpc*Result`；`v2026`：`OfficialMcpConstantsV2026`、`JsonRpcResponseV2026`、`JsonRpc*ResultV2026`） |
-| i2f.turbo                | i2f-spring-core                     | compile  | false    | `SpringContext`（`IContext` 的 Spring 容器适配）——现仅由 `provider` 层的 `ContextAppToolManager` 使用，作为工具扫描来源                                                                                                                                                                              |
-| i2f.turbo                | i2f-spring-web                      | compile  | false    | Spring Web 工具集（源码直接使用其传递引入的 `JacksonJsonSerializer`）                                                                                                                                                                                                                          |
-| org.projectlombok        | lombok                              | compile  | false    | 编译期代码生成（`@Data`/`@Slf4j`）                                                                                                                                                                                                                                                     |
-| org.springframework.boot | spring-boot-starter                 | provided | true     | Spring Boot 自动装配基础                                                                                                                                                                                                                                                            |
-| org.springframework.boot | spring-boot-configuration-processor | provided | true     | `@ConfigurationProperties` 配置元数据生成                                                                                                                                                                                                                                            |
-| org.springframework.boot | spring-boot-starter-web             | provided | true     | 各栈的 Spring MVC 传输所需（Servlet、`RestController`）                                                                                                                                                                                                                                 |
-| io.netty                 | netty-all                           | provided | true     | Netty 传输所需（模块内显式指定 4.1.65.Final）                                                                                                                                                                                                                                              |
+| GroupId                  | ArtifactId                          | Scope    | Optional | 说明                                                                                                                                                                                                                                                                                                                                                          |
+|--------------------------|-------------------------------------|----------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| i2f.turbo                | i2f-ai-std                          | compile  | false    | 工具链与 MCP 服务端标准契约：`@Tool`/`@Tools`/`@ToolParam`、`ToolBaseCallRequest`、`ToolManager`/`ContextAppToolManager`，及 `mcp.server` 的 `McpServerProvider`/`BasicMcpServerProvider`/`McpServerExposer`/`BasicMcpServerExposer`/`McpServerExposeRule`（三栈共享的工具暴露/调用内核）                                                                                                   |
+| i2f.turbo                | i2f-ai-rest-openai                  | compile  | false    | MCP 契约层：`simple` 协议（`HttpSimpleMcpServer`/`Impl`、`HttpSimpleServerAppDetailProvider`/`StaticHttpSimpleServerAppDetailProvider`、`HttpSimpleMcpConstants`、`McpCallPayloadDto`）与 `official` 共享协议模型（`v2024`：`OfficialMcpConstants`、`JsonRpcRequest/Response`、`JsonRpc*Result`；`v2026`：`OfficialMcpConstantsV2026`、`JsonRpcResponseV2026`、`JsonRpc*ResultV2026`） |
+| i2f.turbo                | i2f-spring-core                     | compile  | false    | `SpringContext`（`IContext` 的 Spring 容器适配）——现仅由 `provider` 层的 `ContextAppToolManager` 使用，作为工具扫描来源                                                                                                                                                                                                                                                            |
+| i2f.turbo                | i2f-spring-web                      | compile  | false    | Spring Web 工具集（源码直接使用其传递引入的 `JacksonJsonSerializer`）                                                                                                                                                                                                                                                                                                        |
+| org.projectlombok        | lombok                              | compile  | false    | 编译期代码生成（`@Data`/`@Slf4j`）                                                                                                                                                                                                                                                                                                                                   |
+| org.springframework.boot | spring-boot-starter                 | provided | true     | Spring Boot 自动装配基础                                                                                                                                                                                                                                                                                                                                          |
+| org.springframework.boot | spring-boot-configuration-processor | provided | true     | `@ConfigurationProperties` 配置元数据生成                                                                                                                                                                                                                                                                                                                          |
+| org.springframework.boot | spring-boot-starter-web             | provided | true     | 各栈的 Spring MVC 传输所需（Servlet、`RestController`）                                                                                                                                                                                                                                                                                                               |
+| io.netty                 | netty-all                           | provided | true     | Netty 传输所需（模块内显式指定 4.1.65.Final）                                                                                                                                                                                                                                                                                                                            |
 
 > 注意：源码直接使用的 `JacksonJsonSerializer` 属于 `i2f-extension-jackson`，本模块 POM 未显式声明，实际由 `i2f-spring-web` 传递引入。
 
@@ -48,7 +48,10 @@ HTTP/验签/协议边界上互不复用、各自独立装配，但共享一个�
   因 `@ConditionalOnMissingBean(ToolManager.class)` 退让；此时 MCP 侧看到的工具名会带 `app_context.`
   或 `<provider>.` 前缀（前缀由 `AbstractMcpToolGatewayManager.wrapPrefixName` 拼接）。
 
-- **simple 私有协议栈**：内核为 `i2f-ai-rest-openai` 的 `HttpSimpleMcpServerImpl`，带 HMAC-SHA256 验签 + 时间窗 + nonce 防重放 + 上下文透传；REST 路径分离（`GET /mcp/tool/list`、`/mcp/tool/call`），提供 Spring Web MVC（共享宿主端口）与 Netty（独立端口）两条传输。
+- **simple 私有协议栈**：内核为 `i2f-ai-rest-openai` 的 `HttpSimpleMcpServerImpl`，带 HMAC-SHA256 验签 + 时间窗 + nonce
+  防重放 + 上下文透传；验签时经可插拔的 `HttpSimpleServerAppDetailProvider` 按 `appId`
+  解析应用密钥（默认 `StaticHttpSimpleServerAppDetailProvider` 装载 `simple.app-list`）；REST
+  路径分离（`GET /mcp/tool/list`、`/mcp/tool/call`），提供 Spring Web MVC（共享宿主端口）与 Netty（独立端口）两条传输。
 - **official.v2024 有状态栈**：对齐官方 MCP 规范（protocolVersion `2024-11-05`，底层 JSON-RPC 2.0），单一 `POST /v2024/mcp` 端点按请求体 `method` 路由 `initialize`/`tools/list`/`tools/call`，`DELETE /v2024/mcp` 为会话终止占位；鉴权为可插拔的 `StreamMcpServerAuthFilter`（内置 Bearer Token 静态实现）。
 - **official.v2026 无状态栈**：对齐官方 `2026-07-28` 无状态规范——无 initialize 握手与会话，方法路由为 `server/discover`/`tools/list`/`tools/call`；协议版本随每个请求经 `MCP-Protocol-Version` 头与 `params._meta` 双通道声明且须一致；`Mcp-Method`/`Mcp-Name` 镜像头须与请求体一致；result 携带必填 `resultType` 与 `_meta.serverInfo`，`tools/list`/`server/discover` 另带 `ttlMs`/`cacheScope` 缓存语义。
 
@@ -62,10 +65,13 @@ flowchart TD
     APP["Spring Boot 应用"]
     subgraph simple["simple 私有协议栈 (HMAC)"]
         SM["SimpleMcpServerAutoConfiguration"]
+        ADP["HttpSimpleServerAppDetailProvider<br/>(默认 Static: app-list)"]
         SS["httpSimpleMcpServer / HttpSimpleMcpServerImpl"]
         CTRL["SpringHttpSimpleMcpController (GET /mcp/tool/*)"]
         HN["HttpSimpleMcpInBoundHandler + NettyHttpSimpleMcpServer (端口 23745)"]
+        SM --> ADP
         SM --> SS
+        ADP -->|"按 appId 查 appKey"| SS
         SM --> CTRL --> SS
         SM --> HN --> SS
     end
@@ -103,14 +109,14 @@ flowchart TD
 
 ### 自动装配结构
 
-| 自动配置类                                                                            | 开关（默认值）                                           | 装配产物                                                                                                                                                        | 附加条件                                                                                                                                                                                                                                        |
-|----------------------------------------------------------------------------------|---------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `provider.McpServerProviderAutoConfiguration`（新增）                                | `...server.provider.enable`（true）                 | `toolManager`（`ContextAppToolManager`）+ `mcpServerExposer`（`BasicMcpServerExposer`）+ `mcpServerProvider`（`BasicMcpServerProvider`）                          | 三个 Bean 各带 `@ConditionalOnMissingBean`；`exposer` 由 `provider.rules`/`default-expose` 驱动；是三栈的共享上游；类级 `@AutoConfigureOrder(6000)` + `@AutoConfigureAfter(name = "i2f.springboot.ai.tools.AiToolsAutoConfiguration")`（类名引用，缺 ai-starter 时自动失效） |
-| `simple.SimpleMcpServerAutoConfiguration`                                        | `...server.simple.enable`（true）                   | `httpSimpleMcpServer`（`HttpSimpleMcpServerImpl`，注入 `mcpServerProvider`）                                                                                     | `@AutoConfigureAfter(McpServerProviderAutoConfiguration)` + Bean 级子开关 `...simple.server.enable`（true）+ `@ConditionalOnMissingBean(HttpSimpleMcpServer)`                                                                                     |
-| `simple.springweb.SimpleSpringWebMcpServerAutoConfiguration`                     | `...simple.springweb.enable`（true）                | `springHttpSimpleMcpController`                                                                                                                             | `@ConditionalOnClass(RestController)`、`@AutoConfigureAfter` simple 主配置                                                                                                                                                                      |
-| `simple.netty.SimpleNettyMcpServerAutoConfiguration`                             | `...simple.netty.enable`（false）                   | `httpSimpleMcpInBoundHandler` + `nettyHttpSimpleMcpServer`                                                                                                  | `@ConditionalOnClass(ServerBootstrap)`、子开关 `...netty.handler.enable`（true）/`...netty.server.enable`（true）                                                                                                                                   |
-| `official.v2024.stream.springweb.StreamSpringWebMcpServerAutoConfiguration`      | `...official.v2024.stream.springweb.enable`（true） | `streamMcpServerAuthFilter`（`StaticStreamMcpServerAuthFilter`）+ `springHttpStreamMcpController`（注入 `mcpServerProvider`）                                     | `@ConditionalOnClass(RestController)`、`@AutoConfigureAfter(McpServerProviderAutoConfiguration)`                                                                                                                                             |
-| `official.v2026.stream.springweb.StreamSpringWebMcpServerV2026AutoConfiguration` | `...official.v2026.stream.springweb.enable`（true） | `streamMcpServerAuthFilter`（`StaticStreamMcpServerAuthFilter`，取 v2026 自身 `bearer-token.*` 配置）+ `springHttpStreamMcpV2026Controller`（注入 `mcpServerProvider`） | `@ConditionalOnClass(RestController)`、`@AutoConfigureAfter(McpServerProviderAutoConfiguration)`；过滤器 `@ConditionalOnMissingBean`                                                                                                             |
+| 自动配置类                                                                            | 开关（默认值）                                           | 装配产物                                                                                                                                                                                                  | 附加条件                                                                                                                                                                                                                                                                 |
+|----------------------------------------------------------------------------------|---------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `provider.McpServerProviderAutoConfiguration`（新增）                                | `...server.provider.enable`（true）                 | `toolManager`（`ContextAppToolManager`）+ `mcpServerExposer`（`BasicMcpServerExposer`）+ `mcpServerProvider`（`BasicMcpServerProvider`）                                                                    | 三个 Bean 各带 `@ConditionalOnMissingBean`；`exposer` 由 `provider.rules`/`default-expose` 驱动；是三栈的共享上游；类级 `@AutoConfigureOrder(6000)` + `@AutoConfigureAfter(name = "i2f.springboot.ai.tools.AiToolsAutoConfiguration")`（类名引用，缺 ai-starter 时自动失效）                          |
+| `simple.SimpleMcpServerAutoConfiguration`                                        | `...server.simple.enable`（true）                   | `httpSimpleServerAppDetailProvider`（默认 `StaticHttpSimpleServerAppDetailProvider`，装载 `simple.app-list`）+ `httpSimpleMcpServer`（`HttpSimpleMcpServerImpl`，注入 `mcpServerProvider` 与 `appDetailProvider`） | `@AutoConfigureAfter(McpServerProviderAutoConfiguration)` + Bean 级子开关 `...simple.app-detail-provider.enable`（true）+ `@ConditionalOnMissingBean(HttpSimpleServerAppDetailProvider)`；`...simple.server.enable`（true）+ `@ConditionalOnMissingBean(HttpSimpleMcpServer)` |
+| `simple.springweb.SimpleSpringWebMcpServerAutoConfiguration`                     | `...simple.springweb.enable`（true）                | `springHttpSimpleMcpController`                                                                                                                                                                       | `@ConditionalOnClass(RestController)`、`@AutoConfigureAfter` simple 主配置                                                                                                                                                                                               |
+| `simple.netty.SimpleNettyMcpServerAutoConfiguration`                             | `...simple.netty.enable`（false）                   | `httpSimpleMcpInBoundHandler` + `nettyHttpSimpleMcpServer`                                                                                                                                            | `@ConditionalOnClass(ServerBootstrap)`、子开关 `...netty.handler.enable`（true）/`...netty.server.enable`（true）                                                                                                                                                            |
+| `official.v2024.stream.springweb.StreamSpringWebMcpServerAutoConfiguration`      | `...official.v2024.stream.springweb.enable`（true） | `streamMcpServerAuthFilter`（`StaticStreamMcpServerAuthFilter`）+ `springHttpStreamMcpController`（注入 `mcpServerProvider`）                                                                               | `@ConditionalOnClass(RestController)`、`@AutoConfigureAfter(McpServerProviderAutoConfiguration)`                                                                                                                                                                      |
+| `official.v2026.stream.springweb.StreamSpringWebMcpServerV2026AutoConfiguration` | `...official.v2026.stream.springweb.enable`（true） | `streamMcpServerAuthFilter`（`StaticStreamMcpServerAuthFilter`，取 v2026 自身 `bearer-token.*` 配置）+ `springHttpStreamMcpV2026Controller`（注入 `mcpServerProvider`）                                           | `@ConditionalOnClass(RestController)`、`@AutoConfigureAfter(McpServerProviderAutoConfiguration)`；过滤器 `@ConditionalOnMissingBean`                                                                                                                                      |
 
 ### 2026 无状态协议请求处理
 
@@ -138,8 +144,8 @@ i2f.springboot.ai.mcp.server
 │   ├── McpServerProviderAutoConfiguration            # 装配 ToolManager + McpServerExposer + McpServerProvider
 │   └── properties/McpServerProviderProperties        # 前缀 ...provider（rules/defaultExpose）
 ├── simple                                             # 私有 simple 协议栈
-│   ├── SimpleMcpServerAutoConfiguration               # 装配 HttpSimpleMcpServer
-│   ├── properties/HttpSimpleMcpServerProperties       # 前缀 ...simple
+│   ├── SimpleMcpServerAutoConfiguration               # 装配 HttpSimpleServerAppDetailProvider + HttpSimpleMcpServer
+│   ├── properties/HttpSimpleMcpServerProperties       # 前缀 ...simple（含 app-list）
 │   ├── springweb
 │   │   ├── SimpleSpringWebMcpServerAutoConfiguration
 │   │   └── impl/SpringHttpSimpleMcpController         # GET /mcp/tool/*
@@ -201,18 +207,19 @@ i2f.springboot.ai.mcp.server
 
 ## 模块功能
 
-| 功能                   | 入口类/方法                                                                                                                                                                  | 协议栈          | 说明                                                                                                                                      |
-|----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------|
-| 工具暴露控制装配             | `McpServerProviderAutoConfiguration#mcpServerProvider`                                                                                                                  | provider（共享） | 装配 `ToolManager`+`McpServerExposer`+`McpServerProvider`，按 `rules`/`default-expose` 选择性开放工具                                              |
-| simple 内核装配          | `SimpleMcpServerAutoConfiguration#httpSimpleMcpServer`                                                                                                                  | simple       | 注册 `HttpSimpleMcpServer`，注入配置、可选缓存与共享 `mcpServerProvider`                                                                               |
-| simple 工具列表/调用端点     | `SpringHttpSimpleMcpController`（MVC）、`HttpSimpleMcpInBoundHandler`（Netty）                                                                                               | simple       | `GET /mcp/tool/list`、`/mcp/tool/call`，返回 `ApiResp`                                                                                      |
-| simple 验签            | `HttpSimpleMcpServerImpl#assertValidMcpRequest`（上游）                                                                                                                     | simple       | appId → 时间窗 → nonce 防重放 → HMAC-SHA256 比对                                                                                                |
-| 有状态 initialize/tools | `SpringHttpStreamMcpController`                                                                                                                                         | v2024        | `initialize` 返回 protocolVersion/capabilities(tools)/serverInfo；`tools/list`/`tools/call` 桥接 `McpServerProvider`（call 前 `existsTool` 门控） |
-| 有状态鉴权                | `StreamMcpServerAuthFilter` / `StaticStreamMcpServerAuthFilter`                                                                                                         | v2024        | `Authorization: Bearer <token>` 白名单校验                                                                                                   |
-| 无状态 server/discover  | `SpringHttpStreamMcpV2026Controller#discover`                                                                                                                           | v2026        | 宣告 supportedVersions/capabilities/身份，可选 instructions、ttlMs/cacheScope                                                                   |
-| 无状态 tools 端点         | `SpringHttpStreamMcpV2026Controller#listTools/#callTool`                                                                                                                | v2026        | result 带 `resultType`、`_meta.serverInfo`、`ttlMs`/`cacheScope`；失败以 `isError` 承载                                                          |
-| 无状态镜像头校验             | `SpringHttpStreamMcpV2026Controller#validateHeaders`                                                                                                                    | v2026        | 版本/方法/名称头与请求体一致性，`-32020`/`-32022` 拒绝                                                                                                   |
-| 配置属性                 | `McpServerProviderProperties` / `HttpSimpleMcpServerProperties` / `NettySimpleMcpServerProperties` / `OfficialMcpServerProperties` / `OfficialMcpServerV2026Properties` | —            | 五组 `@ConfigurationProperties`                                                                                                           |
+| 功能                   | 入口类/方法                                                                                                                                                                  | 协议栈          | 说明                                                                                                                                         |
+|----------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| 工具暴露控制装配             | `McpServerProviderAutoConfiguration#mcpServerProvider`                                                                                                                  | provider（共享） | 装配 `ToolManager`+`McpServerExposer`+`McpServerProvider`，按 `rules`/`default-expose` 选择性开放工具                                                 |
+| simple 应用凭证解析        | `SimpleMcpServerAutoConfiguration#httpSimpleServerAppDetailProvider`                                                                                                    | simple       | 默认装配 `StaticHttpSimpleServerAppDetailProvider`（装载 `simple.app-list`，按 `appId` 查 `appKey`）；可自定义 `HttpSimpleServerAppDetailProvider` Bean 覆盖 |
+| simple 内核装配          | `SimpleMcpServerAutoConfiguration#httpSimpleMcpServer`                                                                                                                  | simple       | 注册 `HttpSimpleMcpServer`，注入配置、可选缓存、共享 `mcpServerProvider` 与 `appDetailProvider`                                                            |
+| simple 工具列表/调用端点     | `SpringHttpSimpleMcpController`（MVC）、`HttpSimpleMcpInBoundHandler`（Netty）                                                                                               | simple       | `GET /mcp/tool/list`、`/mcp/tool/call`，返回 `ApiResp`                                                                                         |
+| simple 验签            | `HttpSimpleMcpServerImpl#assertValidMcpRequest`（上游）                                                                                                                     | simple       | appId（经 `appDetailProvider`/`findApp` 解析 `HttpSimpleMcpAppItem` 取 appKey）→ 时间窗 → nonce 防重放 → HMAC-SHA256 比对                                |
+| 有状态 initialize/tools | `SpringHttpStreamMcpController`                                                                                                                                         | v2024        | `initialize` 返回 protocolVersion/capabilities(tools)/serverInfo；`tools/list`/`tools/call` 桥接 `McpServerProvider`（call 前 `existsTool` 门控）    |
+| 有状态鉴权                | `StreamMcpServerAuthFilter` / `StaticStreamMcpServerAuthFilter`                                                                                                         | v2024        | `Authorization: Bearer <token>` 白名单校验                                                                                                      |
+| 无状态 server/discover  | `SpringHttpStreamMcpV2026Controller#discover`                                                                                                                           | v2026        | 宣告 supportedVersions/capabilities/身份，可选 instructions、ttlMs/cacheScope                                                                      |
+| 无状态 tools 端点         | `SpringHttpStreamMcpV2026Controller#listTools/#callTool`                                                                                                                | v2026        | result 带 `resultType`、`_meta.serverInfo`、`ttlMs`/`cacheScope`；失败以 `isError` 承载                                                             |
+| 无状态镜像头校验             | `SpringHttpStreamMcpV2026Controller#validateHeaders`                                                                                                                    | v2026        | 版本/方法/名称头与请求体一致性，`-32020`/`-32022` 拒绝                                                                                                      |
+| 配置属性                 | `McpServerProviderProperties` / `HttpSimpleMcpServerProperties` / `NettySimpleMcpServerProperties` / `OfficialMcpServerProperties` / `OfficialMcpServerV2026Properties` | —            | 五组 `@ConfigurationProperties`                                                                                                              |
 
 ## 模块主要使用方法
 
@@ -253,6 +260,8 @@ i2f:
                 expose: false         # 关闭这些工具的对外暴露
           simple:                     # 私有 HMAC 协议栈
             enable: true
+            app-detail-provider:
+              enable: true            # 默认装配 StaticHttpSimpleServerAppDetailProvider（取自 app-list）
             server:
               enable: true            # 是否创建 HttpSimpleMcpServer Bean
             expire-window-minutes: 30
@@ -315,6 +324,10 @@ i2f:
 ### 5. 可选增强与 Bean 覆盖
 
 - **nonce 防重放**（simple）：提供任意 `IExpireCache<String,Object>` Bean 后，验签通过即写入 nonce（TTL 为窗口 2 倍），重复拒绝。
+- **自定义应用凭证解析**（simple）：提供自己的 `HttpSimpleServerAppDetailProvider` Bean
+  即可覆盖默认 `StaticHttpSimpleServerAppDetailProvider`（`@ConditionalOnMissingBean`
+  ），将凭证来源切到数据库/配置中心；`...simple.app-detail-provider.enable=false` 仅关闭默认 Static 实现，此时需自行提供
+  Provider Bean（`httpSimpleMcpServer` 以必填参数注入它）。
 - **调用代理**：自 `provider` 层起，`McpServerProviderAutoConfiguration` 自动装配的 `ContextAppToolManager` *
   *不再注入 `IProxyInvocationHandler`**（仅设 `context`+`jsonSerializer`
   ）；如需工具反射调用经过代理处理器（日志/鉴权/埋点），须提供自己的 `ToolManager`
@@ -334,7 +347,8 @@ i2f:
 
 ### 注意事项
 
-- simple 的 `app-list` 未配置时任何 `appId` 验签均失败；v2024/v2026 的 `allow-tokens` 现以空值防护兜底（不再启动
+- simple 默认 `StaticHttpSimpleServerAppDetailProvider` 下 `app-list` 未配置时任何 `appId`
+  验签均失败（自定义 `HttpSimpleServerAppDetailProvider` 时以自定义来源为准）；v2024/v2026 的 `allow-tokens` 现以空值防护兜底（不再启动
   NPE），但 `bearer-token.enable=true` 且白名单为空时会拒绝所有请求。
 - 三栈共享同一 `McpServerProvider`：`provider.rules`/`default-expose` 只影响 `tools/list` 列举；能否据此拦下 `tools/call`
   取决于各栈是否做 `existsTool` 门控（官方栈有、simple 栈无，见瑕疵章节）。
@@ -376,9 +390,9 @@ i2f:
 5. **Netty 启动失败静默化**：`nettyHttpSimpleMcpServer` 以守护线程 `server.start()`，端口占用等异常仅 `log.warn`，应用照常启动但 Netty 服务缺失。
 6. **~~配置元数据文件存在错误项~~（已修复）**：`additional-spring-configuration-metadata.json` 已按源码全量重写，共 6 个
    groups（`provider`、`simple`、`simple.netty`、`simple.springweb`、`official.v2024.stream`、`official.v2026.stream`）
-   与 38 个
+   与 39 个
    properties，覆盖三栈真实开关（包括 `provider.manager.enable`/`provider.exposer.enable`/`provider.provider.enable`、
-   `simple.server.enable`、`simple.netty.handler.enable`/`.server.enable`
+   `simple.app-detail-provider.enable`、`simple.server.enable`、`simple.netty.handler.enable`/`.server.enable`
    等）；原属性 `i2f.springboot.ai.model.dashscope.enable`、
    错误分组 `i2f.springboot.ai.services` 以及两条与本模块无关的 servlet/tomcat `hints` 均已删除。
 7. **次要代码问题**：`SpringHttpSimpleMcpController` 两个处理方法同名 `getTools`（重载，可读性差）；`HttpSimpleMcpInBoundHandler#exceptionCaught`/未知路由/错误方法均以 HTTP 200 + `ApiResp.error` 返回。
@@ -396,10 +410,16 @@ i2f:
 
 ### official.v2026 无状态栈
 
-12. **~~默认装配下鉴权完全失效（安全，潜在高危）~~（已修复）**：`StreamSpringWebMcpServerV2026AutoConfiguration` 此前既未装配 `StreamMcpServerAuthFilter` Bean、也未向控制器注入，`/v2026/mcp` 默认匿名可调；现已以 `@ConditionalOnMissingBean` 装配 `StaticStreamMcpServerAuthFilter`（取 v2026 自身 `bearer-token.enable/allow-tokens`）并通过 `@Autowired(required = false)` 注入控制器，Bearer Token 配置真实生效。注意：其自动配置类 javadoc 仍残留旧描述「不再装配可插拔的鉴权过滤器…由控制器内联完成」，与现实现不符，属注释漂移。
+12. **~~默认装配下鉴权完全失效（安全，潜在高危）~~（已修复）**：`StreamSpringWebMcpServerV2026AutoConfiguration`
+    此前既未装配 `StreamMcpServerAuthFilter` Bean、也未向控制器注入，`/v2026/mcp`
+    默认匿名可调；现已以 `@ConditionalOnMissingBean` 装配 `StaticStreamMcpServerAuthFilter`（取 v2026
+    自身 `bearer-token.enable/allow-tokens`）并通过 `@Autowired(required = false)` 注入控制器，Bearer Token 配置真实生效（自动配置类
+    javadoc 已同步修正为实际装配描述）。
 13. **鉴权失败错误码跨版本引用**：控制器鉴权失败分支（HTTP 401）使用 `v2024` 包 `OfficialMcpConstants.CODE_INVALID_REQUEST`（-32600），与自身 `OfficialMcpConstantsV2026` 错误码族不一致，属包依赖耦合瑕疵；且与「信封非法」共用同一码（同 v2024 瑕疵 9）。
 14. **HTTP 状态码语义不统一**：同为「请求非法」，头不一致/版本不支持返回 400、method 未路由返回 404、缺 `method` 字段却返回 HTTP 200 + `-32600`，客户端按状态码分派时行为难预期。
-15. **注释与实现不符**：`ServerJsonRpcRequestV2026` 注释称「为遵循自包含要求，不再继承其他模块的 DTO」，实际仍继承 v2024 包的 `ServerJsonRpcRequest`（其继承上游 `JsonRpcRequest<Map>`）。
+15. **~~注释与实现不符~~（已修复）**：`ServerJsonRpcRequestV2026` 注释原称「为遵循自包含要求，不再继承其他模块的 DTO」，实际仍继承
+    v2024 包的 `ServerJsonRpcRequest`（其继承上游 `JsonRpcRequest<Map>`
+    ）；注释现已改为说明继承以复用 `id`/`method`/`params` 等基本字段、仅补充 `params._meta` 读取方法。
 
 ### provider 共享层（新增）
 
@@ -433,21 +453,22 @@ provider（前缀 `i2f.springboot.ai.mcp.server.provider`，三栈共享）：
 
 simple（前缀 `i2f.springboot.ai.mcp.server.simple`）：
 
-| 属性 | 类型 | 默认值 | 说明 |
-|------|------|--------|------|
-| `...simple.enable` | `boolean` | `true` | simple 主自动配置开关 |
-| `...simple.server.enable` | `boolean` | `true` | `HttpSimpleMcpServer` Bean 开关 |
-| `...simple.expire-window-minutes` | `long` | `30` | 时间戳容差窗口（分钟），决定 nonce TTL（2 倍） |
-| `...simple.hmac-name` | `String` | `HmacSHA256` | HMAC 签名算法名 |
-| `...simple.app-list` | `List<HttpSimpleMcpAppItem>` | `null` | 授权应用列表（`appId`/`appKey`） |
-| `...simple.springweb.enable` | `boolean` | `true` | Spring MVC 传输开关（需 `RestController`） |
-| `...simple.netty.enable` | `boolean` | `false` | Netty 传输开关（需 `ServerBootstrap`） |
-| `...simple.netty.handler.enable` | `boolean` | `true` | 入站处理器 Bean 开关 |
-| `...simple.netty.server.enable` | `boolean` | `true` | Netty 服务器 Bean 开关 |
-| `...simple.netty.port` | `int` | `23745` | Netty 监听端口 |
-| `...simple.netty.boss-thread` | `int` | `4` | Boss 线程数 |
-| `...simple.netty.worker-thread` | `int` | `0` | Worker 线程数（0=Netty 默认 CPU×2） |
-| `...simple.netty.max-content-length` | `int` | `65536` | HTTP 聚合最大内容长度（字节） |
+| 属性                                     | 类型                           | 默认值          | 说明                                                                                                 |
+|----------------------------------------|------------------------------|--------------|----------------------------------------------------------------------------------------------------|
+| `...simple.enable`                     | `boolean`                    | `true`       | simple 主自动配置开关                                                                                     |
+| `...simple.app-detail-provider.enable` | `boolean`                    | `true`       | 是否装配默认 `StaticHttpSimpleServerAppDetailProvider`（已有自定义 Provider 时因 `@ConditionalOnMissingBean` 退让） |
+| `...simple.server.enable`              | `boolean`                    | `true`       | `HttpSimpleMcpServer` Bean 开关                                                                      |
+| `...simple.expire-window-minutes`      | `long`                       | `30`         | 时间戳容差窗口（分钟），决定 nonce TTL（2 倍）                                                                      |
+| `...simple.hmac-name`                  | `String`                     | `HmacSHA256` | HMAC 签名算法名                                                                                         |
+| `...simple.app-list`                   | `List<HttpSimpleMcpAppItem>` | `null`       | 授权应用列表（`appId`/`appKey`）                                                                           |
+| `...simple.springweb.enable`           | `boolean`                    | `true`       | Spring MVC 传输开关（需 `RestController`）                                                                |
+| `...simple.netty.enable`               | `boolean`                    | `false`      | Netty 传输开关（需 `ServerBootstrap`）                                                                    |
+| `...simple.netty.handler.enable`       | `boolean`                    | `true`       | 入站处理器 Bean 开关                                                                                      |
+| `...simple.netty.server.enable`        | `boolean`                    | `true`       | Netty 服务器 Bean 开关                                                                                  |
+| `...simple.netty.port`                 | `int`                        | `23745`      | Netty 监听端口                                                                                         |
+| `...simple.netty.boss-thread`          | `int`                        | `4`          | Boss 线程数                                                                                           |
+| `...simple.netty.worker-thread`        | `int`                        | `0`          | Worker 线程数（0=Netty 默认 CPU×2）                                                                       |
+| `...simple.netty.max-content-length`   | `int`                        | `65536`      | HTTP 聚合最大内容长度（字节）                                                                                  |
 
 official.v2024.stream（前缀 `i2f.springboot.ai.mcp.server.official.v2024.stream`）：
 
@@ -502,7 +523,9 @@ i2f.springboot.ai.mcp.server.official.v2026.stream.springweb.StreamSpringWebMcpS
 
 ## 与相关模块的关系
 
-- **`i2f-ai-rest-openai`**：提供 simple 协议契约与默认实现，及 `mcp.official.v2024/v2026` 官方共享协议模型（常量 + JSON-RPC DTO）；本模块只做 Spring Boot 装配与传输/桥接适配。
+- **`i2f-ai-rest-openai`**：提供 simple
+  协议契约与默认实现（含 `HttpSimpleServerAppDetailProvider`/`StaticHttpSimpleServerAppDetailProvider`
+  ），及 `mcp.official.v2024/v2026` 官方共享协议模型（常量 + JSON-RPC DTO）；本模块只做 Spring Boot 装配与传输/桥接适配。
 - **`i2f-ai-std`**：提供 `@Tool`/`@Tools`/`@ToolParam`、`ToolBaseCallRequest`、`ToolManager`/`ContextAppToolManager`
   等工具链契约，及 `mcp.server`
   的 `McpServerProvider`/`BasicMcpServerProvider`/`McpServerExposer`/`BasicMcpServerExposer`/`McpServerExposeRule`

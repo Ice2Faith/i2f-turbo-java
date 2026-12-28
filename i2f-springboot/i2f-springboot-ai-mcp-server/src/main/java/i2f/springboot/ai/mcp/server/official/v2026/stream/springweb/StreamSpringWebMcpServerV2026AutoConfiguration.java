@@ -26,9 +26,9 @@ import java.util.List;
 /**
  * 官方 MCP 协议（protocolVersion: 2026-07-28 无状态版本）Streamable HTTP 传输的 SpringWeb 服务端自动配置。
  * <p>
- * 与 {@code v2024} 的 {@code StreamSpringWebMcpServerAutoConfiguration} 相对，本实现不再装配
- * 可插拔的鉴权过滤器：Bearer Token 校验由 {@link SpringHttpStreamMcpV2026Controller} 直接依据
- * {@link OfficialMcpServerV2026Properties} 内联完成，以保持 2026 无状态实现的自包含。
+ * 与 {@code v2024} 的 {@code StreamSpringWebMcpServerAutoConfiguration} 相对，本实现同样装配可插拔的鉴权过滤器：
+ * 容器中不存在 {@link StreamMcpServerAuthFilter} Bean 时，依据 {@link OfficialMcpServerV2026Properties} 的
+ * {@code bearerToken} 配置注册 {@link StaticStreamMcpServerAuthFilter}，并注入 {@link SpringHttpStreamMcpV2026Controller}。
  *
  * @author Ice2Faith
  * @desc 2026-07-28 无状态 MCP Streamable HTTP 服务端自动配置

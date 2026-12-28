@@ -105,6 +105,13 @@
       "defaultValue": true
     },
     {
+      "name": "i2f.springboot.ai.mcp.server.simple.app-detail-provider.enable",
+      "type": "java.lang.Boolean",
+      "description": "create the default StaticHttpSimpleServerAppDetailProvider bean (based on app-list) when missing.",
+      "sourceType": "i2f.springboot.ai.mcp.server.simple.SimpleMcpServerAutoConfiguration",
+      "defaultValue": true
+    },
+    {
       "name": "i2f.springboot.ai.mcp.server.simple.server.enable",
       "type": "java.lang.Boolean",
       "description": "create HttpSimpleMcpServer bean itself, disable to skip it.",

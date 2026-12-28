@@ -136,6 +136,9 @@ setRuntimeContext(new ContextHitlRuntimeContext(context));
 如需引用回收（`ref://`）或动态工具加载能力，还需把内置工具注册进 `ToolManager`（基座不会自动装载）：
 
 ```java
+import i2f.ai.std.tools.core.DynamicToolLoaderTools;
+import i2f.ai.std.tools.core.RecycleTools;
+
 // 引用回收工具：ref_content
 context.addBean("recycleTools",new RecycleTools());
 // 动态工具发现/加载工具：tools_provider_list / list_tools_from_providers / search_tools / load_tools_by_names
@@ -856,7 +859,7 @@ java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools
 `persist` 模式使用固定 `sessionId=fixed-session-structure-001` 验证结构化输出后的序列化 / 加载 / 续跑一致性；
 `stream` 模式使用 `HttpOpenAiStreamAiModel` 验证 `echo_assistant_delta` 打字机事件与 `StreamStepPrinter` 的
 think / content 分割行（`============` 换行 `currStep ...`）。更多说明见
-`i2f-tools/i2f-tools-hitl-test/readme.md`，交互式演示示例见 `hitl/test/TestAgent.java.demo`。
+`i2f-tools/i2f-tools-hitl-test/readme.md`，交互式演示示例见 `agent/test/TestAgent.java.demo`。
 
 ---
 

@@ -25,14 +25,15 @@ i2f-jdk/
 ├── i2f-ai-std/                        -- AI 工具链标准定义（接口层）
 │   └── i2f.ai.std
 │       ├── ChatAi / RoleChatAi         -- 基础聊天接口
-│       ├── agent/hitl/                  -- HITL 会话式 Agent（HitlAgent）与声明式服务代理
+│       ├── agent/                       -- HITL 会话式 Agent（HitlAgent）
 │       ├── model/                       -- 模型抽象与消息定义
 │       ├── tool/                        -- 工具（Function Calling）体系
+│       ├── tools/                       -- 内置工具集（本地文件/命令/编解码/动态加载等）
 │       ├── skill/                       -- 技能系统
 │       ├── rag/                         -- RAG 检索增强生成
 │       ├── memory/                      -- 对话记忆
 │       ├── mcp/                         -- MCP 工具提供者
-│       ├── service/                     -- @AiService 声明式服务注解
+│       ├── service/                     -- @AiService 声明式 AI 服务（annotations/core/exception/proxy）
 │       └── tags/                        -- 工具标签体系
 │
 └── i2f-ai-rest-openai/                -- OpenAI 兼容协议 REST 实现
@@ -338,7 +339,7 @@ author: 作者
 | `DelegateToolsMcpToolProvider` | 委托工具 MCP 提供者                                         |
 | `ListableToolsMcpToolProvider` | 可列举工具 MCP 提供者                                        |
 
-### 9. AI Service 声明式代理（service 注解 + agent.service 代理）
+### 9. AI Service 声明式代理（service 注解 + service.proxy 代理）
 
 通过注解 + 动态代理，将接口方法声明为 AI 服务调用，底层由 `HitlAgent` 驱动，类似 Feign 的声明式 HTTP 客户端。
 
@@ -472,21 +473,20 @@ i2f.ai.std/
 ├── ChatAiProvider.java                      -- 聊天提供者
 ├── RoleChatAi.java                          -- 角色聊天接口
 ├── RoleChatAiProvider.java                  -- 角色聊天提供者
-├── agent/
-│   └── hitl/                                -- HITL 会话式 Agent
-│       ├── HitlAgent.java                   -- Agent 核心（会话式 Re-Act 循环）
-│       ├── HitlAgentContext.java            -- 控制面配置
-│       ├── HitlAgentSession.java            -- 会话数据面
-│       ├── HitlRequest.java / HitlMessage.java / HitlStructureResult.java
-│       ├── HitlPromptInjector.java / HitlAgentBuilder.java
-│       ├── runtime/                         -- HitlRuntimeContext（Default/Context/Delegating）
-│       ├── plugin/                          -- HitlAgentPlugin 插件管线与适配器
-│       ├── event/                           -- 事件与事件类型
-│       ├── internal/                        -- 模型调用/工具执行/历史压缩等内部协作
-│       ├── tool/                            -- 审批策略/拦截器
-│       ├── service/                         -- HitlServices / HitlServiceDynamicProxyHandler 等
-│       ├── store/                           -- 会话持久化
-│       └── docs/                            -- 设计文档
+├── agent/                                   -- HITL 会话式 Agent
+│   ├── HitlAgent.java                       -- Agent 核心（会话式 Re-Act 循环）
+│   ├── HitlAgentContext.java                -- 控制面配置
+│   ├── HitlAgentSession.java                -- 会话数据面
+│   ├── HitlRequest.java / HitlMessage.java / HitlStructureResult.java
+│   ├── HitlPromptInjector.java
+│   ├── runtime/                             -- HitlRuntimeContext（Default/Context/Delegating）
+│   ├── plugin/                              -- HitlAgentPlugin 插件管线与适配器
+│   ├── event/                               -- 事件与事件类型
+│   ├── internal/                            -- 模型调用/工具执行/历史压缩等内部协作
+│   ├── tool/                                -- 审批策略/拦截器
+│   ├── store/                               -- 会话持久化
+│   ├── test/                                -- 示例（TestAgent.java.demo / DateVo）
+│   └── docs/                                -- 设计文档
 ├── model/
 │   ├── AiModel.java                         -- 模型接口
 │   ├── AiRequest.java                       -- 请求封装
@@ -513,6 +513,14 @@ i2f.ai.std/
 │   │   ├── JsonSchema.java (260行)          -- JSON Schema 生成
 │   │   └── JsonSchemaAnnotationResolver.java -- 注解解析器
 │   └── test/                                -- 测试用例
+├── tools/
+│   ├── CodecTools.java / CommandTools.java / DatetimeTools.java
+│   ├── FileToolUtils.java / LocalFileTools.java / HumanUtil.java / JceTools.java
+│   ├── NodejsTools.java / PowershellTools.java / PythonTools.java / RandomTools.java
+│   ├── SessionRecordTools.java / TruthStoreTools.java / UidTools.java
+│   └── core/
+│       ├── DynamicToolLoaderTools.java      -- 动态工具加载
+│       └── RecycleTools.java                -- 临时文件回收
 ├── skill/
 │   ├── SkillDefinition.java                 -- 技能定义
 │   ├── SkillsHelper.java (179行)            -- 技能辅助
@@ -540,6 +548,7 @@ i2f.ai.std/
 │   ├── McpToolProvider.java                 -- MCP 提供者接口
 │   └── impl/                                -- MCP 实现
 ├── service/
+│   ├── HitlServices.java                    -- 服务代理工厂
 │   ├── annotations/
 │   │   ├── AiService.java                   -- @AiService
 │   │   ├── AiAgents.java                    -- @AiAgents
@@ -548,7 +557,15 @@ i2f.ai.std/
 │   │   ├── AiSystem.java                    -- @AiSystem
 │   │   ├── AiUser.java                      -- @AiUser
 │   │   └── AiParam.java                     -- @AiParam
-│   └── test/                                -- 示例（代理实现见 agent/hitl/service）
+│   ├── core/
+│   │   ├── HitlServiceEventConsumer.java    -- 事件消费函数接口
+│   │   ├── HitlServiceSessionMutator.java   -- 会话改写函数接口
+│   │   └── HitlServiceToolManager.java      -- 请求级工具管理
+│   ├── exception/
+│   │   └── HitlServiceException.java        -- 服务调用异常
+│   ├── proxy/
+│   │   └── HitlServiceDynamicProxyHandler.java -- 动态代理处理器
+│   └── test/                                -- 示例（SampleAiService / TestAiService）
 └── tags/
     ├── AiTags.java                          -- 标准标签枚举
     └── AiTagValues.java                     -- 标签值接口

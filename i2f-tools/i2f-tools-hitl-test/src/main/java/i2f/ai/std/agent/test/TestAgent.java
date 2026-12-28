@@ -8,7 +8,7 @@ import i2f.ai.std.agent.*;
 import i2f.ai.std.agent.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.tool.impl.FullAccessHitlToolCallApprovalStrategy;
-import i2f.ai.std.agent.tools.RecycleTools;
+import i2f.ai.std.tools.core.RecycleTools;
 import i2f.ai.std.model.AiModel;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;

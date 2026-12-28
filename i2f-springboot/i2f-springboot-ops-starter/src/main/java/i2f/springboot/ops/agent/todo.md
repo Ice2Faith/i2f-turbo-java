@@ -93,7 +93,7 @@
 ## 3. 待扩展能力与基座演进
 
 以下为基座侧可选演进项（对应 [feature.md](./feature.md) B 系列），当前由适配层补齐；基座已落地插件机制
-（`HitlAgentPlugin`，详见基座 `hitl/docs/plugin.md`），部分扩展点已有插件形态，ops 适配层仍通过旧 API 接入并由基座
+（`HitlAgentPlugin`，详见基座 `agent/docs/plugin.md`），部分扩展点已有插件形态，ops 适配层仍通过旧 API 接入并由基座
 `HitlLegacyAdapterPlugins` 适配，行为不变：
 
 - [ ] `ECHO_USAGE` 事件（含仅含 usage 的尾分片处理）

@@ -46,7 +46,7 @@ flowchart TD
         end
         subgraph mcp["mcp 域"]
             MC["HttpSimpleMcpClientToolProvider<br/>(签名 + 工具缓存)"]
-            MS["HttpSimpleMcpServerImpl<br/>(验签 + 委托 McpServerProvider)"]
+            MS["HttpSimpleMcpServerImpl<br/>(appDetailProvider 查密钥验签<br/>+ 委托 McpServerProvider)"]
             OF24["official.v2024 共享层<br/>(OfficialMcpConstants + JsonRpc* 有状态)"]
             OF26["official.v2026 共享层<br/>(OfficialMcpConstantsV2026 + *V2026 无状态)"]
             IJ["IJsonRpcDto<br/>(official 根 toMap 契约)"]
@@ -76,24 +76,24 @@ flowchart TD
 
 ### 包结构
 
-| 包                                            | 职责                   | 关键类                                                                                                                                                                                                                |
-|----------------------------------------------|----------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `i2f.ai.rest.openai.model`                   | 对话模型实现与消息转换          | `HttpOpenAiAiModel`、`HttpOpenAiModelStreamApi`、`OpenAiMessageHelper`                                                                                                                                               |
-| `i2f.ai.rest.openai.model.data`              | OpenAI 请求/响应体 DTO    | `OpenAiCompletionReqDto`/`RespDto`、`OpenAi*Message`、`OpenAiToolCall`/`Function`、`OpenAiCompletionChoice`/`Usage`、多模态内容族 `OpenAiRichUserMessage`/`OpenAiUserContent`(Text/ImageUrl)/`OpenAiImageUrl`、`OpenAiConsts` |
-| `i2f.ai.rest.openai.model.data.chunk`        | 流式分片 DTO             | `OpenAiCompletionChunkRespDto`、`OpenAiCompletionChoiceChunk`                                                                                                                                                       |
-| `i2f.ai.rest.openai.metadata.model`          | 模型元数据接口              | `HttpOpenAiModelsApi` + `OpenAiModelsRespDto`/`Item`                                                                                                                                                               |
-| `i2f.ai.rest.openai.rag`                     | 向量化实现                | `HttpOpenAiRagEmbeddingModel` + `HttpOpenAiEmbeddingReqDto`/`RespDto`                                                                                                                                              |
-| `i2f.ai.rest.openai.rag.rerank`              | 重排序实现                | `HttpOpenAiRagRerankModel` + `HttpOpenAiRerankReqDto`/`RespDto`                                                                                                                                                    |
-| `i2f.ai.rest.mcp.simple`                     | Simple MCP 协议常量与载荷   | `HttpSimpleMcpConstants`、`McpCallPayloadDto`                                                                                                                                                                       |
-| `i2f.ai.rest.mcp.simple.client`              | MCP 客户端（工具消费方）       | `HttpSimpleMcpClientToolProvider` + `SimpleMcpToolListRespDto`                                                                                                                                                     |
-| `i2f.ai.rest.mcp.simple.server`              | MCP 服务端（工具提供方）       | `HttpSimpleMcpServer`、`HttpSimpleMcpServerImpl`（仅验签，工具枚举/调用委托 `i2f-ai-std` 的 `mcp.server.McpServerProvider`）、`HttpSimpleMcpRequest`/`AppItem`                                                                      |
-| `i2f.ai.rest.mcp.official`                   | 官方 MCP 共享 `toMap` 契约 | `IJsonRpcDto`（`toMap()`，信封与结果模型统一实现，供序列化时摊平/剔空）                                                                                                                                                                    |
-| `i2f.ai.rest.mcp.official.v2024.consts`      | 2024-11-05 有状态协议常量   | `OfficialMcpConstants`（`URL_BASE_PATH=/v2024`、`/mcp`、protocolVersion、initialize/tools 方法名、`Mcp-Session-Id`、-32600~-32603）                                                                                          |
-| `i2f.ai.rest.mcp.official.v2024.data`        | JSON-RPC 2.0 信封      | `JsonRpcRequest<T>`、`JsonRpcResponse<T>`（`implements IJsonRpcDto`，`success`/`error` 工厂 + `toMap`）、`JsonRpcError`                                                                                                   |
-| `i2f.ai.rest.mcp.official.v2024.data.result` | 有状态结果模型              | `JsonRpcInitialResult`、`JsonRpcToolListResult`/`Item`、`JsonRpcToolCallParam`（`IJsonRpcDto`）/`JsonRpcToolCallResult`                                                                                                |
-| `i2f.ai.rest.mcp.official.v2026.consts`      | 2026-07-28 无状态协议常量   | `OfficialMcpConstantsV2026`（`/v2026`、`server/discover`、`MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name`、`_meta` 键、`resultType`/`cacheScope`、协议保留码 -32020/-32021/-32022）                                              |
-| `i2f.ai.rest.mcp.official.v2026.data`        | 无状态信封                | `JsonRpcResponseV2026<T>`、`JsonRpcErrorV2026`（含 `data` 字段），均 `implements IJsonRpcDto`                                                                                                                              |
-| `i2f.ai.rest.mcp.official.v2026.data.result` | 无状态结果模型              | `JsonRpcServerDiscoverResult`、`JsonRpcServerInfo`、`JsonRpcToolListResultV2026`、`JsonRpcToolCallResultV2026`                                                                                                        |
+| 包                                            | 职责                   | 关键类                                                                                                                                                                                                                                                                                            |
+|----------------------------------------------|----------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `i2f.ai.rest.openai.model`                   | 对话模型实现与消息转换          | `HttpOpenAiAiModel`、`HttpOpenAiModelStreamApi`、`OpenAiMessageHelper`                                                                                                                                                                                                                           |
+| `i2f.ai.rest.openai.model.data`              | OpenAI 请求/响应体 DTO    | `OpenAiCompletionReqDto`/`RespDto`、`OpenAi*Message`、`OpenAiToolCall`/`Function`、`OpenAiCompletionChoice`/`Usage`、多模态内容族 `OpenAiRichUserMessage`/`OpenAiUserContent`(Text/ImageUrl)/`OpenAiImageUrl`、`OpenAiConsts`                                                                             |
+| `i2f.ai.rest.openai.model.data.chunk`        | 流式分片 DTO             | `OpenAiCompletionChunkRespDto`、`OpenAiCompletionChoiceChunk`                                                                                                                                                                                                                                   |
+| `i2f.ai.rest.openai.metadata.model`          | 模型元数据接口              | `HttpOpenAiModelsApi` + `OpenAiModelsRespDto`/`Item`                                                                                                                                                                                                                                           |
+| `i2f.ai.rest.openai.rag`                     | 向量化实现                | `HttpOpenAiRagEmbeddingModel` + `HttpOpenAiEmbeddingReqDto`/`RespDto`                                                                                                                                                                                                                          |
+| `i2f.ai.rest.openai.rag.rerank`              | 重排序实现                | `HttpOpenAiRagRerankModel` + `HttpOpenAiRerankReqDto`/`RespDto`                                                                                                                                                                                                                                |
+| `i2f.ai.rest.mcp.simple`                     | Simple MCP 协议常量与载荷   | `HttpSimpleMcpConstants`、`McpCallPayloadDto`                                                                                                                                                                                                                                                   |
+| `i2f.ai.rest.mcp.simple.client`              | MCP 客户端（工具消费方）       | `HttpSimpleMcpClientToolProvider` + `SimpleMcpToolListRespDto`                                                                                                                                                                                                                                 |
+| `i2f.ai.rest.mcp.simple.server`              | MCP 服务端（工具提供方）       | `HttpSimpleMcpServer`、`HttpSimpleServerAppDetailProvider`（按 `appId` 解析应用凭证）、`HttpSimpleMcpServerImpl`（验签经 `appDetailProvider` 解析 `appKey`，工具枚举/调用委托 `i2f-ai-std` 的 `mcp.server.McpServerProvider`）、`StaticHttpSimpleServerAppDetailProvider`（内存 `appList` 匹配）、`HttpSimpleMcpRequest`/`AppItem` |
+| `i2f.ai.rest.mcp.official`                   | 官方 MCP 共享 `toMap` 契约 | `IJsonRpcDto`（`toMap()`，信封与结果模型统一实现，供序列化时摊平/剔空）                                                                                                                                                                                                                                                |
+| `i2f.ai.rest.mcp.official.v2024.consts`      | 2024-11-05 有状态协议常量   | `OfficialMcpConstants`（`URL_BASE_PATH=/v2024`、`/mcp`、protocolVersion、initialize/tools 方法名、`Mcp-Session-Id`、-32600~-32603）                                                                                                                                                                      |
+| `i2f.ai.rest.mcp.official.v2024.data`        | JSON-RPC 2.0 信封      | `JsonRpcRequest<T>`、`JsonRpcResponse<T>`（`implements IJsonRpcDto`，`success`/`error` 工厂 + `toMap`）、`JsonRpcError`                                                                                                                                                                               |
+| `i2f.ai.rest.mcp.official.v2024.data.result` | 有状态结果模型              | `JsonRpcInitialResult`、`JsonRpcToolListResult`/`Item`、`JsonRpcToolCallParam`（`IJsonRpcDto`）/`JsonRpcToolCallResult`                                                                                                                                                                            |
+| `i2f.ai.rest.mcp.official.v2026.consts`      | 2026-07-28 无状态协议常量   | `OfficialMcpConstantsV2026`（`/v2026`、`server/discover`、`MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name`、`_meta` 键、`resultType`/`cacheScope`、协议保留码 -32020/-32021/-32022）                                                                                                                          |
+| `i2f.ai.rest.mcp.official.v2026.data`        | 无状态信封                | `JsonRpcResponseV2026<T>`、`JsonRpcErrorV2026`（含 `data` 字段），均 `implements IJsonRpcDto`                                                                                                                                                                                                          |
+| `i2f.ai.rest.mcp.official.v2026.data.result` | 无状态结果模型              | `JsonRpcServerDiscoverResult`、`JsonRpcServerInfo`、`JsonRpcToolListResultV2026`、`JsonRpcToolCallResultV2026`                                                                                                                                                                                    |
 
 ### 核心设计点
 
@@ -153,6 +153,10 @@ sequenceDiagram
 的 `mcp.server.McpServerProvider`**：`listTools()` → `provider.getTools()`（沿用 `BasicMcpServerExposer` 的
 rules→`@McpServerExpose`→`defaultExpose` 三级暴露过滤），`callTool()` → `provider.callTool()`（透传给底层 `ToolManager`）。由此
 Simple MCP 服务端与官方 MCP 服务端共享同一套「本应用工具选择性开放」契约，`HttpSimpleMcpServerImpl` 只负责 HTTP 边界的签名校验。
+应用凭证解析由 `HttpSimpleServerAppDetailProvider.findByAppId(appId)`（`HttpSimpleMcpServerImpl.findApp`
+）承担：验签按 `X-App-Id` 查得
+`HttpSimpleMcpAppItem` 并取其 `appKey` 计算 HMAC，未命中时校验失败；默认实现 `StaticHttpSimpleServerAppDetailProvider`
+在内存 `appList`（`CopyOnWriteArrayList<HttpSimpleMcpAppItem>`）中按 `appId` 遍历匹配，宿主可提供自定义实现把凭证来源切到数据库/配置中心。
 
 **6. Mutator 流式构建**
 所有实现类与多数 DTO 都 `implements BaseMutator<T>` 并提供 `builder()`，配置项（`baseUrl`/`apiKey`/`model`/`restClient`/签名密钥等）既可用 `@Data` setter，也可 `builder().xxx().build()` 链式装配。
@@ -183,17 +187,17 @@ Simple MCP 服务端与官方 MCP 服务端共享同一套「本应用工具选�
 
 ## 模块功能
 
-| 分类          | 入口类 / 方法                                                            | 对接端点                                                            | 说明                                                                                                                     |
-|-------------|---------------------------------------------------------------------|-----------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------|
-| 对话补全        | `HttpOpenAiAiModel.generate(AiRequest)`                             | `POST {base}/chat/completions`                                  | 非流式，返回 `AssistantMessage`（含 tool_calls/thinking）                                                                       |
-| 对话补全（底层）    | `HttpOpenAiAiModel.completion(OpenAiCompletionReqDto)`              | 同上                                                              | 直接收发 OpenAI 原生 DTO                                                                                                     |
-| 流式对话        | `HttpOpenAiModelStreamApi.completion(...)` / `completionSse(...)`   | `POST {base}/chat/completions` (`stream=true`)                  | SSE 分片增量合并                                                                                                             |
-| 向量化         | `HttpOpenAiRagEmbeddingModel.embedAsVector / embedAllAsVector`      | `POST {base}/embeddings`                                        | 按 `index` 排序回填，缺失抛异常                                                                                                   |
-| 重排序         | `HttpOpenAiRagRerankModel.rerank(question, contents, topN)`         | `POST {base}/rerank`                                            | 兼容 SiliconFlow/类 Cohere rerank                                                                                         |
-| 模型列表        | `HttpOpenAiModelsApi.models()`                                      | `GET {base}/models`                                             | 列举可用模型                                                                                                                 |
-| MCP 客户端     | `HttpSimpleMcpClientToolProvider.getTools / support / callTool`     | `GET /mcp/tool/list`、`POST /mcp/tool/call`                      | 签名 + TTL 缓存 + 上下文透传                                                                                                    |
-| MCP 服务端     | `HttpSimpleMcpServerImpl.getTools / callTool`                       | —                                                               | 验签后委托 `McpServerProvider`：getTools 经暴露过滤、callTool 透传 ToolManager                                                       |
-| 官方 MCP 协议模型 | `OfficialMcpConstants`/`OfficialMcpConstantsV2026` + `JsonRpc*` DTO | `POST {base}/v2024/mcp`、`POST {base}/v2026/mcp`（由上层 starter 装配） | 双版本 JSON-RPC 2.0 信封、结果模型与预定义/协议保留错误码；v2024 initialize/tools，v2026 server/discover + 镜像头 + `_meta`/`resultType`/`ttlMs` |
+| 分类          | 入口类 / 方法                                                            | 对接端点                                                            | 说明                                                                                                                           |
+|-------------|---------------------------------------------------------------------|-----------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------|
+| 对话补全        | `HttpOpenAiAiModel.generate(AiRequest)`                             | `POST {base}/chat/completions`                                  | 非流式，返回 `AssistantMessage`（含 tool_calls/thinking）                                                                             |
+| 对话补全（底层）    | `HttpOpenAiAiModel.completion(OpenAiCompletionReqDto)`              | 同上                                                              | 直接收发 OpenAI 原生 DTO                                                                                                           |
+| 流式对话        | `HttpOpenAiModelStreamApi.completion(...)` / `completionSse(...)`   | `POST {base}/chat/completions` (`stream=true`)                  | SSE 分片增量合并                                                                                                                   |
+| 向量化         | `HttpOpenAiRagEmbeddingModel.embedAsVector / embedAllAsVector`      | `POST {base}/embeddings`                                        | 按 `index` 排序回填，缺失抛异常                                                                                                         |
+| 重排序         | `HttpOpenAiRagRerankModel.rerank(question, contents, topN)`         | `POST {base}/rerank`                                            | 兼容 SiliconFlow/类 Cohere rerank                                                                                               |
+| 模型列表        | `HttpOpenAiModelsApi.models()`                                      | `GET {base}/models`                                             | 列举可用模型                                                                                                                       |
+| MCP 客户端     | `HttpSimpleMcpClientToolProvider.getTools / support / callTool`     | `GET /mcp/tool/list`、`POST /mcp/tool/call`                      | 签名 + TTL 缓存 + 上下文透传                                                                                                          |
+| MCP 服务端     | `HttpSimpleMcpServerImpl.getTools / callTool`                       | —                                                               | 验签（经 `HttpSimpleServerAppDetailProvider` 按 `appId` 取 `appKey`）后委托 `McpServerProvider`：getTools 经暴露过滤、callTool 透传 ToolManager |
+| 官方 MCP 协议模型 | `OfficialMcpConstants`/`OfficialMcpConstantsV2026` + `JsonRpc*` DTO | `POST {base}/v2024/mcp`、`POST {base}/v2026/mcp`（由上层 starter 装配） | 双版本 JSON-RPC 2.0 信封、结果模型与预定义/协议保留错误码；v2024 initialize/tools，v2026 server/discover + 镜像头 + `_meta`/`resultType`/`ttlMs`       |
 
 ## 模块主要使用方法
 
@@ -247,15 +251,18 @@ McpServerProvider provider = new BasicMcpServerProvider() {{
     setExposer(exposer);              // 可空；决定哪些工具对外开放（见 i2f-ai-std mcp/server）
 }};
 
+// 应用凭证默认由 StaticHttpSimpleServerAppDetailProvider 提供（内存 appList 按 appId 匹配），可替换为自定义 Provider
+StaticHttpSimpleServerAppDetailProvider appDetailProvider = new StaticHttpSimpleServerAppDetailProvider();
+appDetailProvider.getAppList().add(appItem("app-1", "secret-key"));
+
 HttpSimpleMcpServerImpl server = new HttpSimpleMcpServerImpl().toMutator()
         .set(s -> s::setMcpServerProvider, provider)               // 取代旧版 setContext/setInvocationHandler
-        .set(s -> s::setAppList, new CopyOnWriteArrayList<>(
-                Collections.singletonList(appItem("app-1", "secret-key"))))
+        .set(s -> s::setAppDetailProvider, appDetailProvider)     // 验签时按 appId 解析 appKey
         .set(s -> s::setExpireCache, optionalNonceCache)           // 可选：开启 nonce 防重放
         .done();
 // 宿主控制器接收 HTTP，组装 HttpSimpleMcpRequest(headers, payloadDto) 后：
-ApiResp<List<ToolDefinition>> list = server.getTools(mcpRequest);   // → provider.getTools()（经暴露过滤）
-ApiResp<?> result = server.callTool(toolCallRequest, mcpRequest);   // → provider.callTool()（透传 ToolManager）
+ApiResp<List<ToolDefinition>> list = server.getTools(mcpRequest);   // 验签 → provider.getTools()（经暴露过滤）
+ApiResp<?> result = server.callTool(toolCallRequest, mcpRequest);   // 验签 → provider.callTool()（透传 ToolManager）
 ```
 
 **5. Simple MCP —— 消费方（把远程工具挂进本地 Agent）**
@@ -275,7 +282,9 @@ McpToolProvider remote = HttpSimpleMcpClientToolProvider.builder()
 - `getChatCompletionsUrl` 等直接拼接 `/chat/completions`、`/embeddings`、`/rerank`、`/models`，`baseUrl` 需包含版本前缀（通常以 `/v1` 结尾），末尾斜杠会被自动去除。
 - `apiKey` 为空时不下发 `Authorization` 头（适配无需鉴权的本地服务如 Ollama）。
 - 流式 `completion` 通过字符串拼接与按 `index` 合并重组，若服务端乱序/缺 `index` 的分片可能导致合并偏差。
-- MCP 客户端与服务端必须使用**相同的 `hmacName`（默认 HmacSHA256）与 `appKey`**；服务端默认时间窗 30 分钟，客户端与服务器需时钟基本同步；`expireCache` 未配置时不校验 nonce 重放。
+- MCP 客户端与服务端必须使用**相同的 `hmacName`（默认 HmacSHA256）与 `appKey`**；服务端 `appKey` 由 `appDetailProvider`
+  （默认 `StaticHttpSimpleServerAppDetailProvider` 的 `appList`）按 `appId` 解析；服务端默认时间窗 30
+  分钟，客户端与服务器需时钟基本同步；`expireCache` 未配置时不校验 nonce 重放。
 - MCP 的 `context` 字段透传 `ToolCallContextHolder.copyOf()` 快照（序列化后参与签名），用于跨进程传递调用上下文。
 
 ## 模块特性总结
@@ -288,7 +297,9 @@ McpToolProvider remote = HttpSimpleMcpClientToolProvider.builder()
   层另有 `OpenAiRichUserMessage` 多模态图文内容（`image_url`），须经 `completion` 直发、不参与自动转换。
 - **协议坑规避**：反射剥离空字段满足 OpenAI 严格校验；SSE 分片按 index 增量合并含 usage 累加。
 - **自研 Simple MCP 网关**：HMAC-SHA256 签名 + 时间窗 + nonce 防重放 + 工具列表 TTL 缓存 + 上下文透传，客户端/服务端成对提供，跨
-  Web 框架解耦；服务端验签后委托 `i2f-ai-std` 的 `mcp.server.McpServerProvider` 统一做工具暴露与调用，与官方 MCP
+  Web 框架解耦；服务端验签时经 `HttpSimpleServerAppDetailProvider`（默认 `StaticHttpSimpleServerAppDetailProvider`
+  ）按 `appId` 可插拔解析 `appKey`，验签后委托 `i2f-ai-std` 的 `mcp.server.McpServerProvider` 统一做工具暴露与调用，与官方
+  MCP
   服务端共享同一契约。
 - **官方 MCP 双版本共享契约**：`mcp.official` 拆为 `v2024`（有状态 2024-11-05：`/v2024/mcp`、initialize + `Mcp-Session-Id` + JSON-RPC 2.0 信封与 -32600~-32603）与 `v2026`（无状态 2026-07-28：`/v2026/mcp`、server/discover + `MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name` 镜像头 + `_meta`/`resultType`/`ttlMs`/`cacheScope` + 协议保留码 -32020/-32021/-32022），根级 `IJsonRpcDto#toMap` 统一剔空/摊平，供 mcp-server/mcp-client 两端 stream 协议栈同源消费，与 Simple MCP 多栈并列。
 - **流式可组合**：`BaseMutator` 链式构建，底层传输组件（`IRestClient`/`IHttpProcessor`/`IJsonSerializer`）均可替换。
@@ -315,9 +326,11 @@ McpToolProvider remote = HttpSimpleMcpClientToolProvider.builder()
     ，不复核目标工具是否命中「未开放」策略。因此即便某工具被 `@McpServerExpose(false)`/规则从 `getTools()`
     隐藏（不出现在 `/mcp/tool/list`），外部持合法签名仍可直接 `POST /mcp/tool/call` 调用它——「列举过滤 ≠
     调用过滤」，且此风险已从 `i2f-ai-std` 的 mcp/server 契约直接放大到跨进程 HTTP 边界。
-13. **服务端强依赖 `mcpServerProvider` 非空**：`listTools()`/`callTool()` 均直接解引用 `mcpServerProvider`，未做 null
-    防护；若装配时遗漏 `setMcpServerProvider` 会在首次请求抛 NPE（并被 catch 转为 `ApiResp.error`
-    ，错误信息不指向根因）。旧版内聚的 `IContext`+`ToolRawHelper` 路径已移除，升级时需同步迁移注入方式。
+13. **服务端强依赖 `mcpServerProvider`/`appDetailProvider` 非空**：`listTools()`/`callTool()`
+    直接解引用 `mcpServerProvider`，
+    验签路径 `findApp()` 直接解引用 `appDetailProvider`，均未做 null
+    防护；若装配时遗漏 `setMcpServerProvider`/`setAppDetailProvider` 会在首次请求抛 NPE（并被 catch 转为 `ApiResp.error`
+    ，错误信息不指向根因）。旧版内聚的 `IContext`+`ToolRawHelper` 路径与内置 `appList` 字段已移除，升级时需同步迁移注入方式。
 14. **多模态 DTO 与自动转换脱节**：`OpenAiRichUserMessage`/`OpenAiUserContent*`/`OpenAiImageUrl` 已具备 `image_url`
     图文结构，但 `OpenAiMessageHelper` 的 `toOpenAiUserMessage` 只映射文本、`fromOpenAi*` 亦不回读多模态内容；经 `
     HitlAgent`/`@AiService` 走标准 `AiRequest` 时无法传图，只有直接构造原生 `OpenAiCompletionReqDto`

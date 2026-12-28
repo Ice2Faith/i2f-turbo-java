@@ -21,6 +21,9 @@ i2f:
           # simple mcp server implements privacy protocol mcp (with hmac signature verify)
           simple:
             enable: true
+            # default StaticHttpSimpleServerAppDetailProvider bean (based on app-list), skipped when a custom bean exists
+            app-detail-provider:
+              enable: true
             # disable to skip creating HttpSimpleMcpServer bean itself
             server:
               enable: true

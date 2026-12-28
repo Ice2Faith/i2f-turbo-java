@@ -10,7 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 /**
  * @author Ice2Faith
  * @date 2026/12/28 19:34
- * @desc
+ * @desc simple MCP 默认应用凭证解析实现，基于内存 appList 遍历匹配 appId
  */
 @Data
 @NoArgsConstructor

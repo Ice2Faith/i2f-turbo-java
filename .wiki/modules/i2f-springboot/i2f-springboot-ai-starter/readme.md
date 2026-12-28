@@ -230,8 +230,8 @@ i2f.springboot.ai
 ├── rags/AiRagsEmbeddingModelProperties       # i2f.springboot.ai.rags.embedding.*
 ├── rags/MemoryTools                          # memory_search / memory_save / memory_delete
 ├── agent/AiAgentAutoConfiguration            # HitlRuntimeContext(ContextHitlRuntimeContext) + HitlAgent（另含 serializer / resolver 副本）
-├── services/hitl/HitlServiceProxyInterfaceAutoConfiguration   # @AiService 扫描注册
-├── services/hitl/HitlServiceProxyInterfaceFactoryBean         # 接口 → JDK 动态代理
+├── services/HitlServiceProxyInterfaceAutoConfiguration       # @AiService 扫描注册
+├── services/HitlServiceProxyInterfaceFactoryBean             # 接口 → JDK 动态代理
 └── services/properties/AiProxyServiceProperties               # i2f.springboot.ai.proxy.*
 ```
 

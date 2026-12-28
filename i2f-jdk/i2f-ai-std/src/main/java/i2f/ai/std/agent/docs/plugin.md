@@ -877,7 +877,7 @@ public interface HitlRuntimeContext {
   旧包编译产物后重新编译（`mvn -B -ntp -o -q -pl i2f-jdk/i2f-ai-std -am -DskipTests compile`）退出码 0，
   `HitlPluginMechanismTest` 重新编译并运行输出 `ALL PASS: 17 assertions groups` 与 `HitlPluginMechanismTest PASS`（退出码
   0）。
-- 规范检查与修正：排查 `agent/hitl` 下全部 73 个源码文件，确认 `package` 与目录路径一致（已清理迁移遗留的旧路径重复文件）；
+- 规范检查与修正：排查 `i2f.ai.std.agent` 下全部 73 个源码文件，确认 `package` 与目录路径一致（已清理迁移遗留的旧路径重复文件）；
   `HitlAgent` 由 1852 行缩减到 975 行、所有方法均不超过 100 行，测试拆分为 3 个文件且均不超过 1000 行；
   修正 `HitlPluginSupport.isEnabled` 冗余分支、`HitlPluginRegistry.enabled` 空值语义、`LruToolFilter` 魔法值抽常量与
   `embeddingCache` 提到循环外、`DefaultHistoryCompressPolicy` 与 `PositiveRagPromptContributor` 空值安全、

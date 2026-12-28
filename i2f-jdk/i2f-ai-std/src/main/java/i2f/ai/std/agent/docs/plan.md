@@ -10,7 +10,7 @@
 > - `HitlAgent` = 无状态引擎（对外门面 + 驱动循环）；
 > - `HitlRuntimeContext` = 运行期依赖上下文（模型、工具管理器、RAG、技能、JSON 序列化、工具线程池、embedding 缓存）。
 >
-> 依赖边界：`i2f-jdk/*` 仅依赖 JDK 与 jdk 模块内既有模块，不引入三方依赖；`hitl` 包仅使用 `java.*` / `javax.*` / `i2f.*` /
+> 依赖边界：`i2f-jdk/*` 仅依赖 JDK 与 jdk 模块内既有模块，不引入三方依赖；`agent` 包仅使用 `java.*` / `javax.*` / `i2f.*` /
 `lombok.*`，不依赖 `i2f-springboot-ops-starter`。
 
 ---
@@ -139,17 +139,14 @@ i2f.ai.std.agent
 │   ├─ HitlAgentSessionStore            会话持久化存储契约（store / load）
 │   └─ DefaultHitlAgentSessionStore     默认文件系统实现（StdConst 持久化目录/agent-sessions/{sessionId}/data.json）
 ├─ tool/                      审批模型与策略、工具调用拦截器
-├─ tools/                     内置工具（RecycleTools / DynamicToolLoaderTools / RagEmbeddingCache）
-├─ service/                   声明式 AI 服务代理层（接口代理、注解解析与会话装配）：
-│   ├─ HitlServices                     声明式服务工厂，将接口代理为声明式 AI 服务
-│   ├─ HitlServiceDynamicProxyHandler   代理处理器：解析 i2f.ai.std.service.annotations.* 注解、方法参数注入与会话执行
-│   ├─ HitlServiceEventConsumer         声明式服务事件消费者函数式接口
-│   ├─ HitlServiceException             声明式服务异常（可获取 session / proxyHandler / toolManager）
-│   ├─ HitlServiceSessionMutator        会话改写器：代理装配完成后、驱动前回调改写会话数据面
-│   └─ HitlServiceToolManager           请求级工具管理器：合并 @AiTools 本地工具与基座 ToolManager、tags 过滤、@AiSkills 重定向/隐藏
 ├─ test/                      示例模型与演示（TestAgent.java.demo）
 └─ docs/                      模块文档（plan.md / framework.md / quickstart.md / plugin.md / todo.md）
 ```
+
+> 包边界：声明式 AI 服务代理已迁至平级包 `i2f.ai.std.service`（`HitlServices`、`annotations/`、
+> `proxy/HitlServiceDynamicProxyHandler`、`core/`、`exception/HitlServiceException`、`test/` 示例）；内置工具已迁至平级包
+> `i2f.ai.std.tools`（顶层本地/命令/编解码等工具与 `core/RecycleTools`、`core/DynamicToolLoaderTools`）；`RagEmbeddingCache`
+> 位于平级包 `i2f.ai.std.rag`，三者均不属于 `i2f.ai.std.agent` 子包。
 
 原则：`HitlAgent` 保留 `@Data` 访问器与 `runtimeContext` / `plugins` 注入点，插件管线编排委托 `internal` 支撑类；
 提示词与工具注入由 `HitlPluginCoordinator` 按管线执行，旧 `HitlContextInjector` 仅作为兼容门面；`HitlAgentSession` 通过
@@ -788,7 +785,7 @@ RAG_POSITIVE / DYNAMIC_TURN）），再工具阶段（`DEFINITION_TOOL × N`）�
 ### 10.1 定位与边界
 
 - 目录：`i2f-tools/i2f-tools-hitl-test/`，**不纳入** `i2f-tools/pom.xml` 的默认 `modules`，不影响根工程常规构建。
-- 用途：验证 `i2f-ai-std` 中 `i2f.ai.std.agent` 的编译与真实模型运行效果，作为修改 `hitl` 包后的快速冒烟 / 集成回归入口。
+- 用途：验证 `i2f-ai-std` 中 `i2f.ai.std.agent` 的编译与真实模型运行效果，作为修改 `agent` 包后的快速冒烟 / 集成回归入口。
 - 依赖方式：通过 `<classifier>fat</classifier>` 依赖根工程已 `install` 到本地 Maven 仓库的胖包，避免与 jdk 模块的依赖边界冲突：
     - `i2f-ai-std`（被测模块）
     - `i2f-ai-rest-openai`（`HttpOpenAiAiModel` / `HttpOpenAiStreamAiModel` / `HttpOpenAiModelStreamApi` /

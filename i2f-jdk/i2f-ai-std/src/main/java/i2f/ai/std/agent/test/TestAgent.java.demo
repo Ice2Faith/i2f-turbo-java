@@ -7,7 +7,7 @@ import i2f.ai.std.agent.event.HitlAgentEventType;
 import i2f.ai.std.agent.runtime.impl.DefaultHitlRuntimeContext;
 import i2f.ai.std.agent.tool.HitlToolCallApproval;
 import i2f.ai.std.agent.tool.impl.FullAccessHitlToolCallApprovalStrategy;
-import i2f.ai.std.agent.tools.RecycleTools;
+import i2f.ai.std.tools.core.RecycleTools;
 import i2f.ai.std.model.message.impl.AssistantMessage;
 import i2f.ai.std.model.message.tool.ToolCallRequest;
 import i2f.ai.std.rag.RagTools;
@@ -27,9 +27,9 @@ import i2f.form.dialog.DialogBoxes;
 import i2f.form.dialog.input.InputResult;
 import i2f.form.dialog.radio.RadioResult;
 import i2f.serialize.str.json.impl.Json2Serializer;
-import i2f.springboot.ops.openai.tool.impl.CommandTools;
-import i2f.springboot.ops.openai.tool.impl.DatetimeTools;
-import i2f.springboot.ops.openai.tool.impl.LocalFileTools;
+import i2f.springboot.ops.ai.tools.CommandTools;
+import i2f.springboot.ops.ai.tools.DatetimeTools;
+import i2f.springboot.ops.ai.tools.LocalFileTools;
 
 import java.util.*;
 

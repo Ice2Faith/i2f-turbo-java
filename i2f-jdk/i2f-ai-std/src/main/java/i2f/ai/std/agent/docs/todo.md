@@ -25,8 +25,9 @@
 - [ ] 前端 / 后端双通道适配（基于 `HitlAgentSessionStore` 抽象）
 - [ ] 标签过滤链
 - [x] `@AiService` 声明式服务代理基于 `HitlAgent` 基座重写（`complete` / 结构化返回）
-    - 已实现：`hitl/service` 下的 `HitlServices`、`HitlServiceDynamicProxyHandler`、`HitlServiceToolManager`、
-      `HitlServiceEventConsumer`、`HitlServiceException`、`HitlServiceSessionMutator`；旧 `AiAgent` 及其
+    - 已实现：平级包 `i2f.ai.std.service` 下的 `HitlServices`、`proxy.HitlServiceDynamicProxyHandler`、
+      `core.HitlServiceToolManager`、`core.HitlServiceEventConsumer`、`core.HitlServiceSessionMutator`、
+      `exception.HitlServiceException`；旧 `AiAgent` 及其
       `AiServiceDynamicProxyHandler` / `AiServices` 已移除
     - `@AiAgents` 以 `clazz` 指定代理的 `HitlAgent` 类型（默认 `HitlAgent.class`）
     - 代理行为规则：审批默认暂停并抛异常、总结轮默认自动续跑、默认开启工具裁剪、工具/技能标签各自过滤、

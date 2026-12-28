@@ -13,7 +13,8 @@ import java.util.Map;
  * <p>
  * 与 2024 有状态版本不同，本版本不再有 initialize 握手：协议版本、客户端身份与能力都随
  * 每个请求携带于 {@code params._meta} 中，因此本类额外提供 {@link #meta()} 便捷读取。
- * 为遵循 request.md「全部实现自包含于此包」的要求，此处独立定义而不再继承其他模块的 DTO。
+ * 为复用 {@code id} / {@code method} / {@code params} 等基本请求字段，本类继承 2024 版本的 {@link ServerJsonRpcRequest}，
+ * 仅补充 2026 无状态版本的 {@code params._meta} 便捷读取方法。
  *
  * @author Ice2Faith
  * @desc 2026-07-28 无状态 MCP JSON-RPC 请求体

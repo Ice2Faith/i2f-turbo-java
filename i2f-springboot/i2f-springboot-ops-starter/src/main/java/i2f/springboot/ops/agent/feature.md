@@ -15,14 +15,14 @@
 > 协议字段为 `text`、`thinking`、`toolCallRequestList`、`usage` 等，
 > 不使用 `reasoning_content`、`tool_calls`、`tool_call_id` 等 OpenAI 协议字段。基座 `HitlAgent.drive` 的异常处理
 > 识别中断状态（`isInterrupted(session)` 时置 `interrupted` 而非 `error`）。基座已落地插件机制
-> （`HitlAgentPlugin`，详见基座 `hitl/docs/plugin.md`），ops 适配层当前仍通过旧 API 接入并由基座适配器转为插件，行为不变。
+> （`HitlAgentPlugin`，详见基座 `agent/docs/plugin.md`），ops 适配层当前仍通过旧 API 接入并由基座适配器转为插件，行为不变。
 > 项目结构与流程见 [plan.md](./plan.md)，待办见 [todo.md](./todo.md)。
 
 ---
 
 ## 一、基座能力现状速览
 
-> 基座已落地插件机制（`i2f.ai.std.agent.plugin` 包，详见基座 `hitl/docs/plugin.md`
+> 基座已落地插件机制（`i2f.ai.std.agent.plugin` 包，详见基座 `agent/docs/plugin.md`
 > ）：引擎流程骨架固定，提示词注入（`PromptContributor`）、消息阶段钩子与编解码（`MessageLifecycleHook` / `MessageCodec`
 > ）、历史压缩策略（`HistoryCompressPolicy` / `SummaryGenerator`）、模型调用（`ModelCallHook` / `ModelCallAround`
 > ）、工具过滤与调用环绕（`ToolFilter` / `ToolContributor` / `ToolCallAround`）、审批策略（`ApprovalPolicy`
@@ -83,7 +83,7 @@
         `withToolManager(toolWrapper)`、`withModel(AgentModelFactory.create(req))`、`withRagWorker(ragWorker)`、
         `withSkillsTools(skillsTools)`，并 `session.setRuntimeContext(...)`；请求结束随 Session 丢弃；不覆盖
         `plugins`（继承容器与 Agent 级插件；如需请求级插件可追加 `withPlugins(...)` 或 `session.addPlugin(...)`，
-        均为 transient、随请求丢弃，详见基座 `hitl/docs/plugin.md`）；
+        均为 transient、随请求丢弃，详见基座 `agent/docs/plugin.md`）；
   - `AgentModelFactory` 提供 `create(req)` / `create(baseUrl, apiKey, model)`，构建基座 `HttpOpenAiStreamAiModel`
     （独立 `HttpOpenAiModelStreamApi`，消息转换由 `OpenAiMessageHelper` 完成，见 O-05），不使用 `session.cache`；
       - 工具线程池复用基座 `HitlAgent.SHARED_TOOL_POOL`（`cpus*2+2` / `cpus*4+2` / 队列 512 / `CallerRunsPolicy`），适配层
