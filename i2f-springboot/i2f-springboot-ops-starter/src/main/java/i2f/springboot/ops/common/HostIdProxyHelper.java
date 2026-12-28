@@ -2,6 +2,7 @@ package i2f.springboot.ops.common;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import i2f.springboot.ops.common.mixed.MixedDecodeUrlPathFilter;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,8 +46,12 @@ public class HostIdProxyHelper {
     @Autowired
     private OpsSecureTransfer transfer;
 
+    public String getRequestURI(HttpServletRequest request) {
+        return MixedDecodeUrlPathFilter.getRawRequestURI(request);
+    }
+
     public OpsSecureReturn<OpsSecureDto> proxyHostId(Object reqDto, String hostId, HttpServletRequest originRequest) throws Exception {
-        String targetPath = originRequest.getRequestURI();
+        String targetPath = getRequestURI(originRequest);
         return proxyHostId(reqDto, hostId, targetPath);
     }
 
@@ -64,7 +69,7 @@ public class HostIdProxyHelper {
     }
 
     public void proxyHostIdDownload(Object reqDto, String hostId, HttpServletRequest originRequest, HostIdHelper.ExConsumer<ClientHttpResponse> responseConsumer) throws Exception {
-        String targetPath = originRequest.getRequestURI();
+        String targetPath = getRequestURI(originRequest);
         proxyHostIdDownload(reqDto, hostId, targetPath, responseConsumer);
     }
 
@@ -89,7 +94,7 @@ public class HostIdProxyHelper {
     }
 
     public OpsSecureReturn<OpsSecureDto> proxyHostIdUpload(Object reqDto, String hostId, HttpServletRequest originRequest, MultipartFile multipartFile) throws Exception {
-        String targetPath = originRequest.getRequestURI();
+        String targetPath = getRequestURI(originRequest);
         return proxyHostIdUpload(reqDto, hostId, targetPath, multipartFile.getOriginalFilename(), multipartFile.getSize(), multipartFile.getInputStream());
     }
 
@@ -98,7 +103,7 @@ public class HostIdProxyHelper {
     }
 
     public OpsSecureReturn<OpsSecureDto> proxyHostIdUpload(Object reqDto, String hostId, HttpServletRequest originRequest, String virtualFileName, long fileSize, InputStream fileIs) throws Exception {
-        String targetPath = originRequest.getRequestURI();
+        String targetPath = getRequestURI(originRequest);
         return proxyHostIdUpload(reqDto, hostId, targetPath, virtualFileName, fileSize, fileIs);
     }
 

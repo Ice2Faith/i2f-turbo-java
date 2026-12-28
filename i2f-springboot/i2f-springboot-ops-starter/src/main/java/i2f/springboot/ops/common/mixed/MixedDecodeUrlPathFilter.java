@@ -24,6 +24,7 @@ import java.util.Base64;
 public class MixedDecodeUrlPathFilter extends OncePerRequestFilter {
     protected String basePath = OpsConsts.DEFAULT_BASE_URL;
     protected String mixedSubPath = "/api";
+    public static final String ATTR_KEY_RAW_REQUEST_URI = "x_raw_request_uri";
 
     public String getApiPrefix() {
         return combinePath(basePath, mixedSubPath);
@@ -57,6 +58,8 @@ public class MixedDecodeUrlPathFilter extends OncePerRequestFilter {
 
         // 情况 1：是 /xps/api/{hex} 请求 → 解码后转发
         if (pathWithinApp.startsWith(apiPrefix)) {
+            setRawRequestURI(request);
+
             String hex = pathWithinApp.substring(apiPrefix.length());
             // 注意：这里使用 URLDecoder 还是自定义 hex 解码，取决于你的编码规则
             // 示例使用简单 hex 解码：每两位 hex 字符 → 一个字节
@@ -124,5 +127,18 @@ public class MixedDecodeUrlPathFilter extends OncePerRequestFilter {
             ret.append(str.charAt(i));
         }
         return ret.toString();
+    }
+
+    public void setRawRequestURI(HttpServletRequest request) {
+        String rawRequestUri = request.getRequestURI();
+        request.setAttribute(ATTR_KEY_RAW_REQUEST_URI, rawRequestUri);
+    }
+
+    public static String getRawRequestURI(HttpServletRequest originRequest) {
+        String attr = (String) originRequest.getAttribute(ATTR_KEY_RAW_REQUEST_URI);
+        if (attr != null) {
+            return attr;
+        }
+        return originRequest.getRequestURI();
     }
 }
