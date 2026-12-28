@@ -210,10 +210,6 @@ public class HitlPluginCoordinator {
             HitlEventEmitter.emit(session, HitlAgentEventType.DEFINITION_TOOL, tool);
             modelReq.getToolList().add(tool);
         }
-        if (ctx.isEnableLruTools()) {
-            // 回显最终暴露的工具名列表（含 LRU 保留工具与框架固定工具）
-            HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_LRU_TOOLS, collectToolNames(tools));
-        }
     }
 
     /**

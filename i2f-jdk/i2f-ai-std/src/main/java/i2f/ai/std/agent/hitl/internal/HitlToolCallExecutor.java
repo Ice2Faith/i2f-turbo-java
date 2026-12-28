@@ -127,7 +127,7 @@ public class HitlToolCallExecutor {
             throw new IllegalStateException("thread interrupted!");
         }
 
-        // 回填调用加载的工具，维护 LRU 列表
+        // 回填调用加载的工具，维护 LRU 列表，LLM主动加载的工具，提到头部
         if (ctx.isEnableLruTools()) {
             List<String> names = ensureLruToolNames(session);
             for (ToolDefinition tool : loadedToolList) {
@@ -164,7 +164,7 @@ public class HitlToolCallExecutor {
             if (callRequest == null) {
                 continue;
             }
-            // 配合LRU工具
+            // 配合LRU工具，实际被调用的工具提到头部
             if (ctx.isEnableLruTools()) {
                 List<String> lruToolNames = ensureLruToolNames(session);
                 // 结构化输出调用不参与 LRU
