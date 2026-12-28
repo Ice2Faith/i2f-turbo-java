@@ -1,6 +1,7 @@
 package i2f.springboot.ops.redis.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import i2f.ai.std.rag.RagWorker;
 import i2f.springboot.ops.common.*;
 import i2f.springboot.ops.home.data.OpsHomeMenuDto;
 import i2f.springboot.ops.home.data.OpsHomeMenuGroup;
@@ -12,6 +13,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.ApplicationContext;
@@ -42,7 +45,7 @@ import java.util.concurrent.TimeUnit;
 @NoArgsConstructor
 @Controller
 @RequestMapping(OpsConsts.SPEL_BASE_URL + "/redis")
-public class RedisOpsController implements IOpsProvider {
+public class RedisOpsController implements IOpsProvider, ApplicationRunner {
     @Autowired
     private ApplicationContext applicationContext;
 
@@ -51,6 +54,10 @@ public class RedisOpsController implements IOpsProvider {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private HostIdHelper hostIdHelper;
+    private RagWorker ragWorker;
 
     @Override
     public List<OpsHomeMenuDto> getMenus() {
@@ -66,6 +73,62 @@ public class RedisOpsController implements IOpsProvider {
     @RequestMapping("/")
     public void index(HttpServletRequest request, HttpServletResponse response) throws Exception {
         request.getRequestDispatcher("./index.html").forward(request, response);
+    }
+
+    @Override
+    public void run(ApplicationArguments args) throws Exception {
+        runKeepHostIdThread();
+    }
+
+    public void runKeepHostIdThread() {
+        Thread thread = new Thread(() -> {
+            while (!Thread.currentThread().isInterrupted()) {
+                try {
+                    registryHostId(null);
+                } catch (Exception e) {
+                    log.warn(e.getMessage(), e);
+                }
+                try {
+                    Thread.sleep(TimeUnit.MINUTES.toMillis(1));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        });
+        thread.setDaemon(true);
+        thread.setName("redis-host-keeper");
+        thread.start();
+    }
+
+    public void registryHostId(RedisMeta meta) {
+        if (meta == null) {
+            meta = new RedisMeta();
+            meta.setUseCustom(false);
+        }
+        Map.Entry<RedisTemplate, Boolean> connEntry = getRedisTemplate(meta);
+        RedisTemplate redisTemplate = connEntry.getKey();
+        try {
+            String appName = applicationContext.getEnvironment().getProperty("spring.application.name", "noappname");
+            String keyHostId = hostIdHelper.getHostId().replace(":", ";");
+            String key = "ops:registry:hostId:" + appName + ":" + keyHostId;
+            String value = hostIdHelper.getHostId();
+
+            byte[] rawKey = key.getBytes(StandardCharsets.UTF_8);
+            byte[] rawValue = value.getBytes(StandardCharsets.UTF_8);
+            redisTemplate.execute((connection) -> {
+                connection.set(rawKey, rawValue);
+                try {
+                    return connection.pExpire(rawKey, TimeUnit.MINUTES.toSeconds(5));
+                } catch (Exception var8) {
+                    return connection.expire(rawKey, TimeUnit.MINUTES.toSeconds(5));
+                }
+            }, true);
+        } finally {
+            if (connEntry.getValue()) {
+                DynamicRedisUtil.destroy(redisTemplate);
+            }
+        }
     }
 
     public Map.Entry<RedisTemplate, Boolean> getRedisTemplate(RedisMeta meta) {
@@ -379,4 +442,6 @@ public class RedisOpsController implements IOpsProvider {
             return transfer.error(e);
         }
     }
+
+
 }
