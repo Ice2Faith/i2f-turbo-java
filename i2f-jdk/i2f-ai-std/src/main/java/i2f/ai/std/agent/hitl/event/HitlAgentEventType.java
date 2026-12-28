@@ -40,7 +40,8 @@ public interface HitlAgentEventType {
     String ECHO_DYNAMIC_TOOL = "echo_dynamic_tool";
 
     /**
-     * LRU 裁剪完成后最终暴露给模型的工具名列表（含 LRU 保留工具与框架固定工具），data = List&lt;String&gt;
+     * 模型调用前一步回显的 LRU 工具名列表拷贝（session.lruToolNames：最近调用/动态加载的工具提升到头部，
+     * 语义推荐参与保留；框架固定工具仅当调用方预置时才包含），data = List&lt;String&gt;
      */
     String ECHO_LRU_TOOLS = "echo_lru_tools";
 

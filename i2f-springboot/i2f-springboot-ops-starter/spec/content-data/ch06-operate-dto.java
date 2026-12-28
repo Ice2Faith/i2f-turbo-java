@@ -27,7 +27,7 @@ public class OpenAiOperateDto {
     protected boolean enableMemories; // 记忆系统开关
     protected String memoryBucket; // 记忆桶（用户级隔离）
 
-    protected List<String> lruToolNames; // LRU 存活工具
+    protected List<String> lruToolNames; // LRU 工具名（模型调用前回显，下一轮回传）
     protected Integer lruToolMaxSize; // LRU 容量
     protected List<ToolDefinition> loadedTools; // 前端已加载工具定义（回传续用）
     protected String truthContent; // 关键事实内容

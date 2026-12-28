@@ -100,7 +100,8 @@ public class HitlAgentSession implements BaseMutator<HitlAgentSession> {
     protected int currentToolCallCount = 0;
 
     /**
-     * LRU 工具名列表（近使用优先）
+     * LRU 工具名列表（近使用优先：实际被调用与动态加载的工具提升到头部，语义推荐参与保留；
+     * 由 LruToolFilter 按 maxLruToolsCount 裁剪收敛）
      */
     protected List<String> lruToolNames;
 

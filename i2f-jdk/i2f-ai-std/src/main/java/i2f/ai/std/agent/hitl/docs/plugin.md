@@ -457,7 +457,6 @@ resolveModel（路由，按序询问启用的 hook，非 null 结果覆盖当前
 → ToolFilter 链按序归约（返回 null 保持当前列表）
 → 引擎按来源顺序恢复被裁剪掉的受保护工具（追加到列表尾部）
 → 逐个发射 DEFINITION_TOOL 并填充 modelReq.toolList
-→ enableLruTools 时发射 ECHO_LRU_TOOLS（最终暴露的工具名列表）
 ```
 
 ```java
@@ -483,6 +482,9 @@ public interface ToolContributor extends HitlAgentPlugin {
   且 `ragWorker`
   含模型、最后一条标准消息为 user） + 剩余 LRU 工具，截断至 `maxLruToolsCount`
   ；框架固定工具固定追加，并回写 `session.lruToolNames`；
+- `echo_lru_tools` 不在工具阶段发射：LRU 名称列表还会在工具执行时被「实际被调用」（调用前确定）与「动态加载」（工具调用完成后确定）
+  提升，因此在 `inferRound` 中工具调用完成之后、模型调用之前一步统一发射 `session.lruToolNames` 的拷贝
+  （`enableTools && enableLruTools`）；payload 不等同于 `definition_tool` 暴露全集（详见 [framework.md](./framework.md) §6）；
 - 过滤链异常按变换类处理（`failOpen=true` 时保留当前列表）；`ToolContributor` 异常同理；
 - `ToolFilter` 只影响本轮暴露给模型的工具列表，`session.toolList` 快照记录裁剪后的结果（不含结构化临时工具）。
 
@@ -769,8 +771,8 @@ public interface HitlRuntimeContext {
    的核心逻辑迁移为内置插件（最低优先级），旧组件类保留并委托；
 3. `HitlPromptInjector` / `HitlToolCallInterceptor` / `HitlToolCallApprovalStrategy` 适配为插件，旧 API 保持可用；
 4. 引擎按 `HitlPipeline` 调用各阶段；提示词与工具阶段已按新顺序执行（槽位正序提示词事件先于工具阶段：
-   `echo_dynamic_tool → echo_skill → echo_system_inject → definition_tool × N → echo_lru_tools`，与改造前
-   `definition_tool → echo_dynamic_tool → ...` 不同，详见 [framework.md](./framework.md) §9）；
+   `echo_dynamic_tool → echo_skill → echo_system_inject → definition_tool × N`，之后在工具调用完成、模型调用前一步发射
+   `echo_lru_tools`，与改造前 `definition_tool → echo_dynamic_tool → ...` 不同，详见 [framework.md](./framework.md) §9）；
 5. 回归验证：使用 [plan.md](./plan.md) §10 的独立测试工程执行 `chat` / `structure` / `persist` / `stream` / `gui`
    ，事件序列与行为与改造前一致。
 
@@ -859,7 +861,9 @@ public interface HitlRuntimeContext {
   `mvn -f i2f-tools/i2f-tools-hitl-test/pom.xml -o -DskipTests package` 均 BUILD SUCCESS。
 - 独立测试工程真实模型冒烟回归（`i2f-tools/i2f-tools-hitl-test`）：
   `chat`（两轮
-  finish，事件序列 `echo_dynamic_tool → echo_skill → echo_system_inject → definition_tool... → echo_lru_tools → echo_progress → assistant → echo_progress → action_run_status(finish)`）、
+  finish，首轮事件序列
+  `echo_dynamic_tool → echo_skill → echo_system_inject → definition_tool... → echo_lru_tools → echo_progress(模型推理中...) → assistant → echo_progress → action_run_status(finish)`，
+  `echo_lru_tools` 位于模型调用前一步）、
   `structure`、`persist`（输出 `persist regression PASS`）、`stream`（`deltaCount=27 stepHistory=[think, content]`）均退出码
   0；
   `gui` 仅编译验证未运行。

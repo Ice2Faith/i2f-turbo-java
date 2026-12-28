@@ -19,7 +19,9 @@
                     <p>MCP 元工具自身、<code>TmpFileTools</code>、<code>TruthStoreTools</code> 等基础设施类工具被标记为<b>常驻</b>——LRU 淘汰只作用于动态装载的业务工具，保证「查目录的能力」永远在线。</p>
                 </Callout>
                 <Callout color="#0b7285" title="前后端双向同步">
-                    <p>每次装载 / 淘汰后，后端经 <code>echo_lru_tools</code> 回显当前存活工具名列表与容量（<code>lruToolNames</code> / <code>lruToolMaxSize</code>），前端据此渲染工具面板——用户随时可见「模型手里现在有哪些工具」。</p>
+                  <p>每次模型调用前，后端经 <code>echo_lru_tools</code> 回显本轮最终确定的 LRU 工具名列表（<code>lruToolNames</code>；容量由前端配置
+                    <code>lruToolMaxSize</code> 控制，下一轮回传后经裁剪收敛），前端据此渲染工具面板——用户随时可见「模型手里现在有哪些工具」。
+                  </p>
                 </Callout>
               <Callout color="#5c940d" title="元工具不对外泄露">
                 <p><code>McpProviderTools</code> 类上标注 <code>@McpServerExpose(false)</code>：它既是本机 Agent

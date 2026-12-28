@@ -331,8 +331,7 @@ drive(session):
       再叠加各启用 `ToolFilter.protectedToolNames(turn)`；
     - `ToolFilter` 链按序归约（返回 null 表示保持当前列表）；
     - 引擎兜底恢复被裁掉的受保护工具（按来源顺序补回尾部、去重）；
-    - 暴露工具逐个发射 ★ `definition_tool`（并加入 `modelReq.toolList`）；`enableLruTools=true` 时发射 ★ `echo_lru_tools`
-      （工具名列表）；
+   - 暴露工具逐个发射 ★ `definition_tool`（并加入 `modelReq.toolList`）；
 6. 工具调用执行 `HitlToolCallExecutor.execute`（开头 ★ `echo_progress("工具调用中...")`
    ；实际调用经 `agent.invokeToolCallAround`
    的 `ToolCallAround` 链，旧 `HitlToolCallInterceptor` 由适配器位于链最内层；结果回填经 `agent.fromAiMessage`（codec 优先）、
@@ -341,6 +340,8 @@ drive(session):
 8. 工具执行后安全边界投递队列（★ `echo_interject`）；
 9. `mergeTopSystemMessage` 合并置顶 system（`<system_scope>` 包裹；位于槽位装配之后）；
 10. 记录 `session.toolList` 快照（不含结构化临时工具），若存在 `structureResultTool` 则追加到 `modelReq.toolList`；
+    模型调用前一步：`enableTools && enableLruTools` 时发射 ★ `echo_lru_tools`
+    （`new ArrayList<>(session.lruToolNames)` 拷贝，LRU 工具名列表在此刻最终确定，见 §6）；
 11. 模型调用 `invokeModelWithPlugins`：
     - `resolveModel`：启用 `ModelCallHook` 按序提供模型（非 null 覆盖；最终 model 为 null 抛 `IllegalStateException`）；
     - `beforeModel`：启用 `ModelCallHook` 按序改写请求（非 null 覆盖并回写 `turn.modelReq`）；
@@ -390,7 +391,26 @@ system 消息顺序（稳定内容靠前以命中 KV Cache，动态内容靠近�
       再补剩余 `lruToolNames`，按 `LinkedHashSet` 去重后单遍截断到 `maxLruToolsCount`；
     - 框架固定工具（`HitlContextInjector.isFixedTool`：动态加载工具、技能工具、RAG 工具、回收工具，按名称后缀识别）始终保留；
       `ToolFilter` 链之外，引擎还会按来源顺序恢复被裁掉的受保护工具（包含各过滤器 `protectedToolNames` 声明的名称）；
-    - 暴露工具逐个发射 `definition_tool`，开启 LRU 时发射 `echo_lru_tools`。
+  - 暴露工具逐个发射 `definition_tool`。
+- **LRU 工具名列表与 `echo_lru_tools` 回显时机**：`lruToolNames` 按 LRU 策略排序——最近被调用的、最近被动态加载的工具优先提到
+  头部，其次是语义推荐的工具。三类变更的确定时机不同：
+    - **最近被调用**：发生在工具调用之前即可确定（`HitlToolCallExecutor.prepareCalls` 把调用名 `remove+add(0)` 提升到头部，
+      结构化临时工具调用不参与）；
+    - **最近被动态加载**：模型调用加载类工具（如 `load_tools`）后，新工具在本次工具调用完成之后才第一次真正加载，因此只能在
+      工具调用完成之后确认（执行器在结果回填后把 `loadedToolList` 逐个提升到头部）；
+    - **语义推荐**：属于猜测模型可能需要使用的工具，在调用 LLM 推理之前即可确定（`LruToolFilter.recommendTools`，要求最后一条
+      标准消息为 user 且 `enableLruToolRecommend`、embedding 模型可用）。
+      由于这些变更全部结束、名称列表最终不再变化的位置，只能是「工具调用完成之后、开始调用 LLM API 之前」，因此
+      `echo_lru_tools`
+      统一在模型调用前一步发射（`enableTools && enableLruTools` 时），payload 为 `new ArrayList<>(session.lruToolNames)`
+      拷贝，
+      确保本次推理确定不变的名称列表被回显，且事件 data 不会被下一轮的读写篡改。语义说明：
+    - payload 不等同于本轮 `definition_tool` 暴露全集：基座 `lruToolNames` 只由 LRU 窗口（`keepNames`）与推荐工具构成，
+      框架固定工具仅当调用方预置在 `lruToolNames` 中时才包含（ops 适配层即前置写入固定工具名）；
+    - 本轮刚被调用或刚被动态加载的工具名会立即提升到 `lruToolNames` 头部，但其工具定义要到下一轮 `applyToolStage` 才暴露；
+      也可能临时存在源中不存在的名或超出 `maxLruToolsCount` 的项，由下一轮 `LruToolFilter` 裁剪收敛；
+    - 兼容入口 `injectContext` / `HitlContextInjector.inject` 只装配并发射提示词槽位与 `definition_tool`，不发射
+      `echo_lru_tools`。
 - **合并置顶**：`enableMergeTopSystemMessage=true` 时 `mergeTopSystemMessage` 在槽位装配与工具阶段之后执行，把所有
   `SystemMessage` 用 `<system_scope>...</system_scope>` 包裹后合并置顶。
 - **兼容说明**：`ctx.toolCallApprovalStrategy`、`ctx.toolCallInterceptor`、`session.promptInjector` 旧 API 保留，分别由
@@ -405,7 +425,7 @@ id，命中 assistant 停止）：
 
 1. **动态加载容器**：设置 `DynamicToolLoaderTools` 的 loadedTools 列表；
 2. **预处理 `prepareCalls`**：
-    - 更新 `lruToolNames`（结构化临时工具调用不参与 LRU）；
+    - 更新 `lruToolNames`：实际被调用的工具名提升到头部（`remove+add(0)`，调用前即可确定；结构化临时工具调用不参与 LRU）；
     - 递增 `currentToolCallCount`，达到 `maxToolCallCount` 时向审批表追加拒绝项（限流保护）；
 3. **逐调用执行**（`enableParallelToolCalls=true` 提交 `runtime.toolPool()`
    ，否则当前线程串行；每次任务通过 `ToolCallContextHolder.copyOf()` 获得上下文副本）：
@@ -425,7 +445,8 @@ id，命中 assistant 停止）：
       并返回错误文本占位；任务内部兜底异常也会生成占位 `ToolMessage`，避免被误判为超时；
 4. **等待与超时**：按 `toolCallMaxWaitTimeoutSeconds` 等待 `CountDownLatch`
    ，未回填结果的调用统一生成 `"[warn] tool execute timeout!"` 占位；
-5. **动态工具回填**：本次执行期间加载的新工具加入 `lruToolNames` 头部；
+5. **动态工具回填**：本次执行期间通过加载类工具（如 `load_tools`）加载的新工具加入 `lruToolNames` 头部
+   （动态加载发生在本次工具调用完成之后才能确认）；
 6. **结果回填 `appendToolMessages`**：
     - 对齐模式（`enableAlignToolCallResultOrder` 默认 `true`）：先移除之前预置的同 id tool 消息，再按 `tool_calls`
       请求顺序回填全部结果；
@@ -483,9 +504,12 @@ id，命中 assistant 停止）：
   依次调用消费者；单个消费者抛出的异常被捕获隔离，不影响其他消费者与推理流程。
 - **发射顺序**：与状态和消息写入顺序严格一致。提示词阶段先于工具阶段：`echo_progress(准备上下文...)`
   →（可选）`echo_interject`
-  → 按槽位正序 `echo_dynamic_tool` / `echo_skill` / `echo_system_inject` → `definition_tool × N` → `echo_lru_tools`
-  →（若有工具执行）`echo_progress(工具调用中...)` → `echo_tool` / `tool` →（模型阶段）`echo_request_payload` →
-  `echo_progress(模型推理中...)` → `echo_assistant_delta` → `assistant` → `request_tool × N` → `echo_progress(推理完成)`。
+  → 按槽位正序 `echo_dynamic_tool` / `echo_skill` / `echo_system_inject` → `definition_tool × N`
+  →（若有工具执行）`echo_progress(工具调用中...)` → `echo_tool` / `tool` →（回收变化时）`echo_recycle_map` →（可选）
+  `echo_interject`
+  → `echo_lru_tools`（模型调用前一步，LRU 工具名最终确定）
+  →（模型阶段）`echo_request_payload` → `echo_progress(模型推理中...)` → `echo_assistant_delta` → `assistant` →
+  `request_tool × N` → `echo_progress(推理完成)`。
   工具并行执行期间不在工作线程发射事件，统一在结果回填阶段按最终消息写入顺序发射 `echo_tool` / `tool`。
 - **阶段钩子异常上报**：`MessageLifecycleHook` 观察类异常被隔离，发射 `echo_error`，data 为
   `plugin [name] error on action: 异常类: 消息`（`onMessage` 的 action 为 `onMessage:阶段名`）；变换/决策类默认 fail-fast，

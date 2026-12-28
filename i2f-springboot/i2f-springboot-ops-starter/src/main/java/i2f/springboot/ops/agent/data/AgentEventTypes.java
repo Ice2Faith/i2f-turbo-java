@@ -55,7 +55,7 @@ public interface AgentEventTypes {
     String ECHO_SKILL = HitlAgentEventType.ECHO_SKILL;
 
     /**
-     * LRU 裁剪后最终暴露的工具名列表回显事件
+     * 模型调用前一步回显的 LRU 工具名列表事件（data = List&lt;String&gt;，session.lruToolNames 拷贝）
      */
     String ECHO_LRU_TOOLS = HitlAgentEventType.ECHO_LRU_TOOLS;
 

@@ -186,7 +186,7 @@ public class HitlPluginCoordinator {
 
     /**
      * 工具阶段：ToolManager.listTools + ToolContributor → ToolFilter 链 → 引擎保护名单保底 →
-     * 发射 DEFINITION_TOOL / ECHO_LRU_TOOLS 并填充本轮模型请求工具列表
+     * 发射 DEFINITION_TOOL 并填充本轮模型请求工具列表
      */
     public void applyToolStage(HitlAgentSession session, HitlTurnContext turn) {
         HitlAgentContext ctx = turn.getAgentContext();

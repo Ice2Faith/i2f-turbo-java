@@ -279,7 +279,8 @@ if (last != null && last.toAiMessage() != null) {
 （需开启 `enableEchoRequestPayload`）、`echo_assistant_delta`、`assistant`、`request_tool`、`echo_tool`、`tool`、`action_run_status`、`action_approval_required`、`action_summary_done`、`echo_error`。
 
 提示词装配事件按槽位正序发射（`echo_dynamic_tool` → `echo_skill` → `echo_system_inject`
-），且先于工具阶段的 `definition_tool` / `echo_lru_tools`；旧 API `promptInjector`
+），且先于工具阶段的 `definition_tool`；`echo_lru_tools` 在工具调用完成之后、模型调用前一步发射（此时 LRU 工具名列表已经
+实际调用提升、动态加载、语义推荐后最终确定，payload 为 `session.lruToolNames` 拷贝）；旧 API `promptInjector`
 注入的片段由 `PromptInjectorPluginAdapter` 在 `DYNAMIC_TURN` 槽位按片段顺序发射 `echo_system_inject`。
 
 > 打字机效果：当本轮生效的 `model` 实现 `StreamAiModel` 时，模型推理过程中会逐分片发射 `echo_assistant_delta`

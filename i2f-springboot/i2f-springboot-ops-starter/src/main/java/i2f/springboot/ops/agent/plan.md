@@ -311,7 +311,7 @@ resources/assets/ops/agent/
 | `ECHO_SYSTEM_INJECT`       | `echo_system_inject`（或载体细分事件） | `AiMessageVo{echo_system_inject: SystemMessage}`                               | 系统注入；若命中 `AgentPromptInjector` 预构建载体队列（文本一致），直接发送队首 `AiMessageVo` 并以其 `type` 作为事件类型          |
 | `ECHO_SKILL`               | `echo_skill`                  | `AiMessageVo{echo_skill: SystemMessage}`                                       | 技能清单                                                                                         |
 | `ECHO_DYNAMIC_TOOL`        | `echo_dynamic_tool`           | `AiMessageVo{echo_dynamic_tool: SystemMessage}`                                | 动态工具提示                                                                                       |
-| `ECHO_LRU_TOOLS`           | `echo_lru_tools`              | `List<String>`（data 透传）                                                        | 最终暴露工具名                                                                                      |
+| `ECHO_LRU_TOOLS`           | `echo_lru_tools`              | `List<String>`（data 透传）                                                        | 模型调用前一步回显的 LRU 工具名列表（`session.lruToolNames` 拷贝；前端据此同步下一轮的 `lruToolNames`）                    |
 | `DEFINITION_TOOL`          | `definition_tool`             | `AiToolDefinitionDto`                                                          | 工具定义（name/description/parameterNames/tags/bindClass/bindMethod）                              |
 | `REQUEST_TOOL`             | `request_tool`                | `AiMessageVo{request_tool: AiRequestToolMessage}`                              | 工具调用请求（对 `ToolCallRequest` 做 copy，并按 id 记录映射）                                                |
 | `ECHO_TOOL`                | `echo_tool`                   | `AiMessageVo{echo_tool: AiEchoToolMessage}`                                    | 工具结果回显                                                                                       |
@@ -336,7 +336,8 @@ resources/assets/ops/agent/
   `echo_truth_content`、`echo_truth_prompt`、`echo_loop_engineering`、`echo_session_records_map`、`echo_truth_sync`、
   `echo_attach_files`、`echo_async_tasks`，以及 `echo_usage`（由桥接层按需发送）。
 - 提示词事件按槽位正序发射（`ECHO_DYNAMIC_TOOL` → `ECHO_SKILL` → `ECHO_SYSTEM_INJECT`），且提示词阶段
-  `applyPromptContributors` 先于工具阶段 `applyToolStage`（`DEFINITION_TOOL` / `ECHO_LRU_TOOLS`）；`AgentPromptInjector`
+  `applyPromptContributors` 先于工具阶段 `applyToolStage`（`DEFINITION_TOOL`）；`ECHO_LRU_TOOLS` 在工具调用完成、
+  模型调用前一步发射（`enableTools && enableLruTools`，此时 LRU 名称列表最终确定）；`AgentPromptInjector`
   经 `PromptInjectorPluginAdapter` 位于 `DYNAMIC_TURN` 槽位（最后装配、最靠近对话消息），`ECHO_SYSTEM_INJECT` 正序到达，
   桥接层按预构建队列顺序消费。
 - 插件异常（`ECHO_ERROR` data）可能为 `plugin [<name>] error on action: 异常类全名: 消息`，桥接层统一转为错误信封；
@@ -435,7 +436,8 @@ resources/assets/ops/agent/
     - `enableLoopEngineering` 时：`LoopEngineeringTools`。
 - 固定工具绕过方式：固定工具名前置写入 `session.lruToolNames`（去重），并把 `ctx.maxLruToolsCount` 设为
   `前端 lruToolMaxSize（默认 20）+ 固定工具数`；其中 `SessionRecordTools`/`TmpFileTools`/`TruthStoreTools`/
-  `MemoryTools`/`LoopEngineeringTools` 不在基座 `isFixedTool` 内置四类中，必须依赖前置 `lruToolNames` 与名额补偿避免被裁剪。
+  `MemoryTools`/`LoopEngineeringTools` 不在基座 `isFixedTool` 内置四类中，必须依赖前置 `lruToolNames` 与名额补偿避免被裁剪；
+  前置写入同时保证这些固定工具名出现在 `echo_lru_tools` 回显的 payload 中（基座 payload 为 `session.lruToolNames` 拷贝）。
 
 基座插件工具阶段（`HitlPluginCoordinator.applyToolStage`，`ctx.enableTools=true` 时执行）：
 
@@ -446,7 +448,11 @@ resources/assets/ops/agent/
    `max(3, maxLruToolsCount*0.25)` 个头部 LRU 名 → 追加 embedding 推荐工具（`enableLruToolRecommend`）→ 追加其余
    `lruToolNames` → 截断至 `maxLruToolsCount` → 遍历来源追加 `isFixedTool` 命中工具 → 回写 `session.lruToolNames`；
 4. 恢复被 filter 裁掉的保护名单工具并追加至尾部；
-5. 逐个工具发射 `DEFINITION_TOOL` 并写入 `modelReq.toolList`，`enableLruTools` 时发射 `ECHO_LRU_TOOLS`。
+5. 逐个工具发射 `DEFINITION_TOOL` 并写入 `modelReq.toolList`；`ECHO_LRU_TOOLS` 不在此阶段发射，而是在 `inferRound`
+   工具调用完成之后、模型调用前一步发射 `session.lruToolNames` 的拷贝（`enableTools && enableLruTools` 时）。
+
+> 说明：`AgentChatService.buildLruToolNames` 前置固定工具并去重，不截断容量、不过滤源中不存在的名称；超容量或本轮刚提升/
+> 刚动态加载的工具名，由下一轮基座 `LruToolFilter` 按 `maxLruToolsCount` 裁剪收敛。
 
 ---
 

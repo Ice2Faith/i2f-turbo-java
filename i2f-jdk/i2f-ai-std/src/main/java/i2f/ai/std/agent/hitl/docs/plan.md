@@ -245,27 +245,27 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 
 命名规则：回显类 `echo_` 前缀；控制类 `action_` 前缀；事件值与 ops 协议兼容，但本模块不依赖 ops 任何类型。
 
-| 常量                         | 值                          | 类别 | 触发时机                                                                                            | data 载荷                                                                                                |
-|----------------------------|----------------------------|----|-------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| `ECHO_PROGRESS`            | `echo_progress`            | 回显 | 驱动阶段变化：准备上下文 / 工具调用中 / 模型推理中 / 推理完成                                                             | `String` 阶段文本                                                                                          |
-| `ECHO_SYSTEM_INJECT`       | `echo_system_inject`       | 回显 | 提示词槽位装配阶段：`PromptSection` 默认事件类型（技能推荐 SKILL_RECOMMEND、主动 RAG RAG_POSITIVE、外部系统提示词 DYNAMIC_TURN） | `HitlMessage`（type=system）                                                                             |
-| `ECHO_SKILL`               | `echo_skill`               | 回显 | `PromptSection` 技能清单片段（SKILL_LIST 槽位）注入 modelReq                                                | `HitlMessage`（type=system）                                                                             |
-| `ECHO_DYNAMIC_TOOL`        | `echo_dynamic_tool`        | 回显 | `PromptSection` 动态工具提示片段（TOOL_DYNAMIC 槽位）注入                                                     | `HitlMessage`（type=system）                                                                             |
-| `ECHO_LRU_TOOLS`           | `echo_lru_tools`           | 回显 | LRU 裁剪完成，发射最终暴露的工具名列表                                                                           | `List<String>`                                                                                         |
-| `DEFINITION_TOOL`          | `definition_tool`          | 回显 | 本轮暴露给模型的一个工具定义（逐个发射）                                                                            | `ToolDefinition`                                                                                       |
-| `REQUEST_TOOL`             | `request_tool`             | 回显 | assistant 消息携带 `tool_calls` 时逐个发射                                                               | `ToolCallRequest`                                                                                      |
-| `ECHO_TOOL`                | `echo_tool`                | 回显 | 一次工具调用结果回填历史时（含拒绝/超时/异常/限额占位结果；预置的预执行结果不重复发射）                                                   | `HitlMessage`（type=tool，`ToolMessage.request` 含调用信息）                                                   |
-| `TOOL`                     | `tool`                     | 回显 | tool 消息进入 `messageList` 时                                                                       | `HitlMessage`（type=tool）                                                                               |
-| `ASSISTANT`                | `assistant`                | 回显 | 模型返回的 assistant 消息写入历史时                                                                         | `HitlMessage`（type=assistant）                                                                          |
-| `ECHO_INTERJECT`           | `echo_interject`           | 回显 | 待投递队列中的消息在安全边界写入历史**之前**（先回显后入列）                                                                | `HitlMessage`（追加的原始消息）                                                                                 |
-| `ECHO_RECYCLE_MAP`         | `echo_recycle_map`         | 回显 | 历史回收阶段结束后 `recycleMap` 非空或发生变化                                                                  | `Map<String, String>`                                                                                  |
-| `ECHO_REQUEST_PAYLOAD`     | `echo_request_payload`     | 回显 | `ctx.enableEchoRequestPayload=true` 时模型调用前                                                      | `AiRequest`                                                                                            |
-| `ECHO_ASSISTANT_DELTA`     | `echo_assistant_delta`     | 回显 | 模型为 `StreamAiModel` 时，流式推理每个携带增量内容的分片（仅含 finishReason / usage 的空分片不发射）                          | `AssistantMessageChunk`（text / thinking / toolCallRequestList）                                         |
-| `ECHO_ERROR`               | `echo_error`               | 回显 | 驱动 / 推理异常，或插件异常上报（观察类阶段钩子 / onChunk 隔离异常等）                                                      | `String`（异常类 + 消息；插件隔离异常为 `plugin [name] error on action: 异常类: 消息`）                                    |
-| `ECHO_USAGE`               | `echo_usage`               | 回显 | 预留：基座当前不发射（usage 由 `AssistantMessage` / `AssistantMessageChunk` 的 `usage` 字段携带）                 | —                                                                                                      |
-| `ACTION_RUN_STATUS`        | `action_run_status`        | 控制 | `runStatus` 变更：running / approval / summary_done / finish / limited / interrupted / error       | `String`（新状态值）                                                                                         |
-| `ACTION_APPROVAL_REQUIRED` | `action_approval_required` | 控制 | 本轮存在需要审批的调用，会话在 `approval` 暂停                                                                   | `Map<String, Object>`：`toolCalls` = `List<ToolCallRequest>`，`approvals` = `List<HitlToolCallApproval>` |
-| `ACTION_SUMMARY_DONE`      | `action_summary_done`      | 控制 | 总结结果已重组历史（默认会话在 `summary_done` 暂停；开启自动继续时保持 `running`）                                          | `HitlMessage`（type=assistant，总结消息）                                                                     |
+| 常量                         | 值                          | 类别 | 触发时机                                                                                                          | data 载荷                                                                                                |
+|----------------------------|----------------------------|----|---------------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| `ECHO_PROGRESS`            | `echo_progress`            | 回显 | 驱动阶段变化：准备上下文 / 工具调用中 / 模型推理中 / 推理完成                                                                           | `String` 阶段文本                                                                                          |
+| `ECHO_SYSTEM_INJECT`       | `echo_system_inject`       | 回显 | 提示词槽位装配阶段：`PromptSection` 默认事件类型（技能推荐 SKILL_RECOMMEND、主动 RAG RAG_POSITIVE、外部系统提示词 DYNAMIC_TURN）               | `HitlMessage`（type=system）                                                                             |
+| `ECHO_SKILL`               | `echo_skill`               | 回显 | `PromptSection` 技能清单片段（SKILL_LIST 槽位）注入 modelReq                                                              | `HitlMessage`（type=system）                                                                             |
+| `ECHO_DYNAMIC_TOOL`        | `echo_dynamic_tool`        | 回显 | `PromptSection` 动态工具提示片段（TOOL_DYNAMIC 槽位）注入                                                                   | `HitlMessage`（type=system）                                                                             |
+| `ECHO_LRU_TOOLS`           | `echo_lru_tools`           | 回显 | 模型调用前一步（工具调用完成/回收之后，LRU 名称列表最终确定后），`enableTools && enableLruTools` 时发射 LRU 工具名列表拷贝（最近调用/动态加载提升到头部 + 语义推荐参与保留） | `List<String>`（`session.lruToolNames` 拷贝）                                                              |
+| `DEFINITION_TOOL`          | `definition_tool`          | 回显 | 本轮暴露给模型的一个工具定义（逐个发射）                                                                                          | `ToolDefinition`                                                                                       |
+| `REQUEST_TOOL`             | `request_tool`             | 回显 | assistant 消息携带 `tool_calls` 时逐个发射                                                                             | `ToolCallRequest`                                                                                      |
+| `ECHO_TOOL`                | `echo_tool`                | 回显 | 一次工具调用结果回填历史时（含拒绝/超时/异常/限额占位结果；预置的预执行结果不重复发射）                                                                 | `HitlMessage`（type=tool，`ToolMessage.request` 含调用信息）                                                   |
+| `TOOL`                     | `tool`                     | 回显 | tool 消息进入 `messageList` 时                                                                                     | `HitlMessage`（type=tool）                                                                               |
+| `ASSISTANT`                | `assistant`                | 回显 | 模型返回的 assistant 消息写入历史时                                                                                       | `HitlMessage`（type=assistant）                                                                          |
+| `ECHO_INTERJECT`           | `echo_interject`           | 回显 | 待投递队列中的消息在安全边界写入历史**之前**（先回显后入列）                                                                              | `HitlMessage`（追加的原始消息）                                                                                 |
+| `ECHO_RECYCLE_MAP`         | `echo_recycle_map`         | 回显 | 历史回收阶段结束后 `recycleMap` 非空或发生变化                                                                                | `Map<String, String>`                                                                                  |
+| `ECHO_REQUEST_PAYLOAD`     | `echo_request_payload`     | 回显 | `ctx.enableEchoRequestPayload=true` 时模型调用前                                                                    | `AiRequest`                                                                                            |
+| `ECHO_ASSISTANT_DELTA`     | `echo_assistant_delta`     | 回显 | 模型为 `StreamAiModel` 时，流式推理每个携带增量内容的分片（仅含 finishReason / usage 的空分片不发射）                                        | `AssistantMessageChunk`（text / thinking / toolCallRequestList）                                         |
+| `ECHO_ERROR`               | `echo_error`               | 回显 | 驱动 / 推理异常，或插件异常上报（观察类阶段钩子 / onChunk 隔离异常等）                                                                    | `String`（异常类 + 消息；插件隔离异常为 `plugin [name] error on action: 异常类: 消息`）                                    |
+| `ECHO_USAGE`               | `echo_usage`               | 回显 | 预留：基座当前不发射（usage 由 `AssistantMessage` / `AssistantMessageChunk` 的 `usage` 字段携带）                               | —                                                                                                      |
+| `ACTION_RUN_STATUS`        | `action_run_status`        | 控制 | `runStatus` 变更：running / approval / summary_done / finish / limited / interrupted / error                     | `String`（新状态值）                                                                                         |
+| `ACTION_APPROVAL_REQUIRED` | `action_approval_required` | 控制 | 本轮存在需要审批的调用，会话在 `approval` 暂停                                                                                 | `Map<String, Object>`：`toolCalls` = `List<ToolCallRequest>`，`approvals` = `List<HitlToolCallApproval>` |
+| `ACTION_SUMMARY_DONE`      | `action_summary_done`      | 控制 | 总结结果已重组历史（默认会话在 `summary_done` 暂停；开启自动继续时保持 `running`）                                                        | `HitlMessage`（type=assistant，总结消息）                                                                     |
 
 说明：
 
@@ -275,8 +275,9 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 - `ECHO_SYSTEM_INJECT`、`ECHO_SKILL`、`ECHO_DYNAMIC_TOOL` 由提示词槽位装配阶段按 `PromptSection` 声明发射（`echo_skill` /
   `echo_dynamic_tool` / 默认 `echo_system_inject`），只对注入到 modelReq 的临时系统消息发射，不写入 `messageList`；
 - 事件顺序：提示词阶段按槽位正序（`TOOL_DYNAMIC → SKILL_LIST → SKILL_RECOMMEND → RAG_POSITIVE → DYNAMIC_TURN`）先于工具阶段
-  （`DEFINITION_TOOL × N → ECHO_LRU_TOOLS`）；模型阶段在 `beforeModel` 后发射 `ECHO_REQUEST_PAYLOAD`，再
-  `ECHO_PROGRESS("模型推理中...")`，流式 `onChunk` 先于 `ECHO_ASSISTANT_DELTA`；
+  （`DEFINITION_TOOL × N`）；若有工具执行则回填时发 `ECHO_TOOL` / `TOOL`，随后 `ECHO_RECYCLE_MAP`，再在模型调用前一步发
+  `ECHO_LRU_TOOLS`（`enableTools && enableLruTools`，此时 LRU 工具名列表已最终确定）；模型阶段在 `beforeModel` 后发射
+  `ECHO_REQUEST_PAYLOAD`，再 `ECHO_PROGRESS("模型推理中...")`，流式 `onChunk` 先于 `ECHO_ASSISTANT_DELTA`；
 - 观察类插件异常隔离时发射 `ECHO_ERROR`，data 为 `plugin [name] error on action: 异常类: 消息`（`onMessage` 的 action 为
   `onMessage:阶段名`）；变换/决策类默认 fail-fast 进入 `error`（`failOpen=true` 时降级忽略）；
 - `interrupted` 状态可由 `Thread.interrupt()` 或控制面 `HitlAgentContext.interrupt` 开关触发，均通过 `ACTION_RUN_STATUS`
@@ -300,7 +301,7 @@ public class HitlAgentEvent implements BaseMutator<HitlAgentEvent> {
 | `pendingMessageList`      | `List<HitlMessage>`                        | 统一追加/插话待投递队列（FIFO）                                                                                                                                        |
 | `currentInferCount`       | `int`                                      | 推理次数                                                                                                                                                      |
 | `currentToolCallCount`    | `int`                                      | 工具调用次数                                                                                                                                                    |
-| `lruToolNames`            | `List<String>`                             | LRU 工具名（近使用优先）                                                                                                                                            |
+| `lruToolNames`            | `List<String>`                             | LRU 工具名（近使用优先：实际被调用与动态加载的工具提升到头部，语义推荐参与保留；由 LruToolFilter 按 `maxLruToolsCount` 裁剪收敛）                                                                      |
 | `recycleMap`              | `Map<String, String>`                      | `ref://` 回收映射                                                                                                                                             |
 | `toolCallApprovalList`    | `List<HitlToolCallApproval>`               | 本轮审批/拒绝表（只活一轮）                                                                                                                                            |
 | `toolPreCalledResultList` | `List<HitlToolPreCalledResult>`            | 外部预执行结果（只活一轮）                                                                                                                                             |
@@ -646,7 +647,6 @@ drive(session):
       c. 按序应用 ToolFilter 链（LRU 裁剪 / 语义推荐 / 固定工具保护；返回 null 保持当前列表）
       d. 按来源顺序恢复被裁掉的受保护工具
       e. 逐个发射暴露工具定义                                  ★ DEFINITION_TOOL × N
-      f. enableLruTools 时发射最终暴露的工具名（LRU 开关开启时）   ★ ECHO_LRU_TOOLS
 7)  HitlToolCallExecutor.execute()：执行历史末条 assistant(tool_calls)
       - 开头                                                    ★ ECHO_PROGRESS("工具调用中...")
       - prepareCalls：更新 LRU、递增 currentToolCallCount，达 maxToolCallCount 追加拒绝审批项
@@ -664,6 +664,8 @@ drive(session):
 10) mergeTopSystemMessage()（enableMergeTopSystemMessage 时合并置顶，包裹 <system_scope>）
 11) session.toolList ← modelReq.toolList 快照（不含结构化临时工具）
 12) 结构化：session.structureResultTool != null 时追加到 modelReq.toolList
+      enableTools && enableLruTools 时，模型调用前一步发射 LRU 工具名列表拷贝（最近调用/动态加载提升到头部 +
+      语义推荐参与保留；此刻 LRU 名称列表已最终确定，不再有变更）                         ★ ECHO_LRU_TOOLS
 13) 模型调用（invokeModelWithPlugins）：
       a. resolveModel(session) 确定本轮模型
       b. 依序调用启用 ModelCallHook.beforeModel（返回非 null 覆盖请求并回写 turn.modelReq）
@@ -704,8 +706,10 @@ drive(session):
 
 事件顺序约定：同一轮内，先 `ECHO_PROGRESS("准备上下文...")` / `ECHO_INTERJECT`（槽位装配前），再提示词类事件按槽位正序发射
 （`ECHO_DYNAMIC_TOOL`（TOOL_DYNAMIC）→ `ECHO_SKILL`（SKILL_LIST）→ `ECHO_SYSTEM_INJECT`（SKILL_RECOMMEND /
-RAG_POSITIVE / DYNAMIC_TURN）），再工具阶段（`DEFINITION_TOOL × N` → `ECHO_LRU_TOOLS`）；若有工具执行则回填时发
-`ECHO_TOOL` / `TOOL`，随后 `ECHO_RECYCLE_MAP`；模型调用相关（`ECHO_REQUEST_PAYLOAD` 在 `beforeModel` 之后且开关开启时，随后
+RAG_POSITIVE / DYNAMIC_TURN）），再工具阶段（`DEFINITION_TOOL × N`）；若有工具执行则回填时发
+`ECHO_TOOL` / `TOOL`，随后 `ECHO_RECYCLE_MAP`（及工具执行后安全边界 `ECHO_INTERJECT`），再于模型调用前一步发
+`ECHO_LRU_TOOLS`（`enableTools && enableLruTools`；LRU 名称列表经调用提升、动态加载、语义推荐后在此刻最终确定）；
+模型调用相关（`ECHO_REQUEST_PAYLOAD` 在 `beforeModel` 之后且开关开启时，随后
 `ECHO_PROGRESS("模型推理中...")`），再流式增量 `ECHO_ASSISTANT_DELTA`（仅 `StreamAiModel`，多个）与 `ASSISTANT` /
 `REQUEST_TOOL`，最后 `ECHO_PROGRESS("推理完成")`；状态事件在退出暂停点/结束时发。
 
@@ -865,8 +869,10 @@ java "-Dfile.encoding=UTF-8" -jar i2f-tools\i2f-tools-hitl-test\target\i2f-tools
 - 进程正常退出（退出码 0），日志文件新增本次运行的 start/end 分隔段；
 - `chat`：两轮对话均 `runStatus=finish`，首轮触发 `get_current_datetime` 工具调用并回填；事件序列包含
   `echo_progress(准备上下文...) → echo_interject → echo_dynamic_tool → echo_skill → echo_system_inject → definition_tool → echo_lru_tools → echo_progress(模型推理中...) → assistant → request_tool → echo_progress(推理完成) → action_run_status(finish)`
-  以及下一轮 `echo_progress(工具调用中...) → echo_tool → tool → echo_recycle_map → ... → action_run_status(finish)`
-  （提示词类事件按槽位正序 `echo_dynamic_tool` → `echo_skill` → `echo_system_inject` 发射，再进入工具阶段）；
+  以及下一轮
+  `echo_progress(工具调用中...) → echo_tool → tool → echo_recycle_map → echo_lru_tools → echo_progress(模型推理中...) → ... → action_run_status(finish)`
+  （提示词类事件按槽位正序 `echo_dynamic_tool` → `echo_skill` → `echo_system_inject` 发射，再进入工具阶段；
+  `echo_lru_tools` 在模型调用前一步发射，首轮无工具执行时紧跟 `definition_tool`，有工具执行时位于 `echo_recycle_map` 之后）；
 - `structure`：`structureResult` 输出
   `{"data":{"year":...,"month":...,"day":...,"hour":...,"min":...,"sec":...},"success":true,"message":null}` 形态；
 - `persist`：固定 `sessionId=fixed-session-structure-001`，结构化完成后写入

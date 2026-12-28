@@ -640,6 +640,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
      * <p>
      * 顺序：轮首安全边界投递插话 → 消息转换（阶段钩子 + 编解码器）→ 提示词/工具阶段插件装配 →
      * 执行历史末条工具调用 → 回收 → 工具执行后安全边界投递插话 → system 合并 → 工具快照 →
+     * 回显 LRU 工具名列表（{@code enableTools && enableLruTools}，模型调用前一步最终确定）→
      * 模型推理（含模型钩子与环绕链）→ 发射事件 → 阶段钩子 → 清空单轮审批表/预执行表。
      */
     protected void inferRound(HitlAgentSession session, HitlTurnContext turn) {
@@ -703,9 +704,12 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             modelReq.getToolList().add(structureResultTool);
         }
 
-        // 回显动态工具，经过上面的工具推荐、动态加载、优先级调整之后，再模型调用前，已经固定下来最终的 LRU 工具列表
-        if (ctx.isEnableLruTools()) {
-            // 回显最终暴露的工具名列表（含 LRU 保留工具与框架固定工具）
+        // 回显 LRU 工具名列表：最近调用的工具（调用前确定）与动态加载的工具（工具调用完成后确定）已提升到头部，
+        // 语义推荐工具（LLM 推理前确定）已参与保留；三者变更都结束、最终名称列表不再变化的位置，
+        // 只能是工具调用完成之后、开始 LLM API 调用之前，因此在此处（模型调用前一步）做回显
+        if (ctx.isEnableTools() && ctx.isEnableLruTools()) {
+            // payload 为 session.lruToolNames 的拷贝，不等同于本轮 definition_tool 暴露全集：
+            // 框架固定工具仅当调用方预置在 lruToolNames 中时才包含；可能临时含源中不存在的名或超 maxLruToolsCount，下一轮 LruToolFilter 裁剪收敛
             HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_LRU_TOOLS, new ArrayList<>(session.getLruToolNames()));
         }
 
@@ -866,6 +870,9 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
     /**
      * 上下文注入委托入口：按插件管线装配提示词前缀与工具列表（兼容旧 HitlContextInjector 调用）
+     * <p>
+     * 注意：仅装配并发射提示词槽位与 {@code definition_tool} 事件，不发射 {@code echo_lru_tools}；
+     * {@code echo_lru_tools} 由推理轮在工具调用完成之后、模型调用之前统一发射
      */
     public void injectContext(HitlAgentSession session, AiRequest modelReq) {
         ensureRuntime(session);
@@ -886,7 +893,7 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
 
     /**
      * 工具阶段：ToolManager.listTools + ToolContributor → ToolFilter 链 → 引擎保护名单保底 →
-     * 发射 DEFINITION_TOOL / ECHO_LRU_TOOLS 并填充本轮模型请求工具列表
+     * 发射 DEFINITION_TOOL 并填充本轮模型请求工具列表
      */
     protected void applyToolStage(HitlAgentSession session, HitlTurnContext turn) {
         new HitlPluginCoordinator(this).applyToolStage(session, turn);

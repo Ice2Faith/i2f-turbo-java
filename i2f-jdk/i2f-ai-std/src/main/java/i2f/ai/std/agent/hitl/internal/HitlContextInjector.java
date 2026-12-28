@@ -60,6 +60,8 @@ public class HitlContextInjector {
 
     /**
      * 向模型请求注入提示词与工具上下文（委托引擎插件管线装配），并发射对应回显事件
+     * <p>
+     * 注意：不包含 {@code echo_lru_tools}（由推理轮在工具调用完成之后、模型调用之前统一发射）
      */
     public void inject(HitlAgentSession session, AiRequest modelReq) {
         agent.injectContext(session, modelReq);

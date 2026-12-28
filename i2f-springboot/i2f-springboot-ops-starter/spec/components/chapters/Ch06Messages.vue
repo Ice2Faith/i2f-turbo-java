@@ -95,7 +95,7 @@
                     ['<code>echo_truth_prompt</code>', '事实使用方式提示词', '回显注入的 TruthStoreTools 事实读写指引（如何用 <code>store_truth</code>）'],
                     ['<code>echo_truth_content</code>', '事实内容系统消息', '回显注入的「# 关键事实」内容（置于 messages[0]）'],
                     ['<code>echo_truth_sync</code>', '事实同步系统消息', '工具执行后回显最新事实——<code>store_truth</code> 可能改写事实，前端据此刷新下一轮 <code>truthContent</code>'],
-                    ['<code>echo_lru_tools</code>', '工具名列表', '同步 LRU 淘汰后的存活工具集'],
+                  ['<code>echo_lru_tools</code>', '工具名列表', '模型调用前一步回显 LRU 工具名列表（最近调用/动态加载提升头部 + 语义推荐保留，前端据回传重建下一轮 LRU）'],
                     ['<code>echo_tool_intent_recommend</code>', '意图识别推理结果', '回显工具意图识别的完整推理过程（prompt / rawResult / finalResult），前端可见、可追溯'],
                     ['<code>echo_request_payload</code>', '完整补全报文', '回显实际发给 LLM 的请求报文（学习/调试）'],
                     ['<code>echo_session_records_map</code>', '循环工程会话记录 Map', '流结束前回显 request / plan / checklist / agent 四类记录，前端持久化接力'],
