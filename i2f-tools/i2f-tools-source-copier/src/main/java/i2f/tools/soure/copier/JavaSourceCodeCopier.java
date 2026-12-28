@@ -1,6 +1,9 @@
 package i2f.tools.soure.copier;
 
 import i2f.io.file.FileUtil;
+import i2f.match.regex.RegexPattens;
+import i2f.match.regex.RegexUtil;
+import i2f.match.regex.data.RegexMatchItem;
 
 import java.io.File;
 import java.io.IOException;
@@ -136,10 +139,17 @@ public class JavaSourceCodeCopier {
             }
             processSet.add(file);
             String str = FileUtil.loadTxtFile(file);
+            // 移除注释
+            str = RegexUtil.replace(str, RegexPattens.SINGLE_LINE_COMMENT_REGEX, "\n");
+            str = RegexUtil.replace(str, RegexPattens.MULTI_LINE_COMMENT_REGEX, " ");
+
             String[] lines = str.split("\n");
             String packageName = "";
             Set<String> importList = new LinkedHashSet<>();
+            int bodyIndex = 0;
+            // 处理导入包
             for (int i = 0; i < lines.length; i++) {
+                bodyIndex = i;
                 String line = lines[i].trim();
                 if (line.startsWith("package")) {
                     String[] arr = line.split("\\s+");
@@ -153,18 +163,44 @@ public class JavaSourceCodeCopier {
                     String[] arr = line.split("\\s+");
                     if (arr.length >= 2) {
                         String importName = arr[1];
+                        // 静态引入
+                        if (importName.startsWith("static")) {
+                            importName = importName.replaceAll("^static\\s+", "");
+                        }
                         if (importName.endsWith(";")) {
                             importName = importName.substring(0, importName.length() - 1);
                         }
                         importList.add(importName);
+                        fillPossibleInnerClass(importName, importList);
                     }
                 } else if (line.startsWith("public")) {
                     break;
                 } else if (line.startsWith("class")) {
                     break;
+                } else if (line.startsWith("interface")) {
+                    break;
+                } else if (line.startsWith("enum")) {
+                    break;
+                } else if (line.startsWith("record")) {
+                    break;
                 }
             }
 
+            // 处理全限定名直接写的情况
+            for (int i = bodyIndex; i < lines.length; i++) {
+                String line = lines[i];
+                List<RegexMatchItem> list = RegexUtil.regexFinds(line, RegexPattens.DECLARE_FULL_NAME_REGEX);
+                for (RegexMatchItem item : list) {
+                    String importName = item.getMatchStr();
+                    if (!importName.contains(".")) {
+                        continue;
+                    }
+                    importList.add(importName);
+                    fillPossibleInnerClass(importName, importList);
+                }
+            }
+
+            // 同包下面不用导入问题
             File dir = file.getParentFile();
             File[] files = dir.listFiles();
             if (files != null) {
@@ -178,6 +214,9 @@ public class JavaSourceCodeCopier {
                     }
                     String simpleName = name.substring(0, name.length() - ".java".length());
                     if (!str.contains(simpleName)) {
+                        continue;
+                    }
+                    if (RegexUtil.regexFinds(str, "\\b" + simpleName + "\\b", 1).isEmpty()) {
                         continue;
                     }
                     String fullName = packageName + "." + simpleName;
@@ -222,6 +261,20 @@ public class JavaSourceCodeCopier {
         }
     }
 
+    public static void fillPossibleInnerClass(String importName, Set<String> importList) {
+        if (importName == null || importName.isEmpty()) {
+            return;
+        }
+        for (int j = 0; j < 3; j++) {
+            // 处理内部类情况，最多解析三层
+            int idx = importName.lastIndexOf(".");
+            if (idx <= 0) {
+                break;
+            }
+            importName = importName.substring(0, idx);
+            importList.add(importName);
+        }
+    }
 
     public static void search(Map<String, File> codeMap, List<File> searchPath) {
         for (File file : searchPath) {
