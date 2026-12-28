@@ -7,6 +7,7 @@ import i2f.ai.rest.ollama.model.data.OllamaToolCall;
 import i2f.ai.std.model.stream.core.StreamQueuedReferenceIterator;
 import i2f.mutator.BaseMutator;
 import i2f.net.http.consts.HttpHeaderConstants;
+import i2f.net.http.data.HttpHeaders;
 import i2f.net.http.data.HttpRequest;
 import i2f.net.http.impl.HttpUrlConnectProcessor;
 import i2f.net.http.interfaces.IHttpProcessor;
@@ -161,7 +162,7 @@ public class HttpOllamaModelStreamApi implements BaseMutator<HttpOllamaModelStre
 
             httpProcessor.http(HttpRequest.doPost(getChatUrl())
                             .set(u -> u::json)
-                            .set(u -> u::applyHeader, headers -> {
+                            .set(u -> u::applyHeader, (HttpHeaders headers) -> {
                                 if (apiKey != null && !apiKey.isEmpty()) {
                                     headers.add(HttpHeaderConstants.Authorization, HttpHeaderConstants.Bearer + " " + apiKey);
                                 }

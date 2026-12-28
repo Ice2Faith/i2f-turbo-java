@@ -1,4 +1,4 @@
-package i2f.springboot.ai.services.hitl;
+package i2f.springboot.ai.services;
 
 import i2f.ai.std.service.HitlServices;
 import i2f.ai.std.service.proxy.HitlServiceDynamicProxyHandler;

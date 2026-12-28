@@ -393,14 +393,14 @@
       "name": "i2f.springboot.ai.proxy.enable",
       "type": "java.lang.Boolean",
       "description": "enable the hitl declarative @AiService interface proxy auto configuration.",
-      "sourceType": "i2f.springboot.ai.services.hitl.HitlServiceProxyInterfaceAutoConfiguration",
+      "sourceType": "i2f.springboot.ai.services.HitlServiceProxyInterfaceAutoConfiguration",
       "defaultValue": true
     },
     {
       "name": "i2f.springboot.ai.proxy.handler.enable",
       "type": "java.lang.Boolean",
       "description": "create the HitlServiceDynamicProxyHandler bean when missing.",
-      "sourceType": "i2f.springboot.ai.services.hitl.HitlServiceProxyInterfaceAutoConfiguration",
+      "sourceType": "i2f.springboot.ai.services.HitlServiceProxyInterfaceAutoConfiguration",
       "defaultValue": true
     },
     {

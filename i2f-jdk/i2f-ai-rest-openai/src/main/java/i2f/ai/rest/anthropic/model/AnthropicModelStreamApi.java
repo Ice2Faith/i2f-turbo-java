@@ -6,6 +6,7 @@ import i2f.ai.rest.anthropic.model.data.AnthropicMessageReqDto;
 import i2f.ai.rest.anthropic.model.data.chunk.AnthropicStreamEvent;
 import i2f.ai.std.model.stream.core.StreamQueuedReferenceIterator;
 import i2f.mutator.BaseMutator;
+import i2f.net.http.data.HttpHeaders;
 import i2f.net.http.data.HttpRequest;
 import i2f.net.http.impl.HttpUrlConnectProcessor;
 import i2f.net.http.interfaces.IHttpProcessor;
@@ -90,7 +91,7 @@ public class AnthropicModelStreamApi implements BaseMutator<AnthropicModelStream
             String finalVersion = version;
             httpProcessor.http(HttpRequest.doPost(getMessagesUrl())
                             .set(u -> u::json)
-                            .set(u -> u::applyHeader, headers -> {
+                            .set(u -> u::applyHeader, (HttpHeaders headers) -> {
                                 headers.add(AnthropicAiModel.HEADER_ANTHROPIC_VERSION, finalVersion);
                                 if (apiKey != null && !apiKey.isEmpty()) {
                                     headers.add(AnthropicAiModel.HEADER_API_KEY, apiKey);
