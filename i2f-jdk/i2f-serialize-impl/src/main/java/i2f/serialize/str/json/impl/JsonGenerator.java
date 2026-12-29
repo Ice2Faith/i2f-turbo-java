@@ -21,7 +21,7 @@ import java.util.stream.Stream;
 
 @Data
 @NoArgsConstructor
-public class JsonGenerator {
+public class JsonGenerator implements Cloneable {
     public static final JsonGenerator INSTANCE = new JsonGenerator();
     public static final JsonGenerator INSTANCE_WITHOUT_NULL = createWithoutNull();
 
@@ -442,5 +442,15 @@ public class JsonGenerator {
             buffer.append("\t");
         }
         return buffer;
+    }
+
+    @Override
+    public JsonGenerator clone() {
+        try {
+            JsonGenerator clone = (JsonGenerator) super.clone();
+            return clone;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e.getMessage(), e);
+        }
     }
 }

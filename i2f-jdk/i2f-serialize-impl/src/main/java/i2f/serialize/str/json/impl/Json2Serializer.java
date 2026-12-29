@@ -62,4 +62,11 @@ public class Json2Serializer implements IJsonSerializer {
     public Map<String, Object> deserializeAsMap(String enc) {
         return (Map<String, Object>) deserialize(enc);
     }
+
+    public Json2Serializer withPrettyPrinter() {
+        JsonGenerator gen = generator.clone();
+        gen.setPretty(true);
+        return new Json2Serializer(gen);
+    }
+
 }
