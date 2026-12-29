@@ -352,9 +352,6 @@ public class JavaSourceCodeCopier {
             if (!file.getName().endsWith(".java")) {
                 return;
             }
-            if (!file.getName().matches("[a-zA-Z0-9_$]+")) {
-                return;
-            }
 
             String path = file.getAbsolutePath();
             path = path.replaceAll("\\\\", "/");
