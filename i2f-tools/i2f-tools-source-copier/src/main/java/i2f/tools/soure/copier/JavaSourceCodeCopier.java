@@ -144,7 +144,11 @@ public class JavaSourceCodeCopier {
                 return;
             }
             for (File file : files) {
-                saveResourceToDirNext(file, prefix + "/" + file.getName(), saveDir);
+                if (file.isDirectory()) {
+                    saveResourceToDirNext(file, prefix + "/" + file.getName(), saveDir);
+                } else {
+                    saveResourceToDirNext(file, prefix, saveDir);
+                }
             }
         }
         if (srcFile.isFile()) {
@@ -215,6 +219,7 @@ public class JavaSourceCodeCopier {
                         if (packageName.endsWith(";")) {
                             packageName = packageName.substring(0, packageName.length() - 1);
                         }
+                        importList.add(packageName + ".*");
                     }
                 } else if (line.startsWith("import")) {
                     String[] arr = line.split("\\s+");
@@ -345,6 +350,9 @@ public class JavaSourceCodeCopier {
         }
         if (file.isFile()) {
             if (!file.getName().endsWith(".java")) {
+                return;
+            }
+            if (!file.getName().matches("[a-zA-Z0-9_$]+")) {
                 return;
             }
 

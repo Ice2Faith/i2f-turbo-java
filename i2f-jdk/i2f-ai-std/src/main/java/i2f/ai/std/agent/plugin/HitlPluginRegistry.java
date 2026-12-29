@@ -94,7 +94,7 @@ public interface HitlPluginRegistry {
     }
 
     static UnmodifiableHitlPluginRegistry empty() {
-        return HitlPluginRegistry.empty();
+        return UnmodifiableHitlPluginRegistry.EMPTY;
     }
 
     /**
@@ -102,7 +102,7 @@ public interface HitlPluginRegistry {
      */
     static UnmodifiableHitlPluginRegistry of(Collection<? extends HitlAgentPlugin> plugins) {
         if (plugins == null || plugins.isEmpty()) {
-            return HitlPluginRegistry.empty();
+            return empty();
         }
         return UnmodifiableHitlPluginRegistry.of(plugins);
     }
@@ -112,7 +112,7 @@ public interface HitlPluginRegistry {
      */
     static UnmodifiableHitlPluginRegistry of(HitlAgentPlugin... plugins) {
         if (plugins == null || plugins.length == 0) {
-            return HitlPluginRegistry.empty();
+            return empty();
         }
         return of(Arrays.asList(plugins));
     }
@@ -129,7 +129,7 @@ public interface HitlPluginRegistry {
      */
     static UnmodifiableHitlPluginRegistry merge(HitlPluginRegistry... registries) {
         if (registries == null || registries.length == 0) {
-            return HitlPluginRegistry.empty();
+            return empty();
         }
         Map<String, HitlAgentPlugin> merged = new LinkedHashMap<>();
         for (HitlPluginRegistry registry : registries) {
