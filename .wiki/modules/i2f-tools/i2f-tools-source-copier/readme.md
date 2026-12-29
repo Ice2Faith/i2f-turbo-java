@@ -10,10 +10,10 @@
 
 > 本模块 pom 极简：继承父 `i2f-tools`，仅声明 **1 个内部依赖** `i2f-io-file`（不带版本，由根 pom `dependencyManagement` 统管），并复用父 `pluginManagement` 里继承下来的 `maven-assembly-plugin`（`jar-with-dependencies`、`appendAssemblyId=false`、`Main-Class=${main.class}`）打自包含 fat jar。与 `face-recognizer`/`agent`/`encrypt` 那几个把自身从 `<modules>` 注释掉的壳不同，本模块在 `i2f-tools/pom.xml` 中 **未被注释**，是组内唯一随 reactor 默认构建的壳件。
 
-| 依赖 | Maven 坐标 | scope | optional | 说明 |
-| --- | --- | --- | --- | --- |
-| i2f-io-file | `i2f.turbo:i2f-io-file` | compile | 否 | 唯一内部依赖，提供本工具全部 IO 能力：`FileUtil.copy(dstFile, srcFile)`（落盘复制）与 `FileUtil.loadTxtFile(file)`（UTF-8 读取源码文本），版本由根 DM 治理 |
-| maven-assembly-plugin | `org.apache.maven.plugins:maven-assembly-plugin:3.1.0` | — | — | 非依赖而是构建插件；从父 pom `pluginManagement` 继承，`jar-with-dependencies` 描述符把 `i2f-io-file` 打入 fat jar，`Main-Class` 由本模块 `main.class` 属性覆盖为 `i2f.tools.soure.copier.JavaSourceCodeCopier` |
+| 依赖                    | Maven 坐标                                               | scope   | optional | 说明                                                                                                                                                                               |
+|-----------------------|--------------------------------------------------------|---------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| i2f-io-file           | `i2f.turbo:i2f-io-file`                                | compile | 否        | 唯一内部依赖，提供本工具全部 IO 能力：`FileUtil.copy(dstFile, srcFile)`（落盘复制）与 `FileUtil.loadTxtFile(file)`（UTF-8 读取源码文本），版本由根 DM 治理                                                              |
+| maven-assembly-plugin | `org.apache.maven.plugins:maven-assembly-plugin:3.1.0` | —       | —        | 非依赖而是构建插件；从父 pom `pluginManagement` 继承，`jar-with-dependencies` 描述符把 `i2f-io-file` 打入 fat jar，`Main-Class` 由本模块 `main.class` 属性覆盖为 `i2f.tools.source.copier.JavaSourceCodeCopier` |
 
 > 三方依赖：**无**。本模块运行时只需 JDK + `i2f-io-file`，故 fat jar 体积极小，与聚合 30 余三方库的 `i2f-tools-ops`、`i2f-tools-encrypt` 完全不是一个量级。
 

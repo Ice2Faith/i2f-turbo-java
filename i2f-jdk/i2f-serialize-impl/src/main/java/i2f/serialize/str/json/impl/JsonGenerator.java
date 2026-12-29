@@ -16,6 +16,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 @Data
@@ -28,6 +29,7 @@ public class JsonGenerator {
     protected boolean jumpError = false;
     protected boolean includeTransient = false;
     protected boolean pretty = false;
+    protected boolean ordered = false;
     protected Predicate<Field> fieldSerializeFilter;
     protected Function<Field, String> fieldNameExtractor;
     protected String sep = ",";
@@ -81,6 +83,9 @@ public class JsonGenerator {
         if (obj instanceof LocalTime) {
             return whenDate((LocalTime) obj);
         }
+        if (obj.getClass().isEnum()) {
+            return whenEnum((Enum) obj);
+        }
         if (obj.getClass().isArray()) {
             return whenArray(obj, level, stackMap);
         }
@@ -113,10 +118,6 @@ public class JsonGenerator {
         if (obj instanceof Stream) {
             Stream<?> stream = (Stream<?>) obj;
             return whenCollection(stream.iterator(), level, stackMap);
-        }
-
-        if (obj.getClass().isEnum()) {
-            return whenEnum((Enum) obj);
         }
         return whenBean(obj, level, stackMap);
     }
@@ -190,7 +191,6 @@ public class JsonGenerator {
         }
         stackMap.put(col, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
-        appendPrettyPrefix(buffer, level);
         buffer.append("[");
         appendPrettyNewline(buffer);
         if (Predicates.nonNull(col)) {
@@ -202,6 +202,7 @@ public class JsonGenerator {
                 }
                 try {
                     if (!isFirst) {
+                        trimPrettyNewlineTail(buffer);
                         buffer.append(sep);
                         appendPrettyNewline(buffer);
                     }
@@ -215,6 +216,7 @@ public class JsonGenerator {
                 }
             }
         }
+        trimPrettyNewlineTail(buffer);
         appendPrettyNewline(buffer);
         appendPrettyPrefix(buffer, level);
         buffer.append("]");
@@ -234,7 +236,6 @@ public class JsonGenerator {
         }
         stackMap.put(arr, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
-        appendPrettyPrefix(buffer, level);
         buffer.append("[");
         appendPrettyNewline(buffer);
         if (Predicates.nonNull(arr)) {
@@ -247,6 +248,7 @@ public class JsonGenerator {
                 }
                 try {
                     if (!isFirst) {
+                        trimPrettyNewlineTail(buffer);
                         buffer.append(sep);
                         appendPrettyNewline(buffer);
                     }
@@ -260,6 +262,7 @@ public class JsonGenerator {
                 }
             }
         }
+        trimPrettyNewlineTail(buffer);
         appendPrettyNewline(buffer);
         appendPrettyPrefix(buffer, level);
         buffer.append("]");
@@ -276,18 +279,29 @@ public class JsonGenerator {
         }
         stackMap.put(map, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
-        appendPrettyPrefix(buffer, level);
         buffer.append("{");
         appendPrettyNewline(buffer);
         if (Predicates.nonNull(map)) {
             boolean isFirst = true;
-            for (Object item : map.keySet()) {
+            Collection<Object> keys = map.keySet();
+            if (ordered) {
+                List<Map.Entry<String, Object>> keyList = new ArrayList<>();
+                for (Object item : map.keySet()) {
+                    keyList.add(new AbstractMap.SimpleEntry<>(String.valueOf(item), item));
+                }
+                keyList.sort(Comparator.comparing(Map.Entry::getKey));
+                keys = keyList.stream()
+                        .map(Map.Entry::getValue)
+                        .collect(Collectors.toList());
+            }
+            for (Object item : keys) {
                 Object val = map.get(item);
                 if (nullExclude && Predicates.isNull(val)) {
                     continue;
                 }
                 try {
                     if (!isFirst) {
+                        trimPrettyNewlineTail(buffer);
                         buffer.append(sep);
                         appendPrettyNewline(buffer);
                     }
@@ -301,6 +315,7 @@ public class JsonGenerator {
                 }
             }
         }
+        trimPrettyNewlineTail(buffer);
         appendPrettyNewline(buffer);
         appendPrettyPrefix(buffer, level);
         buffer.append("}");
@@ -317,13 +332,12 @@ public class JsonGenerator {
         }
         stackMap.put(obj, Boolean.TRUE);
         StringBuffer buffer = new StringBuffer();
-        appendPrettyPrefix(buffer, level);
         buffer.append("{");
         appendPrettyNewline(buffer);
         if (Predicates.nonNull(obj)) {
             Class clazz = obj.getClass();
-            Set<Field> fields = ReflectResolver.getFields(clazz).keySet();
-            boolean isFirst = true;
+            Collection<Field> fields = ReflectResolver.getFields(clazz).keySet();
+            List<Map.Entry<Field, String>> serializeFields = new ArrayList<>();
             for (Field item : fields) {
                 if (Modifier.isStatic(item.getModifiers())) {
                     continue;
@@ -347,11 +361,29 @@ public class JsonGenerator {
                             name = extractName;
                         }
                     }
+                    serializeFields.add(new AbstractMap.SimpleEntry<>(item, name));
+                } catch (Exception e) {
+                    if (!jumpError) {
+                        throw new IllegalStateException(e.getMessage(), e);
+                    }
+                }
+            }
+            if (ordered) {
+                List<Map.Entry<Field, String>> fieldList = new ArrayList<>(serializeFields);
+                fieldList.sort(Comparator.comparing(Map.Entry::getValue));
+                serializeFields = fieldList;
+            }
+            boolean isFirst = true;
+            for (Map.Entry<Field, String> entry : serializeFields) {
+                Field item = entry.getKey();
+                String name = entry.getValue();
+                try {
                     Object val = ReflectResolver.valueGet(obj, item);
                     if (nullExclude && Predicates.isNull(val)) {
                         continue;
                     }
                     if (!isFirst) {
+                        trimPrettyNewlineTail(buffer);
                         buffer.append(sep);
                         appendPrettyNewline(buffer);
                     }
@@ -365,12 +397,30 @@ public class JsonGenerator {
                 }
             }
         }
+        trimPrettyNewlineTail(buffer);
         appendPrettyNewline(buffer);
         appendPrettyPrefix(buffer, level);
         buffer.append("}");
         appendPrettyNewline(buffer);
         stackMap.remove(obj);
         return buffer.toString();
+    }
+
+    public void trimPrettyNewlineTail(StringBuffer buffer) {
+        if (!pretty) {
+            return;
+        }
+        int len = buffer.length();
+        for (int i = len - 1; i > 0; i--) {
+            char ch = buffer.charAt(i);
+            if (ch == '\n') {
+                buffer.setLength(i);
+                return;
+            }
+            if (!Character.isWhitespace(ch)) {
+                return;
+            }
+        }
     }
 
     protected StringBuffer appendPrettyNewline(StringBuffer buffer) {
@@ -389,7 +439,7 @@ public class JsonGenerator {
             return buffer;
         }
         for (int i = 0; i < level; i++) {
-            buffer.append("\n");
+            buffer.append("\t");
         }
         return buffer;
     }

@@ -12,13 +12,18 @@
     <artifactId>i2f-tools-source-copier</artifactId>
 
     <properties>
-        <main.class>i2f.tools.soure.copier.JavaSourceCodeCopier</main.class>
+        <main.class>i2f.tools.source.copier.JavaSourceCodeCopier</main.class>
     </properties>
 
     <dependencies>
         <dependency>
             <groupId>i2f.turbo</groupId>
             <artifactId>i2f-io-file</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>i2f.turbo</groupId>
+            <artifactId>i2f-serialize-impl</artifactId>
         </dependency>
     </dependencies>
 

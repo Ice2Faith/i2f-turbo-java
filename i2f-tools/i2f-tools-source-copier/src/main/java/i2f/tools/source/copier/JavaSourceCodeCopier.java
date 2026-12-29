@@ -1,12 +1,16 @@
-package i2f.tools.soure.copier;
+package i2f.tools.source.copier;
 
 import i2f.io.file.FileUtil;
+import i2f.io.stream.StreamUtil;
 import i2f.match.regex.RegexPattens;
 import i2f.match.regex.RegexUtil;
 import i2f.match.regex.data.RegexMatchItem;
+import i2f.serialize.str.json.impl.Json2Serializer;
+import i2f.serialize.str.json.impl.JsonGenerator;
+import i2f.text.StringUtils;
 
-import java.io.File;
-import java.io.IOException;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
@@ -16,6 +20,16 @@ import java.util.*;
  */
 public class JavaSourceCodeCopier {
     public static void main(String[] args) throws IOException {
+        args = new String[]{
+                "-s",
+                "D:\\IDEA_ROOT\\DevCenter\\i2f-turbo\\i2f-turbo-java",
+                "-c",
+                "D:\\IDEA_ROOT\\DevCenter\\i2f-turbo\\i2f-turbo-java\\i2f-springboot\\i2f-springboot-ops-starter",
+                "-o",
+                ".\\runtime\\main"
+        };
+        FileUtil.delete(new File(".\\runtime\\main"));
+
         List<File> searchPath = new LinkedList<>();
         List<File> beginFile = new LinkedList<>();
         File outputDir = new File("./output/src");
@@ -154,6 +168,18 @@ public class JavaSourceCodeCopier {
         if (srcFile.isFile()) {
             File saveFile = new File(saveDir, prefix + "/" + srcFile.getName());
             if (saveFile.exists()) {
+                if (mergeSpiFile(srcFile, saveFile)) {
+                    return;
+                }
+                if (mergeSpringAutoconfigurationImportsFile(srcFile, saveFile)) {
+                    return;
+                }
+                if (mergeSpringFactoriesFile(srcFile, saveFile)) {
+                    return;
+                }
+                if (mergeSpringConfigurationMetadataFile(srcFile, saveFile)) {
+                    return;
+                }
                 // 文件已存在，直接重命名
                 int count = 1;
                 while (count >= 0) {
@@ -172,6 +198,227 @@ public class JavaSourceCodeCopier {
                 FileUtil.copy(saveFile, srcFile);
             }
         }
+    }
+
+    public static boolean mergeSpiFile(File srcFile, File saveFile) throws IOException {
+        // META-INF/services/java.sql.Driver
+        String absolutePath = new File(saveFile.getAbsolutePath()).getAbsolutePath();
+        absolutePath = absolutePath.replace("\\", "/");
+        int idx = absolutePath.lastIndexOf("/META-INF/services/");
+        if (idx < 0) {
+            return false;
+        }
+        String spiName = absolutePath.substring(idx + "/META-INF/services/".length());
+        // 不是 Spi 文件
+        if (spiName.contains("/")) {
+            return false;
+        }
+        String name = saveFile.getName();
+        idx = name.lastIndexOf(".");
+        String suffix = "";
+        if (idx >= 0) {
+            suffix = name.substring(idx + 1);
+        }
+        if (suffix.isEmpty()) {
+            return false;
+        }
+        // 最后一级不是规范类名
+        if (!StringUtils.toPascal(suffix).equals(suffix)) {
+            return false;
+        }
+        Set<String> set = new LinkedHashSet<>();
+        File[] files = {
+                saveFile, srcFile
+        };
+        for (File file : files) {
+            String[] arr = StreamUtil.readString(file).split("\n");
+            for (String item : arr) {
+                item = item.trim();
+                if (item.isEmpty()) {
+                    continue;
+                }
+                set.add(item);
+            }
+        }
+
+        StreamUtil.writeString(String.join("\n", set), saveFile);
+
+        return true;
+    }
+
+    public static boolean mergeSpringAutoconfigurationImportsFile(File srcFile, File saveFile) throws IOException {
+        // org.springframework.boot.autoconfigure.AutoConfiguration.imports
+        // org.springframework.context.ApplicationListener.imports
+        String name = saveFile.getName();
+        if (!Arrays.asList(
+                "org.springframework.boot.autoconfigure.AutoConfiguration.imports",
+                "org.springframework.context.ApplicationListener.imports"
+        ).contains(name)) {
+            return false;
+        }
+
+        Set<String> set = new LinkedHashSet<>();
+        File[] files = {
+                saveFile, srcFile
+        };
+        for (File file : files) {
+            String[] arr = StreamUtil.readString(file).split("\n");
+            for (String item : arr) {
+                item = item.trim();
+                if (item.isEmpty()) {
+                    continue;
+                }
+                set.add(item);
+            }
+        }
+
+        StreamUtil.writeString(String.join("\n", set), saveFile);
+
+        return true;
+    }
+
+    public static boolean mergeSpringFactoriesFile(File srcFile, File saveFile) throws IOException {
+        // spring.factories
+        String name = saveFile.getName();
+        if (!"spring.factories".equals(name)) {
+            return false;
+        }
+        Properties saveProps = new Properties();
+        saveProps.load(new FileInputStream(saveFile));
+
+        Properties srcProps = new Properties();
+        srcProps.load(new FileInputStream(srcFile));
+
+        Map<String, LinkedHashSet<String>> merge = new LinkedHashMap<>();
+
+        Properties[] properties = {
+                saveProps, srcProps
+        };
+
+        for (Properties prop : properties) {
+            for (String key : prop.stringPropertyNames()) {
+                String val = (String) prop.get(key);
+                val = val.trim();
+                String[] arr = val.split("\\s*,\\s*");
+                for (String item : arr) {
+                    item = item.trim();
+                    if (item.isEmpty()) {
+                        continue;
+                    }
+                    LinkedHashSet<String> set = merge.computeIfAbsent(key, k -> new LinkedHashSet<>());
+                    set.add(item);
+                }
+            }
+        }
+
+
+        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(saveFile), StandardCharsets.UTF_8))) {
+            for (Map.Entry<String, LinkedHashSet<String>> entry : merge.entrySet()) {
+                writer.write(entry.getKey());
+                writer.write("=\\");
+                writer.newLine();
+
+                LinkedHashSet<String> list = entry.getValue();
+                int index = 0;
+                for (String item : list) {
+                    if (index >= 1) {
+                        writer.write(",\\");
+                        writer.write("\n");
+                    }
+                    writer.write("\t");
+                    writer.write(item);
+                    index++;
+                }
+
+                writer.newLine();
+            }
+        }
+
+        return true;
+    }
+
+    public static boolean mergeSpringConfigurationMetadataFile(File srcFile, File saveFile) throws IOException {
+        // additional-spring-configuration-metadata.json
+        String name = saveFile.getName();
+        if (!"additional-spring-configuration-metadata.json".equals(name)) {
+            return false;
+        }
+
+        Json2Serializer serializer = new Json2Serializer();
+        JsonGenerator generator = new JsonGenerator();
+        generator.setNullExclude(true);
+        generator.setPretty(true);
+        generator.setIncludeTransient(false);
+        serializer.setGenerator(generator);
+
+        Map<String, Object> merge = new HashMap<>();
+
+        File[] files = {
+                saveFile, srcFile
+        };
+
+        for (File file : files) {
+            String json = StreamUtil.readString(file);
+            Map<String, Object> map = serializer.deserializeAsMap(json);
+            for (Map.Entry<String, Object> entry : map.entrySet()) {
+                Object obj = merge.get(entry.getKey());
+                if (obj == null) {
+                    merge.put(entry.getKey(), entry.getValue());
+                } else {
+                    if (obj instanceof Map) {
+                        Map<?, ?> m = (Map<?, ?>) obj;
+                        m.putAll((Map) entry.getValue());
+                    } else if (obj instanceof Collection) {
+                        Collection<?> c = (Collection<?>) obj;
+                        c.addAll((Collection) entry.getValue());
+                    } else {
+                        merge.put(entry.getKey(), entry.getValue());
+                    }
+                }
+            }
+        }
+
+        Map<String, Object> ret = new LinkedHashMap<>();
+        // 处理重复的项
+        for (Map.Entry<String, Object> entry : merge.entrySet()) {
+            Object val = entry.getValue();
+            if (!(val instanceof Collection)) {
+                ret.put(entry.getKey(), entry.getValue());
+                continue;
+            }
+            Set<String> names = new LinkedHashSet<>();
+            List<Object> saveList = new ArrayList<>();
+
+            Collection<?> col = (Collection<?>) val;
+            for (Object item : col) {
+                boolean resolved = false;
+                if (item instanceof Map) {
+                    Map<?, ?> map = (Map<?, ?>) item;
+                    Object objName = map.get("name");
+                    if (objName instanceof CharSequence) {
+                        String mapName = String.valueOf(objName);
+                        if (names.contains(mapName)) {
+                            // 已存在，跳过
+                            resolved = true;
+                        } else {
+                            saveList.add(item);
+                            names.add(mapName);
+                            resolved = true;
+                        }
+                    }
+                }
+                if (!resolved) {
+                    saveList.add(item);
+                }
+            }
+            ret.put(entry.getKey(), saveList);
+        }
+
+
+        String json = serializer.serialize(ret);
+        StreamUtil.writeString(json, saveFile);
+
+        return true;
     }
 
     public static void copy(Map<String, File> map, List<File> searchPath, List<File> beginFile) throws IOException {
