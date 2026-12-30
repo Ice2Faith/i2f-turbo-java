@@ -96,7 +96,7 @@ public class XmlNode {
     }
 
     public static String extraNodeTagBody(XmlNode node) {
-        return extraNodeTagBody(node, false);
+        return extraNodeTagBody(node, true);
     }
 
     public static String extraNodeTagBody(XmlNode node, boolean excludeRootTag) {
