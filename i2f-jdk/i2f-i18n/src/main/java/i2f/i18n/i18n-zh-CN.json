@@ -1,0 +1,6 @@
+{
+  "app": {
+    "version": "1.0.0",
+    "banner": "-----------------\n\tname: svc\n\tactive: prod\n-----------------"
+  }
+}

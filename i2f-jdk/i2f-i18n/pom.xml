@@ -22,6 +22,11 @@
             <groupId>i2f.turbo</groupId>
             <artifactId>i2f-xml</artifactId>
         </dependency>
+
+        <dependency>
+            <groupId>i2f.turbo</groupId>
+            <artifactId>i2f-serialize-impl</artifactId>
+        </dependency>
     </dependencies>
 
     <build>

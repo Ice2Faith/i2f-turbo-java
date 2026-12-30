@@ -3,6 +3,7 @@ package i2f.i18n.provider.impl;
 import i2f.i18n.I18n;
 import i2f.i18n.data.I18nItem;
 import i2f.i18n.parser.I18nParser;
+import i2f.i18n.parser.impl.JsonI18nParser;
 import i2f.i18n.parser.impl.PropertiesI18nParser;
 import i2f.i18n.parser.impl.XmlI18nParser;
 import i2f.i18n.provider.I18nProvider;
@@ -40,7 +41,9 @@ public class DefaultI18nProvider implements I18nProvider {
 
     public static final String[] DEFAULT_SUFFIXES = {
             ".properties",
-            ".xml"
+            ".xml",
+            ".json",
+            ".jsonc"
     };
     public static final String[] DEFAULT_FILE_NAMES = I18nUtil.cartesianProduct(
             Arrays.asList(
@@ -98,17 +101,13 @@ public class DefaultI18nProvider implements I18nProvider {
                     }
                 }
                 fileName = String.format(fileName, lang);
-                boolean isProperties = true;
+                String suffix = ".properties";
                 idx = fileName.lastIndexOf(".");
                 if (idx >= 0) {
-                    String suffix = fileName.substring(idx + 1);
-                    if ("properties".equalsIgnoreCase(suffix)) {
-                        isProperties = true;
-                    } else if ("xml".equalsIgnoreCase(suffix)) {
-                        isProperties = false;
-                    } else {
-                        continue;
-                    }
+                    suffix = fileName.substring(idx).toLowerCase();
+                }
+                if (!Arrays.asList(DEFAULT_SUFFIXES).contains(suffix)) {
+                    continue;
                 }
                 List<InputStream> inputs = new ArrayList<>();
                 List<String> searchNames = Collections.singletonList(fileName);
@@ -124,12 +123,17 @@ public class DefaultI18nProvider implements I18nProvider {
                 }
                 for (InputStream input : inputs) {
                     try {
-                        if (isProperties) {
+                        if (".properties".equals(suffix)) {
                             I18nParser parser = new PropertiesI18nParser(lang, input);
                             Collection<I18nItem> list = parser.parse();
                             items.addAll(list);
-                        } else {
+                        } else if (".xml".equals(suffix)) {
                             I18nParser parser = new XmlI18nParser(lang, input);
+                            Collection<I18nItem> list = parser.parse();
+                            items.addAll(list);
+                        } else if (".json".equals(suffix)
+                                || ".jsonc".equals(suffix)) {
+                            I18nParser parser = new JsonI18nParser(lang, input);
                             Collection<I18nItem> list = parser.parse();
                             items.addAll(list);
                         }
