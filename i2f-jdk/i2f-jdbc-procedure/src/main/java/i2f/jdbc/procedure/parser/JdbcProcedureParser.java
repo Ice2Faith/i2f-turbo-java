@@ -166,8 +166,8 @@ public class JdbcProcedureParser {
             ret.setTagName(node.getName());
             ret.setTagAttrMap(new LinkedHashMap<>());
             ret.setAttrFeatureMap(new LinkedHashMap<>());
-            ret.setTagBody(node.getInnerXml());
-            ret.setTextBody(node.getValue());
+            ret.setTagBody(null);
+            ret.setTextBody(null);
 
             ret.setLocationFile(node.getLocationName());
             ret.setLocationLineNumber(node.getLocationLineNumber());

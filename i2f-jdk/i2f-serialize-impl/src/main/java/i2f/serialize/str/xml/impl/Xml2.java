@@ -141,7 +141,7 @@ public class Xml2 {
         if (str == null) {
             return "";
         }
-        return XmlUtil.escapeXml(str);
+        return XmlUtil.escapeXmlComponent(str);
     }
 
     protected String toXmlNumber(Number num) {

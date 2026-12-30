@@ -31,6 +31,12 @@ public class XmlUtil {
     public static String[][] transMap = {
             {"&", "&amp;"},
             {"<", "&lt;"},
+            {">", "&gt;"}
+    };
+
+    public static String[][] transComponentMap = {
+            {"&", "&amp;"},
+            {"<", "&lt;"},
             {">", "&gt;"},
             {"\\'", "&apos;"},
             {"\\\"", "&quot;"},
@@ -38,6 +44,7 @@ public class XmlUtil {
 
     public static final String ATTR_FILE = "__file";
     public static final String ATTR_LINE_NUMBER = "__line";
+
 
     public static String unescapeXml(String str) {
         if (str == null) {
@@ -49,8 +56,8 @@ public class XmlUtil {
         if (!str.contains("&")) {
             return str;
         }
-        for (int i = transMap.length - 1; i > 0; i--) {
-            String[] item = transMap[i];
+        for (int i = transComponentMap.length - 1; i > 0; i--) {
+            String[] item = transComponentMap[i];
             str = str.replaceAll(item[0], item[1]);
         }
         return str;
@@ -64,6 +71,19 @@ public class XmlUtil {
             return str;
         }
         for (String[] item : transMap) {
+            str = str.replaceAll(item[0], item[1]);
+        }
+        return str;
+    }
+
+    public static String escapeXmlComponent(String str) {
+        if (str == null) {
+            return null;
+        }
+        if (str.isEmpty()) {
+            return str;
+        }
+        for (String[] item : transComponentMap) {
             str = str.replaceAll(item[0], item[1]);
         }
         return str;

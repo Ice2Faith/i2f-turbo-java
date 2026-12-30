@@ -1,6 +1,7 @@
 package i2f.jdbc.procedure.parser.data;
 
 import i2f.reference.Reference;
+import i2f.xml.XmlUtil;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
@@ -26,6 +27,33 @@ public class XmlNode {
     protected String locationFile;
     protected int locationLineNumber = -1;
     protected String nodeLocation;
+
+    /**
+     * 懒计算，用到时在计算，避免内存占用
+     *
+     * @return
+     */
+    public String getTagBody() {
+        if (tagBody != null) {
+            return tagBody;
+        }
+        tagBody = extraNodeTagBody(this);
+        return tagBody;
+    }
+
+    /**
+     * 懒计算，用到时在计算，避免内存占用
+     *
+     * @return
+     */
+    public String getTextBody() {
+        if (textBody != null) {
+            return textBody;
+        }
+        textBody = extraNodeTextBody(this);
+        return textBody;
+    }
+
 
     /**
      * XML 节点的属性常量优化使用
@@ -66,4 +94,90 @@ public class XmlNode {
         String ret = "" + node.getLocationFile() + ":" + lineNumber + ":" + node.getTagName() + "";
         return ret;
     }
+
+    public static String extraNodeTagBody(XmlNode node) {
+        return extraNodeTagBody(node, false);
+    }
+
+    public static String extraNodeTagBody(XmlNode node, boolean excludeRootTag) {
+        StringBuilder builder = new StringBuilder();
+        extraNodeTagBodyNext(node, builder, excludeRootTag);
+        return builder.toString();
+    }
+
+    public static void extraNodeTagBodyNext(XmlNode node, StringBuilder builder, boolean excludeTag) {
+        NodeType nodeType = node.getNodeType();
+        if (nodeType == NodeType.ELEMENT) {
+            if (excludeTag) {
+                List<XmlNode> children = node.getChildren();
+                if (children != null && !children.isEmpty()) {
+                    for (XmlNode item : children) {
+                        extraNodeTagBodyNext(item, builder, false);
+                    }
+                }
+            } else {
+                builder.append("<").append(node.getTagName());
+                Map<String, String> attrMap = node.getTagAttrMap();
+                if (attrMap != null) {
+                    for (Map.Entry<String, String> entry : attrMap.entrySet()) {
+                        String attrName = entry.getKey();
+                        builder.append(" ").append(attrName);
+                        List<String> features = node.getAttrFeatureMap().get(attrName);
+                        if (features != null && !features.isEmpty()) {
+                            builder.append(".").append(String.join(".", features));
+                        }
+                        String attrValue = entry.getValue();
+                        if (attrValue == null) {
+                            attrValue = "";
+                        }
+                        attrValue = XmlUtil.escapeXmlComponent(attrValue);
+                        if (attrValue.contains("\"")) {
+                            builder.append("='").append(attrValue).append("'");
+                        } else {
+                            builder.append("=\"").append(attrValue).append("\"");
+                        }
+                    }
+                }
+                List<XmlNode> children = node.getChildren();
+                if (children != null && !children.isEmpty()) {
+                    builder.append(">");
+                    for (XmlNode item : children) {
+                        extraNodeTagBodyNext(item, builder, false);
+                    }
+                    builder.append("</").append(node.getTagName()).append(">");
+                } else {
+                    builder.append("/>");
+                }
+            }
+
+        } else if (nodeType == NodeType.TEXT) {
+            builder.append(XmlUtil.escapeXml(node.textBody));
+        } else if (nodeType == NodeType.CDATA) {
+            builder.append(XmlUtil.escapeXml(node.textBody));
+        }
+    }
+
+
+    public static String extraNodeTextBody(XmlNode node) {
+        StringBuilder builder = new StringBuilder();
+        extraNodeTextBodyNext(node, builder);
+        return builder.toString();
+    }
+
+    public static void extraNodeTextBodyNext(XmlNode node, StringBuilder builder) {
+        NodeType nodeType = node.getNodeType();
+        if (nodeType == NodeType.ELEMENT) {
+            List<XmlNode> children = node.getChildren();
+            if (children != null && !children.isEmpty()) {
+                for (XmlNode item : children) {
+                    extraNodeTextBodyNext(item, builder);
+                }
+            }
+        } else if (nodeType == NodeType.TEXT) {
+            builder.append(XmlUtil.escapeXml(node.textBody));
+        } else if (nodeType == NodeType.CDATA) {
+            builder.append(XmlUtil.escapeXml(node.textBody));
+        }
+    }
+
 }
