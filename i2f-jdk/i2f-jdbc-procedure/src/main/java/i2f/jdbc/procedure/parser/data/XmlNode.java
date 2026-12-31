@@ -62,8 +62,32 @@ public class XmlNode {
      * 但是 Optional 内部的 Reference 如果有值 Reference.isValue()，则表示进行了常量优化，否则 !Reference.isValue()没有常量优化
      * 如果进行了常量优化，则 attrConstFeatureMap 中保存的就是不能被常量优化的 features 修饰符
      */
-    protected transient Map<String, Optional<Reference<Object>>> attrConstValueMap = new ConcurrentHashMap<>();
-    protected transient Map<String, List<String>> attrConstFeatureMap = new ConcurrentHashMap<>();
+    protected transient volatile Map<String, Optional<Reference<Object>>> attrConstValueMap = null;
+    protected transient volatile Map<String, List<String>> attrConstFeatureMap = null;
+
+    public Map<String, Optional<Reference<Object>>> requireAttrConstValueMap() {
+        if (attrConstValueMap != null) {
+            return attrConstValueMap;
+        }
+        synchronized (this) {
+            if (attrConstValueMap == null) {
+                attrConstValueMap = new ConcurrentHashMap<>();
+            }
+        }
+        return attrConstValueMap;
+    }
+
+    public Map<String, List<String>> requireAttrConstFeatureMap() {
+        if (attrConstFeatureMap != null) {
+            return attrConstFeatureMap;
+        }
+        synchronized (this) {
+            if (attrConstFeatureMap == null) {
+                attrConstFeatureMap = new ConcurrentHashMap<>();
+            }
+        }
+        return attrConstFeatureMap;
+    }
 
     public static enum NodeType {
         ELEMENT,

@@ -1094,7 +1094,7 @@ public class BasicJdbcProcedureExecutor implements JdbcProcedureExecutor, EvalSc
         List<String> features = node.getAttrFeatureMap().get(attr);
         String attrConstKey = (features == null || features.isEmpty()) ? (attr + "#" + action) : attr;
 
-        Map<String, Optional<Reference<Object>>> attrConstValueMap = node.getAttrConstValueMap();
+        Map<String, Optional<Reference<Object>>> attrConstValueMap = node.requireAttrConstValueMap();
         Optional<Reference<Object>> result = attrConstValueMap.computeIfAbsent(attrConstKey, (_k) -> {
 
             String attrScript = node.getTagAttrMap().get(attr);
@@ -1116,7 +1116,7 @@ public class BasicJdbcProcedureExecutor implements JdbcProcedureExecutor, EvalSc
                     resolved = true;
                     size++;
                 }
-                List<String> list = node.getAttrConstFeatureMap().computeIfAbsent(attrConstKey, k -> new ArrayList<>());
+                List<String> list = node.requireAttrConstFeatureMap().computeIfAbsent(attrConstKey, k -> new ArrayList<>());
                 for (int i = size; i < features.size(); i++) {
                     list.add(features.get(i));
                 }
