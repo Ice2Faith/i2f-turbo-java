@@ -174,9 +174,9 @@ public class XmlNode {
                 }
             }
         } else if (nodeType == NodeType.TEXT) {
-            builder.append(XmlUtil.escapeXml(node.textBody));
+            builder.append(XmlUtil.unescapeXml(node.textBody));
         } else if (nodeType == NodeType.CDATA) {
-            builder.append(XmlUtil.escapeXml(node.textBody));
+            builder.append(XmlUtil.unescapeXml(node.textBody));
         }
     }
 
