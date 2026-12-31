@@ -18,10 +18,7 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArraySet;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
@@ -43,10 +40,13 @@ public class DirectoryWatchingJdbcProcedureXmlNodeMetaCacheProvider extends Abst
     protected volatile XProc4jEventHandler eventHandler = new DefaultXProc4jEventHandler();
     protected volatile Thread loopThread = null;
     protected volatile JdbcProcedureLogger logger = new DefaultJdbcProcedureLogger();
-    protected ExecutorService parsePool = Executors.newFixedThreadPool(2, r -> {
-        Thread thread = new Thread(r, "jdbc-proc-watcher-parser");
-        thread.setDaemon(true);
-        return thread;
+    protected ExecutorService parsePool = Executors.newFixedThreadPool(2, new ThreadFactory() {
+        @Override
+        public Thread newThread(Runnable r) {
+            Thread thread = new Thread(r, "jdbc-proc-watcher-parser");
+            thread.setDaemon(true);
+            return thread;
+        }
     });
 
     public DirectoryWatchingJdbcProcedureXmlNodeMetaCacheProvider(List<String> locations) {
