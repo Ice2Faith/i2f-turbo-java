@@ -20,6 +20,8 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArraySet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
@@ -33,10 +35,19 @@ public class DirectoryWatchingJdbcProcedureXmlNodeMetaCacheProvider extends Abst
     protected final CopyOnWriteArraySet<File> dirs = new CopyOnWriteArraySet<>();
     protected final AtomicBoolean enableScanWhenWatching = new AtomicBoolean(true);
     protected final ConcurrentHashMap<String, XmlNode> nodeMap = new ConcurrentHashMap<>();
+    // 已成功注册监听的目录及其对应的 WatchKey
+    protected final ConcurrentHashMap<Path, WatchKey> watchKeys = new ConcurrentHashMap<>();
+    // 排队等待异步解析的文件，用于合并同一文件的重复事件
+    protected final ConcurrentHashMap<String, AtomicBoolean> pendingHandles = new ConcurrentHashMap<>();
     protected volatile WatchService watcher;
     protected volatile XProc4jEventHandler eventHandler = new DefaultXProc4jEventHandler();
     protected volatile Thread loopThread = null;
     protected volatile JdbcProcedureLogger logger = new DefaultJdbcProcedureLogger();
+    protected ExecutorService parsePool = Executors.newFixedThreadPool(2, r -> {
+        Thread thread = new Thread(r, "jdbc-proc-watcher-parser");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     public DirectoryWatchingJdbcProcedureXmlNodeMetaCacheProvider(List<String> locations) {
         if (locations == null) {
@@ -133,24 +144,43 @@ public class DirectoryWatchingJdbcProcedureXmlNodeMetaCacheProvider extends Abst
 
     // 注册目录及其子目录
     protected void registerAll(Path start) throws IOException {
+        if (start == null || !Files.isDirectory(start)) {
+            return;
+        }
         Files.walkFileTree(start, new SimpleFileVisitor<Path>() {
             @Override
-            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                register(dir);
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
+                try {
+                    register(dir);
+                } catch (Exception e) {
+                    // 目录可能在遍历过程中被删除，忽略单个目录的注册失败
+                    e.printStackTrace();
+                }
                 return FileVisitResult.CONTINUE;
             }
         });
     }
 
 
-    protected void register(Path dir) throws IOException {
+    protected synchronized void register(Path dir) throws IOException {
+        Path path = dir.toAbsolutePath().normalize();
+        WatchKey existKey = watchKeys.get(path);
+        if (existKey != null) {
+            if (existKey.isValid()) {
+                return;
+            }
+            // 目录被删除后重新创建时，旧的 key 已失效，需要重新注册
+            existKey.cancel();
+            watchKeys.remove(path, existKey);
+        }
 
-        WatchKey key = dir.register(watcher,
+        WatchKey key = path.register(watcher,
                 StandardWatchEventKinds.ENTRY_CREATE,
                 StandardWatchEventKinds.ENTRY_DELETE,
                 StandardWatchEventKinds.ENTRY_MODIFY);
+        watchKeys.put(path, key);
 
-        logger.logDebug(XProc4jConsts.NAME + " watching directory: " + dir);
+        logger.logDebug(XProc4jConsts.NAME + " watching directory: " + path);
 
     }
 
@@ -187,18 +217,22 @@ public class DirectoryWatchingJdbcProcedureXmlNodeMetaCacheProvider extends Abst
                 key = watcher.take();
             } catch (InterruptedException x) {
                 return;
+            } catch (ClosedWatchServiceException x) {
+                return;
+            }
+
+            Path parent = null;
+            Watchable watchable = key.watchable();
+            if (watchable instanceof Path) {
+                parent = (Path) watchable;
             }
 
             for (WatchEvent<?> event : key.pollEvents()) {
                 WatchEvent.Kind<?> kind = event.kind();
 
+                // 事件缓冲区溢出，部分事件已丢失，只能全量重新注册并扫描
                 if (kind == StandardWatchEventKinds.OVERFLOW) {
-                    continue;
-                }
-
-                // 解决文件修改时，会通知两次的问题
-                int count = event.count();
-                if (count > 1) {
+                    rescanAll();
                     continue;
                 }
 
@@ -206,27 +240,107 @@ public class DirectoryWatchingJdbcProcedureXmlNodeMetaCacheProvider extends Abst
                 if (!(context instanceof Path)) {
                     continue;
                 }
-                Path path = (Path) event.context();
-                Watchable watchable = key.watchable();
-                if (!(watchable instanceof Path)) {
+                if (parent == null) {
                     continue;
                 }
-                Path parent = (Path) watchable;
-                Path fullPath = parent.resolve(path);
+
+                // 注意：同一文件的相同类型事件会被合并（event.count() > 1），
+                // 不能因为 count > 1 就直接丢弃，否则新增/修改会被漏掉
+                Path fullPath = parent.resolve((Path) context);
                 File file = fullPath.toFile();
 
-                // 处理文件变化
-                if (StandardWatchEventKinds.ENTRY_DELETE != kind) {
-                    handleXmlNodeFile(file, true);
+                if (StandardWatchEventKinds.ENTRY_DELETE == kind) {
+                    continue;
                 }
+
+                if (Files.isDirectory(fullPath)) {
+                    // 新增的目录不会自动被监听，需要重新注册其整棵子树，并扫描其中已有的文件
+                    handleNewDirectory(fullPath);
+                    continue;
+                }
+
+                // 文件变化放到单独的解析线程中处理，避免解析/重试阻塞事件轮询
+                submitHandleXmlNodeFile(file);
             }
 
             boolean valid = key.reset();
             if (!valid) {
-                break;
+                // 目录可能已被删除/重命名，只移除该目录的 key，不能退出循环，否则后续所有目录都不再被监听
+                if (parent != null) {
+                    watchKeys.remove(parent, key);
+                }
             }
         }
     }
+
+    protected void handleNewDirectory(Path dir) {
+        try {
+            if (!Files.isDirectory(dir)) {
+                return;
+            }
+            // 先注册再扫描，保证扫描期间新产生的文件事件不会丢失
+            registerAll(dir);
+            walkFileTree(dir.toFile(), (item) -> {
+                if (item.isFile()) {
+                    submitHandleXmlNodeFile(item);
+                }
+                return true;
+            });
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    protected void rescanAll() {
+        for (File dir : dirs) {
+            if (dir == null || !dir.exists()) {
+                continue;
+            }
+            try {
+                registerAll(dir.toPath().toAbsolutePath().normalize());
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            walkFileTree(dir, (file) -> {
+                if (file.isFile()) {
+                    submitHandleXmlNodeFile(file);
+                }
+                return true;
+            });
+        }
+    }
+
+    protected void submitHandleXmlNodeFile(File file) {
+        if (file == null) {
+            return;
+        }
+        final String key = file.getAbsolutePath();
+        final AtomicBoolean marker = new AtomicBoolean(false);
+        AtomicBoolean exist = pendingHandles.putIfAbsent(key, marker);
+        if (exist != null) {
+            // 已有排队或处理中的任务，打上标记让其处理完后再解析一次，确保读到最新内容
+            exist.set(true);
+            return;
+        }
+        parsePool.submit(() -> {
+            try {
+                while (true) {
+                    marker.set(false);
+                    handleXmlNodeFile(file, true);
+                    if (!marker.get()) {
+                        break;
+                    }
+                }
+            } finally {
+                pendingHandles.remove(key, marker);
+                // 防止在移除与退出之间的极小窗口内到达的事件被漏掉
+                if (marker.get()) {
+                    submitHandleXmlNodeFile(file);
+                }
+            }
+        });
+    }
+
 
     public void handleXmlNodeFile(File file, boolean needNotifyChange) {
         if (file == null) {
