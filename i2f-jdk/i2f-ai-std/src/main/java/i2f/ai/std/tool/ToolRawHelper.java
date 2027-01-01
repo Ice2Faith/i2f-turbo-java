@@ -30,6 +30,7 @@ public class ToolRawHelper {
     public static ToolRawDefinitionBuilder builder() {
         return ToolRawDefinitionBuilder.create();
     }
+
     public static ToolRawDefinition extractRawDefinition(ToolDefinition tool) {
         if (tool instanceof DelegateToolDefinition) {
             DelegateToolDefinition delegate = (DelegateToolDefinition) tool;
