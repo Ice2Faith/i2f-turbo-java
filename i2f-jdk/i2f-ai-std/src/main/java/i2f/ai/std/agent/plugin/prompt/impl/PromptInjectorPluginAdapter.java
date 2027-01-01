@@ -6,7 +6,7 @@ import i2f.ai.std.agent.event.HitlAgentEventType;
 import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.prompt.StdPromptSlot;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,7 +57,7 @@ public class PromptInjectorPluginAdapter implements PromptContributor {
             if (content == null || content.trim().isEmpty()) {
                 continue;
             }
-            sections.add(PromptSection.of(PromptSlot.DYNAMIC_TURN, index++, content,
+            sections.add(PromptSection.of(StdPromptSlot.DYNAMIC_TURN, index++, content,
                     HitlAgentEventType.ECHO_SYSTEM_INJECT));
         }
         return sections;

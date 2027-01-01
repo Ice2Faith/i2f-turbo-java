@@ -20,6 +20,8 @@ import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsHelper;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
+import i2f.ai.std.tool.ToolManager;
+import i2f.ai.std.tool.delegating.DelegatingInvokeTools;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.context.impl.ListableNamingContext;
 import i2f.context.std.IContext;
@@ -29,9 +31,9 @@ import i2f.form.dialog.DialogBoxes;
 import i2f.form.dialog.input.InputResult;
 import i2f.form.dialog.radio.RadioResult;
 import i2f.serialize.str.json.impl.Json2Serializer;
-import i2f.springboot.ops.ai.tools.CommandTools;
-import i2f.springboot.ops.ai.tools.DatetimeTools;
-import i2f.springboot.ops.ai.tools.LocalFileTools;
+import i2f.ai.std.tools.CommandTools;
+import i2f.ai.std.tools.DatetimeTools;
+import i2f.ai.std.tools.LocalFileTools;
 
 import java.util.*;
 
@@ -271,6 +273,18 @@ public class TestAgent {
 
         DatetimeTools datetimeTools = new DatetimeTools();
         context.addBean("datetimeTools", datetimeTools);
+    }
+
+    /**
+     * 注册委托调用工具壳：invoke_tool 定义绑定当前工具管理器
+     * 调用后 ContextAppToolManager.listTools 将包含 invoke_tool（enableDelegateCall=true 时生效）
+     */
+    public void registerDelegateCallTools() {
+        ListableNamingContext namingContext = (ListableNamingContext) context;
+        ToolManager toolManager = namingContext.getBean("toolManager");
+        DelegatingInvokeTools delegateTools = new DelegatingInvokeTools();
+        delegateTools.setToolManager(toolManager);
+        namingContext.addBean("delegatingInvokeTools", delegateTools);
     }
 
     /**

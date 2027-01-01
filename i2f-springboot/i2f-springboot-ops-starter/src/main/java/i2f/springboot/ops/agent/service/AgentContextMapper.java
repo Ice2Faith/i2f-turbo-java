@@ -72,6 +72,9 @@ public class AgentContextMapper {
         // 合并置顶 system 消息
         ctx.setEnableMergeTopSystemMessage(req.isEnableMergedSystemMsg());
 
+        // 委托调用改造：固定 tools + 动态尾部消息（未注册 invoke_tool 时基座自动退化）
+        ctx.setEnableDelegateCall(req.isEnableDelegateCall());
+
         // 回收工具结果（非正数回退默认值）
         ctx.setEnableRecycleToolMessage(req.isEnableRecycleToolMessage());
         ctx.setRecycleToolMessageLastKeepCount(

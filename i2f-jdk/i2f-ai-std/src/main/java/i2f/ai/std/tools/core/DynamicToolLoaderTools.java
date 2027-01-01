@@ -155,6 +155,23 @@ public class DynamicToolLoaderTools {
         protected String description;
     }
 
+    @Data
+    @NoArgsConstructor
+    public static class ToolLoadedItem {
+        /**
+         * 名称（供应商名或工具名）
+         */
+        protected String name;
+        /**
+         * 描述
+         */
+        protected String description;
+        /**
+         * 参数 json-schema
+         */
+        protected Map<String, Object> parameters;
+    }
+
     @Tool(value = NAME_LIST_PROVIDER,
             tags = {
                     AiTags.AUTO_VALUE,
@@ -393,14 +410,15 @@ public class DynamicToolLoaderTools {
             req.addAll(tools);
         }
 
-        List<NameDescriptionItem> items = new ArrayList<>();
+        List<ToolLoadedItem> items = new ArrayList<>();
         Set<String> loaded = new HashSet<>();
         for (ToolDefinition tool : tools) {
             loaded.add(tool.getName());
 
-            NameDescriptionItem item = new NameDescriptionItem();
+            ToolLoadedItem item = new ToolLoadedItem();
             item.setName(tool.getName());
             item.setDescription(tool.getDescription());
+            item.setParameters(tool.getJsonSchema().getParameters());
             items.add(item);
         }
 

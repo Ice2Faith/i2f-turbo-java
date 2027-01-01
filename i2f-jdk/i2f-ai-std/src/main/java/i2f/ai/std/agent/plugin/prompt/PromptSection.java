@@ -20,7 +20,7 @@ public class PromptSection {
     /**
      * 提示词槽位
      */
-    protected PromptSlot slot = PromptSlot.DYNAMIC_TURN;
+    protected PromptSlot slot = StdPromptSlot.DYNAMIC_TURN;
     /**
      * 同槽位内排序，越小越靠前
      */
@@ -40,7 +40,7 @@ public class PromptSection {
 
     public static PromptSection of(PromptSlot slot, int order, String content, String eventType) {
         PromptSection section = new PromptSection();
-        section.setSlot(slot == null ? PromptSlot.DYNAMIC_TURN : slot);
+        section.setSlot(slot == null ? StdPromptSlot.DYNAMIC_TURN : slot);
         section.setOrder(order);
         section.setContent(content);
         section.setEventType(eventType == null || eventType.isEmpty()

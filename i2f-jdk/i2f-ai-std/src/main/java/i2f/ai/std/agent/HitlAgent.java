@@ -713,8 +713,17 @@ public class HitlAgent implements BaseMutator<HitlAgent> {
             HitlEventEmitter.emit(session, HitlAgentEventType.ECHO_LRU_TOOLS, new ArrayList<>(session.getLruToolNames()));
         }
 
+        // [enableDelegateCall] 封包 + tools 重写 + 动态尾消息（发送模型前唯一拦截点；invoke_tool 缺失时自动退化）
+        if (ctx.isEnableDelegateCall()) {
+            HitlDelegateCallSupport.rewriteToolsAndAppendTail(session, turn, modelReq);
+        }
+
         // 模型推理（模型路由 / beforeModel / 回显请求载荷与进度 / around 链 / 流式分片观察 / afterModel）
         AssistantMessage resp = invokeModelWithPlugins(session, turn, modelReq);
+        // [enableDelegateCall] 解包：invoke_tool → 真实工具（绝对透明；解析/校验失败原样保留）
+        if (ctx.isEnableDelegateCall()) {
+            resp = HitlDelegateCallSupport.unwrapAssistant(session, turn, resp);
+        }
         if (resp == null) {
             throw new IllegalStateException("model generate result is null!");
         }

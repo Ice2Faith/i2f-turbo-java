@@ -8,6 +8,7 @@ import i2f.ai.std.agent.tool.HitlToolCallApproval;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.skill.SkillsTools;
 import i2f.ai.std.tool.ToolManager;
+import i2f.ai.std.tool.delegating.DelegatingInvokeTools;
 import i2f.ai.std.tools.SessionRecordTools;
 import i2f.ai.std.tools.core.DynamicToolLoaderTools;
 import i2f.ai.std.tools.core.RecycleTools;
@@ -316,8 +317,18 @@ public class AgentChatService implements DisposableBean {
         List<HitlMessage> seedMessages = convertSeedMessages(req, converter, hasAttachFiles);
 
         // 3. 请求级工具包装器与固定工具集合（用于 LRU 前置保护；复用基座自动配置的本地工具 Bean）
-        AgentToolManagerWrapper toolWrapper = new AgentToolManagerWrapper(
-                toolManager, req, collectLocalToolBeans());
+        List<Object> localToolBeans = collectLocalToolBeans();
+        DelegatingInvokeTools delegateCallTools = null;
+        if (req.isEnableDelegateCall()) {
+            // 委托调用开启：注册 invoke_tool 定义壳并绑定请求级包装器
+            // （invoke_tool 委托执行走 wrapper 本地/delegate 路径，与解包后真实工具执行路径一致）
+            delegateCallTools = new DelegatingInvokeTools();
+            localToolBeans.add(delegateCallTools);
+        }
+        AgentToolManagerWrapper toolWrapper = new AgentToolManagerWrapper(toolManager, req, localToolBeans);
+        if (delegateCallTools != null) {
+            delegateCallTools.setToolManager(toolWrapper);
+        }
         LinkedHashSet<String> fixedToolNames = AgentToolManagerWrapper.collectFixedToolNames(
                 req, hasAttachFiles.get(), toolWrapper.listTools());
 

@@ -6,7 +6,7 @@ import i2f.ai.std.agent.event.HitlAgentEventType;
 import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.prompt.StdPromptSlot;
 import i2f.ai.std.tools.core.DynamicToolLoaderTools;
 
 import java.util.Collections;
@@ -48,7 +48,7 @@ public class DynamicToolPromptContributor implements PromptContributor {
         if (content == null || content.trim().isEmpty()) {
             return Collections.emptyList();
         }
-        return Collections.singletonList(PromptSection.of(PromptSlot.TOOL_DYNAMIC, 0,
+        return Collections.singletonList(PromptSection.of(StdPromptSlot.TOOL_DYNAMIC, 0,
                 content, HitlAgentEventType.ECHO_DYNAMIC_TOOL));
     }
 }

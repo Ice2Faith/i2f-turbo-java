@@ -7,6 +7,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.lang.reflect.Type;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * HitlAgent 控制面（配置 / 开关 / 策略 / 限额阈值）
@@ -123,7 +125,19 @@ public class HitlAgentContext implements BaseMutator<HitlAgentContext> {
     // 结构化输出的类型，用于提取 JsonSchema 生成临时工具
     protected Type structureResultType;
 
-    // ////////////////////////////////////////////
+    // ///////////////////////////////////////////
     // 用户自定义变量
     protected Object custom;
+
+    // ///////////////////////////////////////////
+    // 委托调用改造：固定 tools + 动态尾部消息
+    // 是否启用委托工具调用改造（固定 tools + 动态尾部消息）
+    // 默认开启；设为 false 用于与旧行为做对比验证
+    // 注意：即使开启，若 ToolManager 未注册 invoke_tool 工具，运行时自动退化为原行为
+    protected boolean enableDelegateCall = true;
+
+    // 额外固定工具名（除框架保护工具、invoke_tool、结构化结果工具之外）
+    // 配置的工具必须真实存在于 ToolManager，否则无效果
+    // 注意：仅在 enableDelegateCall=true 时生效，开关关闭时该配置完全无效
+    protected List<String> delegateFixedToolNames = new ArrayList<>();
 }

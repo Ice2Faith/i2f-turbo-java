@@ -68,6 +68,11 @@ public class AiOperateDto extends BaseAiOperateDto {
      */
     protected boolean enableMergedSystemMsg = false;
     /**
+     * 是否启用委托调用改造（固定 tools + 动态尾部消息，KV Cache 前缀缓存优化）
+     * 默认关闭（灰度开关）；开启后若 ToolManager 未注册 invoke_tool，基座自动退化为原行为
+     */
+    protected boolean enableDelegateCall = false;
+    /**
      * 是否注入 AGENTS.md 提示词
      */
     protected boolean enableAgentsMarkdown = false;

@@ -5,6 +5,7 @@ import i2f.ai.std.mcp.gateway.impl.ContextMcpToolGatewayManager;
 import i2f.ai.std.mcp.impl.ContextAppMcpToolProvider;
 import i2f.ai.std.rag.RagWorker;
 import i2f.ai.std.tool.ToolManager;
+import i2f.ai.std.tool.delegating.DelegatingInvokeTools;
 import i2f.ai.std.tool.impl.ContextAppToolManager;
 import i2f.ai.std.tools.core.DynamicToolLoaderTools;
 import i2f.ai.std.tools.core.RecycleTools;
@@ -74,6 +75,14 @@ public class AiToolsAutoConfiguration implements ApplicationContextAware {
                                                          @Autowired(required = false) RagWorker ragWorker) {
         DynamicToolLoaderTools ret = new DynamicToolLoaderTools(manager);
         ret.setRagWorker(ragWorker);
+        return ret;
+    }
+
+    @ConditionalOnExpression("${i2f.springboot.ai.tools.delegate-call.enable:true}")
+    @Bean
+    public DelegatingInvokeTools delegatingInvokeTools(@Autowired ToolManager manager) {
+        DelegatingInvokeTools ret = new DelegatingInvokeTools();
+        ret.setToolManager(manager);
         return ret;
     }
 

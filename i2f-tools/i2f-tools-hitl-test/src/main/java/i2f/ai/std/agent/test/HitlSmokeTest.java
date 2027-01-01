@@ -7,11 +7,17 @@ import i2f.ai.std.agent.HitlMessage;
 import i2f.ai.std.agent.HitlRequest;
 import i2f.ai.std.agent.HitlStructureResult;
 import i2f.ai.std.agent.event.HitlAgentEventType;
+import i2f.ai.std.agent.internal.HitlDelegateCallSupport;
 import i2f.ai.std.agent.store.DefaultHitlAgentSessionStore;
 import i2f.ai.std.agent.test.gui.HitlGuiApp;
 import i2f.ai.std.agent.tool.impl.FullAccessHitlToolCallApprovalStrategy;
+import i2f.ai.std.model.message.AiMessage;
+import i2f.ai.std.model.message.impl.AssistantMessage;
+import i2f.ai.std.model.message.tool.ToolCallRequest;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 非交互式冒烟验证入口（基于 TestAgent 的模型/工具装配）
@@ -22,6 +28,7 @@ import java.io.File;
  *     <li>java -jar i2f-tools-hitl-test.jar structure：结构化输出（DateVo）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar persist：固定 sessionId 的结构化完成后序列化/加载回归</li>
  *     <li>java -jar i2f-tools-hitl-test.jar stream：流式模型（StreamAiModel）打字机增量事件分步输出（think / content 分割行）</li>
+ *     <li>java -jar i2f-tools-hitl-test.jar delegate：委托调用冒烟（enableDelegateCall=true + invoke_tool，封包/解包绝对透明验证）</li>
  *     <li>java -jar i2f-tools-hitl-test.jar gui：启动 Swing GUI 验证台</li>
  * </ul>
  * 依赖环境变量：DASHSCOPE_OPENAI_URL、DASHSCOPE_API_KEY
@@ -52,6 +59,9 @@ public class HitlSmokeTest {
                 runPersist(agent);
             } else if ("stream".equals(mode)) {
                 runStream(agent);
+            } else if ("delegate".equals(mode)) {
+                bean.registerDelegateCallTools();
+                runDelegateCall(agent);
             } else {
                 runChat(agent);
             }
@@ -142,6 +152,50 @@ public class HitlSmokeTest {
                         + ", delta=" + printer.getText());
         System.out.println("assistant=" + assistantText);
         System.out.println("messageCount=" + resp.getMessageList().size());
+    }
+
+    /**
+     * 委托调用冒烟：enableDelegateCall=true 且注册 invoke_tool，
+     * 真实模型通过 invoke_tool 间接调用工具，验证封包/解包绝对透明（事件与历史均为真实工具名）
+     */
+    protected static void runDelegateCall(HitlAgent agent) {
+        HitlAgentContext ctx = new HitlAgentContext();
+        ctx.setEnableDelegateCall(true);
+        ctx.setToolCallApprovalStrategy(new FullAccessHitlToolCallApprovalStrategy());
+
+        HitlAgentSession resp = newSession(agent, "你是一个简洁的助手，回答尽量简短。", ctx);
+        // 记录工具调用事件，验证解包后为真实工具名（invoke_tool 不泄漏）
+        List<String> requestToolNames = new ArrayList<>();
+        resp.onEvent(event -> {
+            if (HitlAgentEventType.REQUEST_TOOL.equals(event.getType()) && event.getData() instanceof ToolCallRequest) {
+                requestToolNames.add(((ToolCallRequest) event.getData()).getName());
+            }
+        });
+
+        agent.append(resp, new HitlRequest().user("现在几点了？请调用 get_current_datetime 工具获取当前时间，然后用一句话告诉我。"));
+        resolveApprovalAll(agent, resp);
+        printResult(agent, resp, "delegate");
+
+        requireTrue(HitlAgentSession.RunStatus.finish.equals(resp.getRunStatus()),
+                "delegate runStatus not finish: " + resp.getRunStatus());
+        requireTrue(!requestToolNames.isEmpty(), "no request tool event observed");
+        requireTrue(!requestToolNames.contains(HitlDelegateCallSupport.INVOKE_TOOL),
+                "invoke_tool leaked into request tool events: " + requestToolNames);
+        // 历史消息不残留 invoke_tool 调用
+        for (HitlMessage item : resp.getMessageList()) {
+            AiMessage ai = item == null ? null : item.toAiMessage();
+            if (ai instanceof AssistantMessage) {
+                List<ToolCallRequest> calls = ((AssistantMessage) ai).getToolCallRequestList();
+                if (calls != null) {
+                    for (ToolCallRequest call : calls) {
+                        requireTrue(!HitlDelegateCallSupport.INVOKE_TOOL.equals(call.getName()),
+                                "invoke_tool leaked into history assistant calls");
+                    }
+                }
+            }
+        }
+        System.out.println("requestToolNames=" + requestToolNames);
+        System.out.println("delegate regression PASS");
     }
 
     protected static void runStructure(HitlAgent agent) {

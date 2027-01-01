@@ -1188,6 +1188,29 @@
                     </el-popover>
                 </el-col>
                 <el-col :span="12">
+                    <el-checkbox :disabled="!form.enableTools"
+                                 v-model="form.enableDelegateCall">
+                        委托调用
+                    </el-checkbox>
+                    <el-popover
+                            placement="top-start"
+                            title="说明"
+                            width="480"
+                            trigger="click">
+                        <p>
+                            委托调用，是否启用固定工具集 + 动态尾部消息的委托调用改造。<br/>
+                            如果开启，请求 tools 仅暴露固定工具与 invoke_tool（动态工具放入尾部消息），<br/>
+                            使跨轮次的 tools 与 system 前缀字节稳定，提升 KV Cache 前缀缓存命中率。<br/>
+                            模型通过 invoke_tool 间接调用动态工具，执行结果对历史与事件完全透明。<br/>
+                            后端未注册 invoke_tool 工具时自动退化为原行为。<br/>
+                        </p>
+                        <i slot="reference"
+                           class="el-icon-question"
+                           style="line-height: 30px;">
+                        </i>
+                    </el-popover>
+                </el-col>
+                <el-col :span="12">
                     <el-button type="primary" size="mini" @click="form.lruToolNames=[]">清空工具</el-button>
                 </el-col>
             </el-row>
@@ -2343,6 +2366,7 @@
                         lruToolMaxSize: 20,
                         lruToolNames: [],
                         enableToolRecommendByIntentRecognize: true,
+                        enableDelegateCall: true,
                         enableEchoRequestPayload: false,
                         enableKeepFirstUserMessage: false,
                         enableMergedSystemMsg: false,
@@ -4125,6 +4149,7 @@
                     req.lruToolNames = this.form.lruToolNames;
                     req.lruToolMaxSize = this.form.lruToolMaxSize;
                     req.enableToolRecommendByIntentRecognize = this.form.enableToolRecommendByIntentRecognize;
+                    req.enableDelegateCall = this.form.enableDelegateCall;
                     req.enableEchoRequestPayload = this.form.enableEchoRequestPayload;
 
                     req.enableRecycleToolMessage = this.form.enableRecycleToolMessage;

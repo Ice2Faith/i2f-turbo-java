@@ -318,7 +318,7 @@ public final class GuiRenderUtil {
         sb.append("  enableEchoRequestPayload = ").append(ctx.isEnableEchoRequestPayload()).append('\n');
         sb.append("  enableStructureResult = ").append(ctx.isEnableStructureResult())
                 .append(", structureResultType = ")
-                .append(ctx.getStructureResultType() == null ? "null" : ctx.getStructureResultType().getName())
+                .append(ctx.getStructureResultType() == null ? "null" : ctx.getStructureResultType().getTypeName())
                 .append('\n');
         sb.append("  maxInferCount = ").append(ctx.getMaxInferCount())
                 .append(", maxToolCallCount = ").append(ctx.getMaxToolCallCount())

@@ -1,38 +1,23 @@
 package i2f.ai.std.agent.plugin.prompt;
 
 /**
- * 系统提示词槽位
+ * 提示词槽位（类似 JDBC SQLType 接口）：声明稳定性类型与槽位标识，支持第三方自定义槽位
  * <p>
- * 槽位枚举顺序即系统提示词在请求消息列表中的顺序（从列表头到对话消息），
- * 越稳定的内容越靠前以命中 KV Cache，越动态的内容越靠近对话消息。
+ * 框架内置 6 个标准槽位由 {@link StdPromptSlot} 枚举实现本接口（类似 {@code JDBCType} 实现 {@code SQLType}），
+ * 第三方可自定义槽位实现本接口接入，分流与排序逻辑零改动。
  *
  * @author Ice2Faith
  * @date 2026/12/20
  * @desc 提示词槽位
  */
-public enum PromptSlot {
+public interface PromptSlot {
     /**
-     * 稳定系统提示词（最靠近列表头）
+     * 槽位稳定性类型（STABLE 头部插入 / DYNAMIC 尾部聚合）
      */
-    STABLE_SYSTEM,
+    PromptSlotType getSlotType();
+
     /**
-     * 动态工具加载提示
+     * 槽位标识（标准槽位为枚举名）
      */
-    TOOL_DYNAMIC,
-    /**
-     * 技能清单
-     */
-    SKILL_LIST,
-    /**
-     * 技能推荐
-     */
-    SKILL_RECOMMEND,
-    /**
-     * 主动 RAG 结果
-     */
-    RAG_POSITIVE,
-    /**
-     * 外部/每轮动态提示词（最靠近对话消息）
-     */
-    DYNAMIC_TURN
+    String getSlot();
 }

@@ -7,6 +7,7 @@ import i2f.ai.std.tool.ToolManager;
 import i2f.ai.std.tool.ToolRawDefinition;
 import i2f.ai.std.tool.ToolRawHelper;
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tool.delegating.DelegatingInvokeTools;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
 import i2f.ai.std.tools.SessionRecordTools;
 import i2f.ai.std.tools.TruthStoreTools;
@@ -236,6 +237,10 @@ public class AgentToolManagerWrapper implements ToolManager {
         // 动态工具加载器 与 SessionRecordTools 无条件固定
         checkNameGroups.add(DynamicToolLoaderTools.toolNames());
         checkNameGroups.add(SessionRecordTools.toolNames());
+        if (req.isEnableDelegateCall()) {
+            // 委托调用开启时 invoke_tool 无条件固定（与基座 isFixedTool 保护名单一致）
+            checkNameGroups.add(Collections.singleton(DelegatingInvokeTools.INVOKE_TOOL));
+        }
         if (hasAttachFiles) {
             checkNameGroups.add(TmpFileTools.toolNames());
         }

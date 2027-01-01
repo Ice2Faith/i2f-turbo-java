@@ -6,12 +6,14 @@ import i2f.ai.std.agent.HitlAgentSession;
 import i2f.ai.std.agent.HitlRequest;
 import i2f.ai.std.agent.event.HitlAgentEvent;
 import i2f.ai.std.agent.event.HitlAgentEventType;
+import i2f.ai.std.agent.internal.HitlDelegateCallSupport;
+import i2f.ai.std.agent.internal.HitlPluginCoordinator;
 import i2f.ai.std.agent.plugin.model.ModelCallAround;
 import i2f.ai.std.agent.plugin.model.ModelCallChain;
 import i2f.ai.std.agent.plugin.model.ModelCallHook;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.prompt.StdPromptSlot;
 import i2f.ai.std.agent.plugin.registry.ContextHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.registry.UnmodifiableHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.tool.ToolContributor;
@@ -179,9 +181,9 @@ public class HitlPluginMechanismTest {
             @Override
             public List<PromptSection> contribute(HitlTurnContext ctx) {
                 return Arrays.asList(
-                        PromptSection.of(PromptSlot.DYNAMIC_TURN, 2, "dyn-2", HitlAgentEventType.ECHO_SYSTEM_INJECT),
-                        PromptSection.of(PromptSlot.STABLE_SYSTEM, 0, "stable-0", HitlAgentEventType.ECHO_SYSTEM_INJECT),
-                        PromptSection.of(PromptSlot.DYNAMIC_TURN, 5, "   ", HitlAgentEventType.ECHO_SYSTEM_INJECT),
+                        PromptSection.of(StdPromptSlot.DYNAMIC_TURN, 2, "dyn-2", HitlAgentEventType.ECHO_SYSTEM_INJECT),
+                        PromptSection.of(StdPromptSlot.STABLE_SYSTEM, 0, "stable-0", HitlAgentEventType.ECHO_SYSTEM_INJECT),
+                        PromptSection.of(StdPromptSlot.DYNAMIC_TURN, 5, "   ", HitlAgentEventType.ECHO_SYSTEM_INJECT),
                         null
                 );
             }
@@ -200,8 +202,8 @@ public class HitlPluginMechanismTest {
             @Override
             public List<PromptSection> contribute(HitlTurnContext ctx) {
                 return Arrays.asList(
-                        PromptSection.of(PromptSlot.DYNAMIC_TURN, 1, "dyn-1", HitlAgentEventType.ECHO_DYNAMIC_TOOL),
-                        PromptSection.of(PromptSlot.RAG_POSITIVE, 0, "rag-0", HitlAgentEventType.ECHO_SKILL)
+                        PromptSection.of(StdPromptSlot.DYNAMIC_TURN, 1, "dyn-1", HitlAgentEventType.ECHO_DYNAMIC_TOOL),
+                        PromptSection.of(StdPromptSlot.RAG_POSITIVE, 0, "rag-0", HitlAgentEventType.ECHO_SKILL)
                 );
             }
         };
@@ -217,12 +219,9 @@ public class HitlPluginMechanismTest {
         agent.injectContext(session, req);
 
         List<AiMessage> msgs = req.getMessageList();
-        eq(5, msgs.size(), "prefix + original message count");
+        eq(2, msgs.size(), "prefix(stable only) + original message count");
         eq("stable-0", msgs.get(0).text(), "slot STABLE_SYSTEM first");
-        eq("rag-0", msgs.get(1).text(), "slot RAG_POSITIVE second");
-        eq("dyn-1", msgs.get(2).text(), "slot DYNAMIC_TURN order 1");
-        eq("dyn-2", msgs.get(3).text(), "slot DYNAMIC_TURN order 2");
-        eq("hello", msgs.get(4).text(), "original message kept at tail");
+        eq("hello", msgs.get(1).text(), "original message kept at tail");
 
         eq(4, events.size(), "blank sections filtered");
         eq(HitlAgentEventType.ECHO_SYSTEM_INJECT, events.get(0).getType(), "event 0 type");
@@ -233,6 +232,13 @@ public class HitlPluginMechanismTest {
         eq("dyn-1", eventMessageText(events.get(2)), "event 2 text");
         eq(HitlAgentEventType.ECHO_SYSTEM_INJECT, events.get(3).getType(), "event 3 type");
         eq("dyn-2", eventMessageText(events.get(3)), "event 3 text");
+
+        // 动态槽位（RAG_POSITIVE / DYNAMIC_TURN）不进入消息前缀，被分流收集到 turn extensions（供 rewrite 尾消息使用）
+        HitlTurnContext verifyTurn = agent.createTurnContext(session);
+        verifyTurn.setModelReq(req);
+        new HitlPluginCoordinator(agent).applyPromptContributors(session, verifyTurn);
+        List<String> dynamicSections = HitlDelegateCallSupport.collectDynamicSystemSections(verifyTurn);
+        eq(Arrays.asList("rag-0", "dyn-1", "dyn-2"), dynamicSections, "dynamic sections collected in slot order");
         pass();
     }
 

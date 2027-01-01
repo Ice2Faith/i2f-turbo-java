@@ -6,7 +6,7 @@ import i2f.ai.std.agent.event.HitlAgentEventType;
 import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.prompt.StdPromptSlot;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.skill.SkillDefinition;
 import i2f.ai.std.skill.SkillsHelper;
@@ -64,7 +64,7 @@ public class SkillListPromptContributor implements PromptContributor {
         if (content == null || content.isEmpty()) {
             return Collections.emptyList();
         }
-        return Collections.singletonList(PromptSection.of(PromptSlot.SKILL_LIST, 0,
+        return Collections.singletonList(PromptSection.of(StdPromptSlot.SKILL_LIST, 0,
                 content, HitlAgentEventType.ECHO_SKILL));
     }
 }

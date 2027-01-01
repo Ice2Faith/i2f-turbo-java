@@ -7,7 +7,7 @@ import i2f.ai.std.agent.internal.HitlContextInjector;
 import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.prompt.StdPromptSlot;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.rag.RagEmbeddingRecommendUtils;
 import i2f.ai.std.rag.RagWorker;
@@ -97,7 +97,7 @@ public class SkillRecommendPromptContributor implements PromptContributor {
             builder.append("\t- 技能描述：").append(def.getDescription()).append("\n");
         }
 
-        return Collections.singletonList(PromptSection.of(PromptSlot.SKILL_RECOMMEND, 0,
+        return Collections.singletonList(PromptSection.of(StdPromptSlot.SKILL_RECOMMEND, 0,
                 builder.toString(), HitlAgentEventType.ECHO_SYSTEM_INJECT));
     }
 }

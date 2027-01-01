@@ -8,7 +8,7 @@ import i2f.ai.std.agent.internal.HitlContextInjector;
 import i2f.ai.std.agent.plugin.HitlTurnContext;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.plugin.prompt.PromptSlot;
+import i2f.ai.std.agent.plugin.prompt.StdPromptSlot;
 import i2f.ai.std.agent.runtime.HitlRuntimeContext;
 import i2f.ai.std.model.message.AiMessage;
 import i2f.ai.std.rag.RagTools;
@@ -79,7 +79,7 @@ public class PositiveRagPromptContributor implements PromptContributor {
             return Collections.emptyList();
         }
         String content = "search relative documents: \n\n" + runtime.jsonSerializer().serialize(result);
-        return Collections.singletonList(PromptSection.of(PromptSlot.RAG_POSITIVE, 0,
+        return Collections.singletonList(PromptSection.of(StdPromptSlot.RAG_POSITIVE, 0,
                 content, HitlAgentEventType.ECHO_SYSTEM_INJECT));
     }
 }

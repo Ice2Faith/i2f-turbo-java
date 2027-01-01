@@ -18,7 +18,6 @@ import i2f.ai.std.agent.plugin.message.MessageCodec;
 import i2f.ai.std.agent.plugin.message.MessageLifecycleHook;
 import i2f.ai.std.agent.plugin.prompt.PromptContributor;
 import i2f.ai.std.agent.plugin.prompt.PromptSection;
-import i2f.ai.std.agent.plugin.prompt.PromptSlot;
 import i2f.ai.std.agent.plugin.registry.UnmodifiableHitlPluginRegistry;
 import i2f.ai.std.agent.plugin.tool.ToolContributor;
 import i2f.ai.std.agent.plugin.tool.ToolFilter;
@@ -109,8 +108,10 @@ public class HitlPluginCoordinator {
     }
 
     /**
-     * 提示词阶段：收集全部启用的 PromptContributor 片段，按 (slot.ordinal(), order) 稳定排序后
-     * 统一重建系统消息前缀，并按片段声明的回显事件类型逐个发射
+     * 提示词阶段：收集全部启用的 PromptContributor 片段，按两级比较器稳定排序后
+     * 统一重建系统消息前缀，并按片段声明的回显事件类型逐个发射；
+     * 开关开启时 dynamic 槽位内容收集到 turn extensions（由 rewrite 阶段合并进尾消息），
+     * 回显事件仍照常发射，保持 UI 行为不变
      */
     public void applyPromptContributors(HitlAgentSession session, HitlTurnContext turn) {
         HitlPipeline pipeline = turn.getPipeline();
@@ -119,29 +120,24 @@ public class HitlPluginCoordinator {
             return;
         }
         List<PromptSection> sections = collectPromptSections(session, turn, pipeline);
-        // 稳定排序：槽位顺序优先，同槽位按 order，注册顺序由稳定排序保持
-        Collections.sort(sections, new Comparator<PromptSection>() {
-            @Override
-            public int compare(PromptSection o1, PromptSection o2) {
-                PromptSlot s1 = o1.getSlot() == null ? PromptSlot.DYNAMIC_TURN : o1.getSlot();
-                PromptSlot s2 = o2.getSlot() == null ? PromptSlot.DYNAMIC_TURN : o2.getSlot();
-                int cmp = Integer.compare(s1.ordinal(), s2.ordinal());
-                if (cmp != 0) {
-                    return cmp;
-                }
-                return Integer.compare(o1.getOrder(), o2.getOrder());
-            }
-        });
+        // 稳定排序：槽位类型优先（STABLE 前 / DYNAMIC 后），同类型标准槽位按声明序，
+        // 自定义槽位排标准之后按 getSlot 字典序，同槽位按 order，注册顺序由稳定排序保持
+        Collections.sort(sections, HitlDelegateCallSupport.PROMPT_SECTION_COMPARATOR);
 
+        HitlAgentContext ctx = turn.getAgentContext();
+        boolean delegated = ctx != null && ctx.isEnableDelegateCall();
         List<AiMessage> prefix = new ArrayList<>();
         for (PromptSection section : sections) {
-            SystemMessage sysMsg = new SystemMessage(section.getContent());
-            prefix.add(sysMsg);
-            String eventType = section.getEventType();
-            if (eventType == null || eventType.isEmpty()) {
-                eventType = HitlAgentEventType.ECHO_SYSTEM_INJECT;
+            if (delegated && HitlDelegateCallSupport.isDynamicSlot(section.getSlot())) {
+                // [enableDelegateCall] dynamic 槽位：content 收集到 turn extensions
+                // （键 EXT_KEY_DYNAMIC_SYSTEM_SECTIONS），由 rewrite 阶段合并进尾消息 <system-reminders>
+                HitlDelegateCallSupport.collectDynamicSystemSection(turn, section);
+                emitPromptEcho(session, section);
+                continue;
             }
-            HitlEventEmitter.emit(session, eventType, HitlMessage.fromAiMessage(sysMsg));
+            // 原逻辑：生成头部 SystemMessage
+            prefix.add(new SystemMessage(section.getContent()));
+            emitPromptEcho(session, section);
         }
         if (prefix.isEmpty()) {
             return;
@@ -153,6 +149,18 @@ public class HitlPluginCoordinator {
             rebuild.addAll(messages);
         }
         modelReq.setMessageList(new CopyOnWriteArrayList<>(rebuild));
+    }
+
+    /**
+     * 按片段声明的回显事件类型发射提示词回显（payload 仅用于 UI 回显，不进消息列表）
+     */
+    protected void emitPromptEcho(HitlAgentSession session, PromptSection section) {
+        SystemMessage sysMsg = new SystemMessage(section.getContent());
+        String eventType = section.getEventType();
+        if (eventType == null || eventType.isEmpty()) {
+            eventType = HitlAgentEventType.ECHO_SYSTEM_INJECT;
+        }
+        HitlEventEmitter.emit(session, eventType, HitlMessage.fromAiMessage(sysMsg));
     }
 
     /**
@@ -251,7 +259,7 @@ public class HitlPluginCoordinator {
             if (tool == null || tool.getName() == null) {
                 continue;
             }
-            if (HitlContextInjector.isFixedTool(tool, ctx)) {
+            if (HitlDelegateCallSupport.isFixedTool(tool, ctx)) {
                 protectedNames.add(tool.getName());
             }
         }
