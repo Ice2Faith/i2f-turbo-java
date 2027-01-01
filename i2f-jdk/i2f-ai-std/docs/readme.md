@@ -11,27 +11,29 @@ HitlAgent 是一个 **HITL(Human-In-The-Loop)可中断 Agent 基座**:以 ReAct 
 
 ## 文档索引
 
-| 文档                                                           | 内容                                                   |
-|--------------------------------------------------------------|------------------------------------------------------|
-| [01-architecture.md](01-architecture.md)                     | 框架设计思想:三层模型、单飞驱动、ReAct 循环、运行状态机                      |
-| [02-plugins.md](02-plugins.md)                               | 插件系统:12 类扩展点、管线合并优先级、内置插件                            |
-| [03-prompt.md](03-prompt.md)                                 | 提示词槽位与动态注入(STABLE/DYNAMIC)                           |
-| [04-approval.md](04-approval.md)                             | 工具审批系统(HITL 核心)                                      |
-| [05-compression.md](05-compression.md)                       | 会话压缩与总结、历史归档、回收                                      |
-| [06-tools.md](06-tools.md)                                   | 工具体系:统一契约、@Tool 注解/编程式写工具、Groovy 动态工具、执行上下文、LRU、委托调用 |
-| [07-mcp.md](07-mcp.md)                                       | MCP 网关与服务端暴露、三协议族、上下文透传、认证与变更、mcp.json 接入            |
-| [08-services.md](08-services.md)                             | 声明式 @AiService 服务代理                                  |
-| [09-observability.md](09-observability.md)                   | 事件可观测性                                               |
-| [10-model-extension.md](10-model-extension.md)               | 模型契约与扩展(openai/anthropic/ollama)                     |
-| [11-springboot-integration.md](11-springboot-integration.md) | 三个 SpringBoot starter 的装配与配置                         |
-| [12-client-development.md](12-client-development.md)         | WEB(SSE 事件流)与 Native(桌面/移动 GUI)客户端开发通用路径             |
+| 文档                                                                                 | 内容                                                   |
+|------------------------------------------------------------------------------------|------------------------------------------------------|
+| [references/01-architecture.md](references/01-architecture.md)                     | 框架设计思想:三层模型、单飞驱动、ReAct 循环、运行状态机                      |
+| [references/02-framework.md](references/02-framework.md)                           | 框架结构:核心类、包结构、对外 API、驱动模型、会话持久化                       |
+| [references/03-quickstart.md](references/03-quickstart.md)                         | 快速上手:最小装配、第一个会话、插话、审批、配置速查、FAQ                       |
+| [references/04-plugins.md](references/04-plugins.md)                               | 插件系统:12 类扩展点、管线合并优先级、内置插件                            |
+| [references/05-prompt.md](references/05-prompt.md)                                 | 提示词槽位与动态注入(STABLE/DYNAMIC)                           |
+| [references/06-approval.md](references/06-approval.md)                             | 工具审批系统(HITL 核心)                                      |
+| [references/07-compression.md](references/07-compression.md)                       | 会话压缩与总结、历史归档、回收                                      |
+| [references/08-tools.md](references/08-tools.md)                                   | 工具体系:统一契约、@Tool 注解/编程式写工具、Groovy 动态工具、执行上下文、LRU、委托调用 |
+| [references/09-mcp.md](references/09-mcp.md)                                       | MCP 网关与服务端暴露、三协议族、上下文透传、认证与变更、mcp.json 接入            |
+| [references/10-services.md](references/10-services.md)                             | 声明式 @AiService 服务代理                                  |
+| [references/11-observability.md](references/11-observability.md)                   | 事件可观测性                                               |
+| [references/12-model-extension.md](references/12-model-extension.md)               | 模型契约与扩展(openai/anthropic/ollama)                     |
+| [references/13-springboot-integration.md](references/13-springboot-integration.md) | 三个 SpringBoot starter 的装配与配置                         |
+| [references/14-client-development.md](references/14-client-development.md)         | WEB(SSE 事件流)与 Native(桌面/移动 GUI)客户端开发                 |
 
 ## 最小上手
 
 ### 方式一:SpringBoot(推荐)
 
 引入 `i2f-springboot-ai-starter`(
-自动装配模型、Agent、工具,详见 [11-springboot-integration.md](11-springboot-integration.md)),
+自动装配模型、Agent、工具,详见 [references/13-springboot-integration.md](references/13-springboot-integration.md)),
 配置模型:
 
 ```yaml

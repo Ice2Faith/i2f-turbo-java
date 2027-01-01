@@ -1,4 +1,4 @@
-# 09 事件可观测性
+# 11 事件可观测性
 
 ## 机制
 
@@ -50,6 +50,23 @@
 | 注入可视化 | `echo_system_inject` / `echo_skill` / `echo_dynamic_tool` / `echo_lru_tools`                                     |
 | 调试    | `echo_request_payload`(模型入参)、`echo_progress`(阶段)、`echo_error`(异常)                                                |
 | 长会话审计 | `echo_recycle_map`(回收)、`action_summary_done`(总结)                                                                 |
+
+审批交互事件时序:
+
+```mermaid
+sequenceDiagram
+    participant AGENT as "HitlAgent"
+    participant UI as "前端订阅者"
+    participant HUMAN as "人工"
+
+    AGENT->>UI: "action_run_status(running)"
+    AGENT->>UI: "action_approval_required(toolCalls + approvals)"
+    UI->>HUMAN: 展示审批弹窗
+    HUMAN->>AGENT: "resolveApproval(session, approvals)"
+    AGENT->>UI: "action_run_status(running)"
+    AGENT->>UI: "echo_tool(工具结果回显)"
+    AGENT->>UI: "assistant(完整回复)"
+```
 
 ## 示例
 

@@ -1,4 +1,4 @@
-# 06 工具体系
+# 08 工具体系
 
 ## 统一契约:ToolManager 屏蔽调用细节
 
@@ -18,7 +18,7 @@ Object callTool(ToolBaseCallRequest req);  // 执行调用
 | 工具形态 | 实现                                                                                                               | 调用细节               |
 |------|------------------------------------------------------------------------------------------------------------------|--------------------|
 | 本地工具 | `ToolRawDefinition`(绑定 Java 方法/对象,由 `ToolRawHelper` 从 `@Tool` 注解解析)→ 本地 `ToolManager`(`ContextAppToolManager` 等) | 进程内反射调用            |
-| 远程工具 | `McpToolProvider`(`getName/getDescription` + 契约)→ **MCP 网关 `AbstractMcpToolGatewayManager`**(见 [07](07-mcp.md))  | 网关前缀路由转发到远端 MCP 服务 |
+| 远程工具 | `McpToolProvider`(`getName/getDescription` + 契约)→ **MCP 网关 `AbstractMcpToolGatewayManager`**(见 [09](09-mcp.md))  | 网关前缀路由转发到远端 MCP 服务 |
 
 **这就是网关存在的目的**:把远程工具伪装成普通 `ToolManager`,
 Agent 侧**零改动**即可把工具集从本地切换到远程(或混用)。
@@ -29,7 +29,7 @@ Agent 侧**零改动**即可把工具集从本地切换到远程(或混用)。
 - `@Tool` / `@ToolParam` 注解 + `JsonSchemaAnnotationResolver` 从 Java 方法/类解析出定义;
 - `ToolRawDefinitionsProvider`:批量提供本地原始工具定义(如 Groovy 动态工具)。
 
-标签 `AiTags` 决定工具被如何对待([04](04-approval.md)):审批放行、暴露过滤、LRU 策略等。
+标签 `AiTags` 决定工具被如何对待([06](06-approval.md)):审批放行、暴露过滤、LRU 策略等。
 
 ## 定义自己的工具(注解方式)
 
@@ -103,7 +103,7 @@ starter(`AiToolsAutoConfiguration`,默认启用)把 Spring 容器变成工具源
 - `listTools` 时经 `SpringContext` 枚举容器内全部 Bean,
   凡是方法带 `@Tool` 的 Bean **自动发现为工具**,无需手动注册(Bean 本身需是 `@Component` / `@Service` / `@Bean`);
 - 默认 `ToolManager` 是 MCP 网关 `ContextMcpToolGatewayManager`,
-  本地注解工具经 `ContextAppMcpToolProvider`(name=`app_context`)并入网关,与远程工具同表路由([07](07-mcp.md));
+  本地注解工具经 `ContextAppMcpToolProvider`(name=`app_context`)并入网关,与远程工具同表路由([09](09-mcp.md));
 - 覆盖方式:提供自定义 `ToolManager` Bean(`@ConditionalOnMissingBean` 语义)即可替换。
 
 ## Groovy 动态工具
@@ -144,6 +144,14 @@ class MyGroovyTool {
 3. `ToolFilter` 链过滤/裁剪(LRU 裁剪等);
 4. **保护名单保底**:关键工具不可被过滤掉。
 
+```mermaid
+flowchart LR
+    A["listTools 列出当前可见工具"] --> B["ToolContributor 插件追加工具"]
+    B --> C["ToolFilter 链过滤/裁剪(LRU 等)"]
+    C --> D["保护名单保底"]
+    D --> E[本轮工具列表就绪]
+```
+
 ## 执行
 
 `HitlToolCallExecutor` 负责执行策略:
@@ -155,6 +163,21 @@ class MyGroovyTool {
 | 失败熔断  | 同参数连续失败达 `maxSingleToolSameArgumentFailureCount`(默认 3)后熔断该调用 |
 | 单轮限额  | 单轮工具调用数上限 `maxSingleToolCallCount`(默认 20)                    |
 | 全轮限额  | 累计工具调用数上限 `maxToolCallCount`(默认 300,超限进入 `limited`)          |
+
+```mermaid
+flowchart TD
+    A[模型发起工具调用] --> B["HitlToolCallExecutor"]
+    B --> C{"并行执行?"}
+    C -->|"enableParallelToolCalls=true"| D["toolPool 线程池并行执行"]
+    C -->|"否"| E[调用线程串行执行]
+    D --> F{"超时?"}
+    E --> F
+    F -->|"是"| G[回填超时占位结果]
+    F -->|"否"| H["经 ToolCallAround 链执行"]
+    H --> I{"同参数连续失败?"}
+    I -->|"达到失败上限"| J[熔断该调用]
+    I -->|"否"| K["结果经 codec 回填历史"]
+```
 
 ## 工具执行上下文(ToolCallContextHolder)
 
@@ -189,7 +212,7 @@ public String sessionStatus() {
 ## Simple MCP 远程上下文透传
 
 远程工具通过 Simple MCP 调用时,holder 上下文会**跨进程透传**,
-远端工具像本地一样访问会话;完整机制、序列化限制与 jumpError 踩坑见 [07](07-mcp.md)。
+远端工具像本地一样访问会话;完整机制、序列化限制与 jumpError 踩坑见 [09](09-mcp.md)。
 
 ## LRU 裁剪与语义推荐
 
@@ -213,7 +236,7 @@ public String sessionStatus() {
 | `load_tools_by_names`       | 按名加载工具到当前会话              |
 
 - 加载集保存在会话上下文 `CONTEXT_KEY_LOADED_TOOLS`;
-- 加载说明文本经 `TOOL_DYNAMIC` 槽位注入提示词([03](03-prompt.md));
+- 加载说明文本经 `TOOL_DYNAMIC` 槽位注入提示词([05](05-prompt.md));
 - 新加载工具下一轮起参与工具列表。
 
 ## 委托调用(enableDelegateCall,默认 true)
@@ -224,7 +247,7 @@ public String sessionStatus() {
 - 参数以 ordered JSON 序列化,保证顺序稳定;
 - `delegateFixedToolNames` 指定固定委托工具名(不参与动态裁剪);
 - 被委托工具注入的 system 槽位被收集进尾消息 `system-reminders`,使远端说明文本对模型可见;
-  这正是"动态内容走尾消息、头部保 KV Cache"优化的落点([03](03-prompt.md))。
+  这正是"动态内容走尾消息、头部保 KV Cache"优化的落点([05](05-prompt.md))。
 
 ## 结构化输出
 

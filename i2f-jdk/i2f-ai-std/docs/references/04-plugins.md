@@ -1,4 +1,4 @@
-# 02 插件系统
+# 04 插件系统
 
 ## 设计目标
 
@@ -22,17 +22,17 @@
 
 | 类别  | 接口                      | 职责                                                    |
 |-----|-------------------------|-------------------------------------------------------|
-| 提示词 | `PromptContributor`     | 向指定槽位贡献提示词片段([03](03-prompt.md))                      |
+| 提示词 | `PromptContributor`     | 向指定槽位贡献提示词片段([05](05-prompt.md))                      |
 | 消息  | `MessageCodec`          | 会话消息 ↔ 模型消息转换、深拷贝                                     |
 | 消息  | `MessageLifecycleHook`  | 监听 `HitlMessageStage` 阶段钩子                            |
-| 历史  | `HistoryCompressPolicy` | 决定是否压缩、产出 `CompressDecision`([05](05-compression.md)) |
-| 历史  | `SummaryGenerator`      | 生成总结消息文案([05](05-compression.md))                     |
+| 历史  | `HistoryCompressPolicy` | 决定是否压缩、产出 `CompressDecision`([07](07-compression.md)) |
+| 历史  | `SummaryGenerator`      | 生成总结消息文案([07](07-compression.md))                     |
 | 模型  | `ModelCallHook`         | 模型调用前后与流式增量钩子                                         |
 | 模型  | `ModelCallAround`       | 模型调用环绕(可替换调用行为)                                       |
 | 工具  | `ToolContributor`       | 每轮向工具列表贡献工具                                           |
 | 工具  | `ToolFilter`            | 过滤/裁剪工具列表(LRU、保护名单)                                   |
 | 工具  | `ToolCallAround`        | 工具调用环绕(可改写入参/结果)                                      |
-| 审批  | `ApprovalPolicy`        | 判定工具调用是否需要人工审批([04](04-approval.md))                  |
+| 审批  | `ApprovalPolicy`        | 判定工具调用是否需要人工审批([06](06-approval.md))                  |
 
 消息阶段 `HitlMessageStage`(10 个):
 `APPEND_ENQUEUED / INTERJECT_DELIVERED / HISTORY_READY / ASSISTANT_RECEIVED /
@@ -49,11 +49,22 @@ SUMMARY_RESOLVED / TURN_FINISHED`。
 4. Agent 级插件(`agent.plugins(...)`);
 5. Session 级插件(会话内追加)。
 
+```mermaid
+flowchart LR
+    A["内置插件<br/>(HitlBuiltinPlugins)"] --> B["旧 API 适配器<br/>(HitlLegacyAdapterPlugins)"]
+    B --> C["容器插件<br/>(runtime.plugins())"]
+    C --> D["Agent 级插件<br/>(agent.plugins())"]
+    D --> E["Session 级插件<br/>(会话内追加)"]
+    E --> F["HitlPipeline<br/>(不可变快照)"]
+```
+
+优先级由低到高,同名后者覆盖。
+
 产物 `HitlPipeline` 是**不可变快照**,会话插件变化时(`pluginPipelineDirty`)重建。
 
 ## 排序与容错
 
-- 同类插件按 `order` 升序执行;`PromptSection` 另有槽位排序规则([03](03-prompt.md));
+- 同类插件按 `order` 升序执行;`PromptSection` 另有槽位排序规则([05](05-prompt.md));
 - `HitlPluginSupport` 统一执行插件:按 `enabled` 过滤、按 `failOpen` 隔离异常。
 
 ## 内置插件
@@ -66,8 +77,8 @@ SUMMARY_RESOLVED / TURN_FINISHED`。
 | `SkillListPromptContributor`      | 注入技能清单                                      |
 | `SkillRecommendPromptContributor` | 注入技能语义推荐                                    |
 | `PositiveRagPromptContributor`    | 注入 RAG 正向检索素材                               |
-| `LruToolFilter`                   | LRU 工具裁剪与语义推荐(order=1000,[06](06-tools.md)) |
-| `DefaultHistoryCompressPolicy`    | 默认压缩策略(order=1000,[05](05-compression.md))  |
+| `LruToolFilter`                   | LRU 工具裁剪与语义推荐(order=1000,[08](08-tools.md)) |
+| `DefaultHistoryCompressPolicy`    | 默认压缩策略(order=1000,[07](07-compression.md))  |
 
 `HitlLegacyAdapterPlugins`:把早期三个会话级 API 适配为插件——
 

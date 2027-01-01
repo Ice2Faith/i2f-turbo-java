@@ -1,4 +1,4 @@
-# 03 提示词槽位与动态注入
+# 05 提示词槽位与动态注入
 
 ## 槽位模型
 
@@ -24,6 +24,25 @@
 | `RAG_POSITIVE`    | DYNAMIC | 主动 RAG 检索结果                                     |
 | `DYNAMIC_TURN`    | DYNAMIC | 外部/每轮动态提示词(最靠近对话消息)                             |
 
+```mermaid
+flowchart LR
+    subgraph HEAD["STABLE 区(头部,命中 KV Cache)"]
+        A["STABLE_SYSTEM"]
+        B["TOOL_DYNAMIC"]
+    end
+    subgraph TAIL["DYNAMIC 区(贴近对话,引导力最强)"]
+        C["SKILL_LIST"]
+        D["SKILL_RECOMMEND"]
+        E["RAG_POSITIVE"]
+        F["DYNAMIC_TURN"]
+    end
+    A --> B
+    C --> D --> E --> F
+    HEAD --> TAIL
+```
+
+按 `(slot.ordinal(), order, 注册顺序)` 稳定排序装配。
+
 - **STABLE 区**(头部):内容稳定,利于 KV Cache 复用,提升性能;
 - **DYNAMIC 区**(尾部):每轮可能变化,贴近对话,对模型的引导力最强。
 
@@ -32,15 +51,15 @@
 | 来源                  | 槽位                             | 机制                                                                  |
 |---------------------|--------------------------------|---------------------------------------------------------------------|
 | 业务系统提示词             | `STABLE_SYSTEM`                | 初始 system 消息 / 自定义 `PromptContributor`                              |
-| 动态工具加载说明            | `TOOL_DYNAMIC`                 | 内置 `DynamicToolPromptContributor`([06](06-tools.md))                |
+| 动态工具加载说明            | `TOOL_DYNAMIC`                 | 内置 `DynamicToolPromptContributor`([08](08-tools.md))                |
 | 技能清单/推荐             | `SKILL_LIST / SKILL_RECOMMEND` | 内置 `SkillListPromptContributor` / `SkillRecommendPromptContributor` |
 | RAG 正向素材            | `RAG_POSITIVE`                 | 内置 `PositiveRagPromptContributor`                                   |
-| 委托调用收集的动态 system 槽位 | 尾部 `system-reminders`          | `HitlDelegateCallSupport`([06](06-tools.md),见下节)                    |
+| 委托调用收集的动态 system 槽位 | 尾部 `system-reminders`          | `HitlDelegateCallSupport`([08](08-tools.md),见下节)                    |
 | 会话级旧 API            | `DYNAMIC_TURN`                 | `session.promptInjector` 经适配器插件注入                                   |
 
 ## KV Cache 优化:委托调用的尾部消息
 
-委托调用([06](06-tools.md))要求模型能看到"本轮可委托的动态工具集"与"被委托工具注入的 system 说明",
+委托调用([08](08-tools.md))要求模型能看到"本轮可委托的动态工具集"与"被委托工具注入的 system 说明",
 这些内容**每轮可能变化**,直接注入头部系统提示词会让前缀每轮漂移、前缀 KV Cache 全部失效。
 因此框架采取"**头部放稳定、动态走尾消息**"策略:
 
@@ -87,4 +106,4 @@ public class BizPromptContributor implements PromptContributor {
 ## 与历史压缩的配合
 
 被压缩的 system 消息不会丢失语义:总结模式下由 `SummaryGenerator` 产出总结,
-历史 system 置顶合并由 `enableMergeTopSystemMessage` 控制([05](05-compression.md))。
+历史 system 置顶合并由 `enableMergeTopSystemMessage` 控制([07](07-compression.md))。

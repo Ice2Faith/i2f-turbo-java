@@ -1,4 +1,4 @@
-# 04 审批系统(HITL)
+# 06 审批系统(HITL)
 
 ## 目的
 
@@ -34,6 +34,23 @@ boolean needApproval(HitlTurnContext ctx, ToolCallRequest call, ToolDefinition d
 3. **存在需审批项** → 预置全量审批表(全部项预审批 `reject=true`)→
    运行状态置 `approval` → 发出 `action_approval_required` 事件 → **暂停驱动**;
 4. 全部放行 → 继续执行。
+
+```mermaid
+flowchart TD
+    A[模型产出工具调用] --> B[逐条过 ApprovalPolicy 链]
+    B --> C{"存在需审批项?"}
+    C -->|"否"| D[执行全部工具调用]
+    C -->|"是"| E["预置全量审批表(reject=true)"]
+    E --> F["runStatus=approval"]
+    F --> G[发射 action_approval_required]
+    G --> H[暂停驱动,等待人工决议]
+    H --> I["resolveApproval(session, approvals)"]
+    I --> J{"决议内容?"}
+    J -->|"批准项"| K[执行工具调用]
+    J -->|"拒绝项"| L[回填拒绝占位文本]
+    K --> M[resume 续跑]
+    L --> M
+```
 
 审批暂停期间追加消息只入队不续跑([01](01-architecture.md) 单飞驱动)。
 
@@ -110,7 +127,7 @@ addPlugin(new WritableApprovalPolicy());
 
 | 项                              | 说明                                                                                       |
 |--------------------------------|------------------------------------------------------------------------------------------|
-| `ctx.toolCallApprovalStrategy` | 旧 API 策略,经适配器转 `ApprovalPolicy`([02](02-plugins.md))                                     |
+| `ctx.toolCallApprovalStrategy` | 旧 API 策略,经适配器转 `ApprovalPolicy`([04](04-plugins.md))                                     |
 | `ApprovalPolicy` 插件            | 推荐的新扩展点,可多个叠加、failOpen 可控                                                                |
-| 声明式服务                          | `@AiService` 代理在审批暂停时抛出异常携带会话,人工决议后重放([08](08-services.md))                              |
-| 事件                             | `action_approval_required` 携带待审批列表;`action_run_status` 通知状态切换([09](09-observability.md)) |
+| 声明式服务                          | `@AiService` 代理在审批暂停时抛出异常携带会话,人工决议后重放([10](10-services.md))                              |
+| 事件                             | `action_approval_required` 携带待审批列表;`action_run_status` 通知状态切换([11](11-observability.md)) |

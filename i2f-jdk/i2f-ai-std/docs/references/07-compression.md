@@ -1,4 +1,4 @@
-# 05 会话压缩与总结
+# 07 会话压缩与总结
 
 ## 目的
 
@@ -26,6 +26,22 @@
   生成 `summary` 类型消息插入历史,并清除最后一条 assistant 的 tool_calls;
 - **截断模式**(`enableTruncateHistory`):
   保留首条 system、首条 user、末条 user,丢弃其余。
+
+```mermaid
+flowchart TD
+    A[每轮结束,尾部扫描历史] --> B{"达到 maxHistoryCount?"}
+    B -->|"否"| C([finish])
+    B -->|"是"| D[孤儿裁剪 + 置顶合并]
+    D --> E{"压缩模式"}
+    E -->|"总结模式"| F["SummaryGenerator 生成 summary 消息"]
+    E -->|"截断模式"| G["保留首 system / 首 user / 末 user"]
+    F --> H["被丢弃消息深拷贝归档(historyList)"]
+    G --> H
+    H --> I["runStatus=summary_done"]
+    I --> J{"enableAutoContinueSummary?"}
+    J -->|"是"| K[自动续跑]
+    J -->|"否"| L["等待 resume / complete"]
+```
 
 ## 总结后动作
 

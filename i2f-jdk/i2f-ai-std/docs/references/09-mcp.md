@@ -1,4 +1,4 @@
-# 07 MCP 网关与协议
+# 09 MCP 网关与协议
 
 ## 双向定位
 
@@ -6,8 +6,24 @@ MCP 在框架里是**双向**的:
 
 | 方向  | 角色                  | 关键类型                                                          | 目的                                         |
 |-----|---------------------|---------------------------------------------------------------|--------------------------------------------|
-| 消费侧 | 把外部 MCP 工具给 Agent 用 | `McpToolProvider` + `AbstractMcpToolGatewayManager`           | 远程工具伪装成本地 `ToolManager`([06](06-tools.md)) |
+| 消费侧 | 把外部 MCP 工具给 Agent 用 | `McpToolProvider` + `AbstractMcpToolGatewayManager`           | 远程工具伪装成本地 `ToolManager`([08](08-tools.md)) |
 | 生产侧 | 把本地工具暴露为 MCP 服务     | `McpServerProvider` / `McpServerExposer` / `@McpServerExpose` | 本进程工具供外部 Agent 调用                          |
+
+```mermaid
+flowchart TD
+    AGENT["HitlAgent<br/>(runtime.toolManager)"]
+    GW["AbstractMcpToolGatewayManager<br/>(provider. 前缀路由)"]
+    P["McpToolProvider<br/>(远端 MCP 服务)"]
+    LT["本地工具<br/>(@Tool 注解 / Groovy 等)"]
+    SRV["McpServerExposer / @McpServerExpose"]
+    EXT["外部 Agent"]
+
+    AGENT --> GW
+    GW -->|"前缀路由转发"| P
+    LT -->|"本地注册"| AGENT
+    LT -->|"暴露"| SRV
+    SRV -->|"MCP 端点供调用"| EXT
+```
 
 ## 消费侧:MCP 网关 ToolManager
 
@@ -19,7 +35,7 @@ MCP 在框架里是**双向**的:
 - `ContextMcpToolGatewayManager`:从命名上下文/容器收集所有 `McpToolProvider`。
 
 由于网关本身就是一个 `ToolManager`,把 Agent 的 `runtime.toolManager` 换成网关,
-Agent 即**零改动**获得远程工具调用能力——这正是 ToolManager 统一契约的落点([06](06-tools.md))。
+Agent 即**零改动**获得远程工具调用能力——这正是 ToolManager 统一契约的落点([08](08-tools.md))。
 
 ## 生产侧:工具暴露
 
@@ -42,13 +58,30 @@ Agent 即**零改动**获得远程工具调用能力——这正是 ToolManager 
 ## 上下文透传(Simple MCP)
 
 Simple MCP 协议在工具调用时携带 `context` 字段,把调用方 `ToolCallContextHolder` 上下文跨进程透传,
-远端工具**像本地一样**通过 `ToolCallContextHolder.get(...)` 访问会话/请求上下文([06](06-tools.md)):
+远端工具**像本地一样**通过 `ToolCallContextHolder.get(...)` 访问会话/请求上下文([08](08-tools.md)):
 
 - 客户端 `HttpSimpleMcpClientToolProvider.callTool`:
   `ToolCallContextHolder.copyOf()` 快照 → 序列化 → 写入 `McpCallPayloadDto.context` 随请求上送(并参与 HMAC 签名);
 - 服务端(`SpringHttpSimpleMcpController` / `HttpSimpleMcpInBoundHandler`):
   反序列化 context → `ToolCallContextHolder.replaceAs(contextMap)` 恢复 → 调用工具 → `finally clear()`;
 - 限制:v2024/v2026 协议无此字段,该透传为 **Simple MCP 专属**;上下文值需可序列化。
+
+```mermaid
+sequenceDiagram
+    participant A as "调用方 Agent 进程"
+    participant C as "HttpSimpleMcpClientToolProvider"
+    participant S as "Simple MCP 服务端"
+    participant T as "远端工具"
+
+    A->>C: "callTool(req)"
+    C->>C: "ToolCallContextHolder.copyOf() 快照"
+    C->>S: "请求 + context(序列化,参与 HMAC 签名)"
+    S->>S: "验签(app-id / timestamp / nonce)"
+    S->>T: "replaceAs() 恢复上下文后调用"
+    T-->>S: 结果
+    S-->>C: 响应
+    C-->>A: 结果
+```
 
 **最大化序列化(jumpError)踩坑提醒**:客户端上下文序列化器(`createPayloadContextSerializer`)
 配置 `jumpError=true` + `nullExclude=true` 的**最大化透传**策略:null 值剔除、序列化异常的字段
@@ -176,4 +209,4 @@ Claude Desktop 风格 mcp.json(接入官方协议):
 - `i2f-springboot-ai-mcp-server`:application-ai-mcp-server.yml、mcp-server.json;
 - `i2f-springboot-ai-mcp-client`:application-ai-mcp-client.yml。
 
-详见 [11-springboot-integration.md](11-springboot-integration.md)。
+详见 [13-springboot-integration](13-springboot-integration.md)。

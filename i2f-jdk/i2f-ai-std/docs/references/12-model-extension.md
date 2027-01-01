@@ -1,4 +1,4 @@
-# 10 模型契约与扩展
+# 12 模型契约与扩展
 
 ## 契约(AiModel / StreamAiModel)
 
@@ -24,12 +24,20 @@
 | RAG 侧     | `HttpOpenAiRagEmbeddingModel` / `HttpOpenAiRagRerankModel`               | 嵌入与重排模型                                                                |
 
 每个家族采用同一模式:**Model(契约实现)+ StreamApi(传输)+ MessageHelper(消息/工具 DTO 双向转换)+ data DTO 包**。
-此外 `i2f.ai.rest.mcp.*` 提供 MCP 协议 DTO 与 Simple MCP 客户端/服务端实现([07](07-mcp.md))。
+此外 `i2f.ai.rest.mcp.*` 提供 MCP 协议 DTO 与 Simple MCP 客户端/服务端实现([09](09-mcp.md))。
 
 ## 消息转换路径
 
 `HitlMessage` ↔ `AiMessage`:经 `MessageCodec` 插件(默认直通),
 各家族 `MessageHelper` 负责 `AiMessage` ↔ 外部 API DTO 的转换。
+
+```mermaid
+flowchart LR
+    A["HitlMessage"] -->|"MessageCodec 插件"| B["AiMessage"]
+    B -->|"MessageHelper 家族转换"| C["外部 API DTO(HTTP 请求/响应)"]
+    C -->|"MessageHelper 家族转换"| B
+    B -->|"MessageCodec 插件"| A
+```
 
 ## 如何接入新模型
 
@@ -37,7 +45,7 @@
 2. 复用或仿照 `MessageHelper` 模式完成消息/工具定义转换;
 3. SpringBoot 下参考 `AiModelAutoConfiguration` 增加条件 Bean:
    多个模型实现同时存在时,**先启用者胜**(`@ConditionalOnMissingBean(AiModel.class)`)
-   ,详见 [11](11-springboot-integration.md)。
+   ,详见 [13](13-springboot-integration.md)。
 
 ## 示例(直接调用)
 

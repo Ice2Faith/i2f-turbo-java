@@ -1,9 +1,25 @@
-# 08 声明式服务(@AiService)
+# 10 声明式服务(@AiService)
 
 ## 定位
 
 把一个 Java 接口**声明**为 AI 服务,由 `HitlServices.create` 生成 JDK 动态代理,
 底层由 `HitlAgent` 驱动。业务代码只写接口,不接触会话细节。
+
+```mermaid
+sequenceDiagram
+    participant BIZ as "业务代码"
+    participant PXY as "JDK 动态代理"
+    participant AGENT as "HitlAgent"
+
+    BIZ->>PXY: "orderProcess(question, orderId)"
+    PXY->>PXY: "解析 @AiService / @AiUser / @AiParam"
+    PXY->>PXY: "构建请求级 ToolManager(default 方法工具 + @AiTools)"
+    PXY->>AGENT: "createSession + append 驱动"
+    AGENT-->>PXY: "finish:返回结果"
+    PXY-->>BIZ: "String / 结构化结果"
+    AGENT-->>PXY: "approval / summary_done / error 等"
+    PXY-->>BIZ: "抛出 HitlServiceException(携带 session)"
+```
 
 ## 契约要点
 
@@ -45,7 +61,7 @@ public interface SampleAiService {
 | 运行状态                      | 异常消息要点                                                          |
 |---------------------------|-----------------------------------------------------------------|
 | `error`                   | 携带 `session.getErrorMessage()`                                  |
-| `approval`                | 工具审批暂停,声明式服务不支持等待,抛出后由调用方按 `session` 人工决议([04](04-approval.md)) |
+| `approval`                | 工具审批暂停,声明式服务不支持等待,抛出后由调用方按 `session` 人工决议([06](06-approval.md)) |
 | `summary_done`            | 总结暂停,不支持等待                                                      |
 | `interrupted` / `limited` | 中断/限额终止                                                         |
 
@@ -74,4 +90,4 @@ public interface SampleAiService {
 - 未配置时默认扫描 `**.ai.**` 与 `**.service.**`;
 - 注入 `HitlAgent` Bean 与工具 Bean 均从容器解析。
 
-详见 [11-springboot-integration.md](11-springboot-integration.md)。
+详见 [13-springboot-integration](13-springboot-integration.md)。

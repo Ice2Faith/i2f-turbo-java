@@ -1,4 +1,4 @@
-# 11 SpringBoot 集成(三个 starter)
+# 13 SpringBoot 集成(三个 starter)
 
 ## 模块定位
 
@@ -10,6 +10,23 @@
 
 三个模块均以 `i2f.springboot.ai.*` 为配置前缀,全部开关默认开启(按需可关),
 Bean 大多带 `@ConditionalOnMissingBean`,允许业务自行覆盖。
+
+```mermaid
+flowchart TD
+    subgraph CORE["i2f-springboot-ai-starter(核心装配)"]
+        A["HitlAgent / 模型 / 工具 / RAG / 技能 / 声明式服务"]
+    end
+    subgraph SERVER["i2f-springboot-ai-mcp-server(生产侧)"]
+        B["本地工具暴露为 MCP 协议端点"]
+    end
+    subgraph CLIENT["i2f-springboot-ai-mcp-client(消费侧)"]
+        C["远端 MCP 包装为 McpToolProvider"]
+    end
+
+    A --> B
+    A --> C
+    C -->|"汇入 ContextMcpToolGatewayManager"| A
+```
 
 ## i2f-springboot-ai-starter 装配清单
 
@@ -27,11 +44,18 @@ Bean 大多带 `@ConditionalOnMissingBean`,允许业务自行覆盖。
 装配顺序:`AiCommon` → `AiAgent` → `AiModel` → 其余;
 `AiToolsAutoConfiguration` 的 `@AutoConfigureOrder(5000)` 保证工具装配晚于模型/Agent。
 
+```mermaid
+flowchart LR
+    A["AiCommonAutoConfiguration<br/>(序列化 / Schema 解析)"] --> B["AiAgentAutoConfiguration<br/>(运行时上下文 / HitlAgent)"]
+    B --> C["AiModelAutoConfiguration<br/>(模型,先启用者胜)"]
+    C --> D["AiRags / AiSkills / AiTools / 声明式服务等"]
+```
+
 ## i2f-springboot-ai-mcp-server
 
 | 组件             | 配置键                                     | 说明                                                                                |
 |----------------|-----------------------------------------|-----------------------------------------------------------------------------------|
-| 暴露规则           | `ai.mcp.server.provider.*`              | `default-expose` + `rules`(pattern / include-tags / exclude-tags,[07](07-mcp.md)) |
+| 暴露规则           | `ai.mcp.server.provider.*`              | `default-expose` + `rules`(pattern / include-tags / exclude-tags,[09](09-mcp.md)) |
 | official v2024 | `ai.mcp.server.official.v2024.stream.*` | `server-name/server-version`;springweb 传输(默认开启);bearer-token 白名单                  |
 | official v2026 | `ai.mcp.server.official.v2026.stream.*` | 无状态协议;`instructions`(server/discover 说明);`tool-list.ttl-ms` 缓存                    |
 | simple         | `ai.mcp.server.simple.*`                | HMAC 认证(`app-list` / `hmac-name` / 过期窗口);springweb 默认开启,netty 独立端口可选              |
@@ -69,5 +93,5 @@ i2f:
           model: qwen-plus
 ```
 
-引入 `i2f-springboot-ai-starter` 后,注入 `HitlAgent` 即可开始对话([readme.md](readme.md) 最小上手);
+引入 `i2f-springboot-ai-starter` 后,注入 `HitlAgent` 即可开始对话([../readme.md](../readme.md) 最小上手);
 再引入 `ai-mcp-server` / `ai-mcp-client` 即获得 MCP 双向能力。
