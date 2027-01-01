@@ -20,16 +20,6 @@ import java.util.*;
  */
 public class JavaSourceCodeCopier {
     public static void main(String[] args) throws IOException {
-        args = new String[]{
-                "-s",
-                "D:\\IDEA_ROOT\\DevCenter\\i2f-turbo\\i2f-turbo-java",
-                "-c",
-                "D:\\IDEA_ROOT\\DevCenter\\i2f-turbo\\i2f-turbo-java\\i2f-springboot\\i2f-springboot-ops-starter",
-                "-o",
-                ".\\runtime\\main"
-        };
-        FileUtil.delete(new File(".\\runtime\\main"));
-
         List<File> searchPath = new LinkedList<>();
         List<File> beginFile = new LinkedList<>();
         File outputDir = new File("./output/src");
@@ -118,6 +108,7 @@ public class JavaSourceCodeCopier {
 
     public static void saveToDir(File saveDir, Map<String, File> map) throws IOException {
         Set<String> resourceDirs = new LinkedHashSet<>();
+        Set<String> pomDirs = new LinkedHashSet<>();
         File saveJavaDir = new File(saveDir, "java");
         for (Map.Entry<String, File> entry : map.entrySet()) {
             String key = entry.getKey();
@@ -133,12 +124,19 @@ public class JavaSourceCodeCopier {
                 srcFullPath = srcFullPath.substring(0, idx);
                 String resourcePath = srcFullPath + "/src/main/resources";
                 resourceDirs.add(resourcePath);
+
+                String pomPath = srcFullPath + "/pom.xml";
+                pomDirs.add(pomPath);
             }
         }
 
         // 保存资源文件，主要是SPI文件
         File saveResourcesDir = new File(saveDir, "resources");
         saveResourceToDir(resourceDirs, saveResourcesDir);
+
+        // 保存pom文件
+        File savePomDir = new File(saveDir, "pom");
+        saveResourceToDir(pomDirs, savePomDir);
     }
 
     public static void saveResourceToDir(Collection<String> srcPaths, File saveDir) throws IOException {
