@@ -1,6 +1,7 @@
 package i2f.ai.std.tool;
 
 import i2f.ai.std.tool.definition.ToolDefinition;
+import i2f.ai.std.tool.definition.builder.ToolRawDefinitionBuilder;
 import i2f.ai.std.tool.definition.impl.DelegateToolDefinition;
 import i2f.ai.std.tool.schema.JsonSchema;
 import i2f.ai.std.tool.schema.JsonSchemaAnnotationResolver;
@@ -26,6 +27,9 @@ import java.util.function.Function;
  * @desc
  */
 public class ToolRawHelper {
+    public static ToolRawDefinitionBuilder builder() {
+        return ToolRawDefinitionBuilder.create();
+    }
     public static ToolRawDefinition extractRawDefinition(ToolDefinition tool) {
         if (tool instanceof DelegateToolDefinition) {
             DelegateToolDefinition delegate = (DelegateToolDefinition) tool;

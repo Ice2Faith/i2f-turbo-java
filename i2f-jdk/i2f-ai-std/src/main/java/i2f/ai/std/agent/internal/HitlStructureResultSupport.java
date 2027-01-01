@@ -4,16 +4,12 @@ import i2f.ai.std.agent.*;
 import i2f.ai.std.model.message.impl.UserMessage;
 import i2f.ai.std.tags.AiTags;
 import i2f.ai.std.tool.ToolRawDefinition;
-import i2f.ai.std.tool.schema.JsonSchema;
-import i2f.ai.std.tool.schema.data.FunctionJsonSchema;
-import i2f.ai.std.tool.schema.method.JsonSchemaMethod;
-import i2f.ai.std.tool.schema.method.JsonSchemaParameter;
+import i2f.ai.std.tool.definition.builder.ToolRawDefinitionBuilder;
 import i2f.invokable.method.IMethod;
 import i2f.typeof.token.TypeToken;
 
-import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
-import java.util.*;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -100,90 +96,33 @@ public class HitlStructureResultSupport {
                 + "_" + UUID.randomUUID().toString().replace("-", "").toLowerCase();
         String description = (_description == null || _description.isEmpty())
                 ? DEFAULT_RESULT_TOOL_DESCRIPTION : _description;
-        JsonSchemaMethod method = new JsonSchemaMethod().toMutator()
-                .apply(e -> {
-                    e.setName(name);
-                    e.setDescription(description + RESULT_TOOL_DESCRIPTION_NOTE);
-                    e.addParameter(new JsonSchemaParameter().toMutator()
-                            .apply(t -> {
-                                t.setName("data");
-                                t.setDescription("result object if success is true");
-                                t.setRequired(false);
-                                t.setType(resultType);
-                            })
-                            .done());
-                    e.addParameter(new JsonSchemaParameter().toMutator()
-                            .apply(t -> {
-                                t.setName("success");
-                                t.setDescription("got result state");
-                                t.setRequired(true);
-                                t.setType(Boolean.class);
-                            })
-                            .done());
-                    e.addParameter(new JsonSchemaParameter().toMutator()
-                            .apply(t -> {
-                                t.setName("message");
-                                t.setDescription("got result error message if when success is false");
-                                t.setRequired(false);
-                                t.setType(String.class);
-                            })
-                            .done());
-                }).done();
-        List<String> parameterNames = new ArrayList<>();
-        FunctionJsonSchema schema = JsonSchema.getFunctionJsonSchema(null, method, parameterNames);
+        return ToolRawDefinitionBuilder.create()
+                .name(name)
+                .description(description + RESULT_TOOL_DESCRIPTION_NOTE)
+                .addParameter(t -> {
+                    t.setName("data");
+                    t.setDescription("result object if success is true");
+                    t.setRequired(false);
+                    t.setType(resultType);
+                })
+                .addParameter(t -> {
+                    t.setName("success");
+                    t.setDescription("got result state");
+                    t.setRequired(true);
+                    t.setType(Boolean.class);
+                })
+                .addParameter(t -> {
+                    t.setName("message");
+                    t.setDescription("got result error message if when success is false");
+                    t.setRequired(false);
+                    t.setType(String.class);
+                })
+                .addTags(AiTags.AUTO_VALUE)
+                .callback((args) -> {
+                    resultConsumer.accept(args);
+                    return "result has stored.";
+                })
+                .build();
 
-        ToolRawDefinition def = new ToolRawDefinition();
-        def.setJsonSchema(schema);
-        def.setName(schema.getName());
-        def.setDescription(schema.getDescription());
-        def.setParameterNames(parameterNames);
-        def.setTags(new HashSet<>(Collections.singletonList(AiTags.AUTO_VALUE)));
-
-        IMethod bindMethod = new IMethod() {
-
-            @Override
-            public Object invoke(Object ivkObj, Object... args) throws Throwable {
-                resultConsumer.accept(args);
-                return "result has stored.";
-            }
-
-            @Override
-            public String getName() {
-                return method.getName();
-            }
-
-            @Override
-            public Class<?> getDeclaringClass() {
-                return IMethod.class;
-            }
-
-            @Override
-            public int getModifiers() {
-                return Modifier.PUBLIC | Modifier.STATIC;
-            }
-
-            @Override
-            public Class<?> getReturnType() {
-                return String.class;
-            }
-
-            @Override
-            public Class<?>[] getParameterTypes() {
-                List<JsonSchemaParameter> parameters = method.getParameters();
-                Class<?>[] ret = new Class[parameters.size()];
-                for (int i = 0; i < parameters.size(); i++) {
-                    JsonSchemaParameter parameter = parameters.get(i);
-                    Type type = parameter.getType();
-                    ret[i] = TypeToken.rawType(type);
-                }
-                return ret;
-            }
-        };
-
-        def.setBindTarget(null);
-        def.setBindClass(bindMethod.getDeclaringClass());
-        def.setBindMethod(bindMethod);
-
-        return def;
     }
 }
